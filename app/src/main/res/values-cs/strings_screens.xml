@@ -43,7 +43,6 @@
     <string name="cd_add_path_delimiter">Přidat oddělovač</string>
     <string name="accounts_unable_open_screen">Tuto obrazovku teď nelze otevřít.</string>
     <string name="setup_welcome_prefix">"Vítejte v "</string>
-    <string name="setup_intro_body">Nejprve si přehrávač nastavíme.</string>
     <string name="setup_checking_backup">Kontrola souboru zálohy…</string>
     <string name="setup_theme_title">Motiv aplikace</string>
     <string name="setup_theme_subtitle">Než začnete procházet knihovnu, zvolte si vzhled přehrávače.</string>

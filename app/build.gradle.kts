@@ -264,6 +264,7 @@ dependencies {
 
     implementation(libs.timber)
     implementation(libs.smooth.corner.rect.android.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.reorderables)
     implementation(libs.androidx.glance)
     implementation(libs.androidx.glance.appwidget)

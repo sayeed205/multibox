@@ -199,8 +199,6 @@
     <string name="setup_backup_created_format">Creato %1$s</string>
     <string name="setup_backup_from_version">Backup da %1$s</string>
     <string name="setup_backup_have_title">Hai un backup?</string>
-    <string name="setup_beta_label">Beta</string>
-    <string name="setup_beta_symbol">β</string>
     <string name="setup_checking_backup">Controllo pacchetto backup…</string>
     <string name="setup_choose_folders_ignore">Scegli cartelle da ignorare</string>
     <string name="setup_compact_mode">Modalità compatta</string>
@@ -219,7 +217,6 @@
     <string name="setup_grant_permission_generic">Concedi autorizzazione</string>
     <string name="setup_import_backup">Importa backup</string>
     <string name="setup_inspecting_backup">Ispezione backup</string>
-    <string name="setup_intro_body">Prepariamo tutto per te.</string>
     <string name="setup_lets_go">Iniziamo!</string>
     <string name="setup_library_layout_footer">Puoi cambiarlo in seguito in Impostazioni &gt; Aspetto &gt; Navigazione libreria.</string>
     <string name="setup_library_layout_subtitle">Scegli il tuo modo preferito di navigare nella libreria.</string>

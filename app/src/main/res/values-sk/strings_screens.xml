@@ -43,8 +43,6 @@
     <string name="cd_add_path_delimiter">Pridať oddeľovač</string>
     <string name="accounts_unable_open_screen">Túto obrazovku sa momentálne nedá otvoriť.</string>
     <string name="setup_welcome_prefix">Vitajte v aplikácii\u0020</string>
-    <string name="setup_beta_label">Verzia beta</string>
-    <string name="setup_intro_body">Pripravme aplikáciu na prvé použitie.</string>
     <string name="setup_checking_backup">Kontroluje sa záloha…</string>
     <string name="setup_theme_title">Motív aplikácie</string>
     <string name="setup_theme_subtitle">Pred prehliadaním knižnice si vyberte vzhľad aplikácie.</string>

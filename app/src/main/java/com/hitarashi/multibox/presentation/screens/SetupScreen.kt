@@ -5,13 +5,16 @@ import com.hitarashi.multibox.ui.theme.rememberDisplayFont
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +25,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -65,6 +69,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -76,18 +81,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -114,20 +124,26 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,6 +161,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.net.toUri
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -163,8 +180,6 @@ import com.hitarashi.multibox.data.preferences.AppThemeMode
 import com.hitarashi.multibox.presentation.components.PermissionIconCollage
 import com.hitarashi.multibox.presentation.components.BackupModuleSelectionDialog
 import com.hitarashi.multibox.presentation.components.SetupTelegramAuthPage
-import com.hitarashi.multibox.presentation.components.subcomps.MaterialYouVectorDrawable
-import com.hitarashi.multibox.presentation.components.subcomps.SineWaveLine
 import com.hitarashi.multibox.presentation.components.FileExplorerDialog
 import com.hitarashi.multibox.presentation.viewmodel.DirectoryEntry
 import com.hitarashi.multibox.presentation.viewmodel.SetupEvent
@@ -172,6 +187,13 @@ import com.hitarashi.multibox.presentation.viewmodel.SetupUiState
 import com.hitarashi.multibox.presentation.viewmodel.SetupViewModel
 import com.hitarashi.multibox.ui.theme.ExpTitleTypography
 import com.hitarashi.multibox.ui.theme.RoundedSans
+import com.airbnb.lottie.LottieProperty
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
+import com.airbnb.lottie.compose.rememberLottieDynamicProperties
+import com.airbnb.lottie.compose.rememberLottieDynamicProperty
 import com.hitarashi.multibox.utils.AppLocaleManager
 import com.hitarashi.multibox.utils.StorageInfo
 import com.hitarashi.multibox.utils.isIgnoringBatteryOptimizations
@@ -311,51 +333,20 @@ fun SetupScreen(
             navigateToPage(pagerState.currentPage - 1)
         }
     }
-    Scaffold(
-        bottomBar = {
-            SetupBottomBar(
-                pagerState = pagerState,
-                animated = (pagerState.currentPage != 0),
-                isNextButtonEnabled = isNextButtonEnabled,
-                isFinishButtonEnabled = uiState.allSetupGatesSatisfied,
-                onNextClicked = {
-                    val page = pages[pagerState.currentPage]
-                    if (isPermissionGateSatisfied(context, page, uiState)) {
-                        navigateToPage(pagerState.currentPage + 1)
-                    } else {
-                        setupViewModel.checkPermissions(context)
-                        val messageRes = if (page == SetupPage.TelegramAuth) {
-                            R.string.toast_connect_telegram_first
-                        } else {
-                            R.string.toast_grant_permission_first
-                        }
-                        Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onFinishClicked = {
-                    when {
-                        !allRequiredPermissionsGrantedNow(context) -> {
-                            setupViewModel.checkPermissions(context)
-                            Toast.makeText(context, context.getString(R.string.toast_grant_all_permissions), Toast.LENGTH_SHORT).show()
-                        }
-                        !uiState.telegramAuthenticated -> {
-                            Toast.makeText(context, context.getString(R.string.toast_connect_telegram_first), Toast.LENGTH_SHORT).show()
-                        }
-                        else -> {
-                            setupViewModel.setSetupComplete()
-                            onSetupComplete()
-                        }
-                    }
-                }
-            )
-        }
-    ) { paddingValues ->
+    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    val measuredBottomBarPadding = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
+    val fallbackBottomBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 120.dp
+    val bottomBarPadding = maxOf(measuredBottomBarPadding, fallbackBottomBarPadding)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+    ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = false,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+            modifier = Modifier.fillMaxSize()
         ) { pageIndex ->
             val page = pages[pageIndex]
             val pageOffset = pagerState.currentPageOffsetFraction
@@ -369,111 +360,163 @@ fun SetupScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .widthIn(max = 640.dp)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
                 when (page) {
-                    SetupPage.Welcome -> WelcomePage()
+                    SetupPage.Welcome -> WelcomePage(bottomBarPadding = bottomBarPadding)
                     SetupPage.MediaPermission -> MediaPermissionPage(
                         uiState = uiState,
+                        bottomBarPadding = bottomBarPadding,
                         onPermissionStateUpdated = { setupViewModel.checkPermissions(context) }
-                    )
-                    SetupPage.BackupRestore -> BackupRestorePage(
-                        uiState = uiState,
-                        onImportClicked = { backupPickerLauncher.launch("*/*") },
-                        onSkip = {
-                            setupViewModel.clearRestorePlan()
-                            selectedBackupUri = null
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.DirectorySelection -> DirectorySelectionPage(
-                        uiState = uiState,
-                        currentPath = currentPath,
-                        directoryChildren = directoryChildren,
-                        availableStorages = availableStorages,
-                        selectedStorageIndex = selectedStorageIndex,
-                        isExplorerPriming = isExplorerPriming,
-                        isExplorerReady = isExplorerReady,
-                        isCurrentDirectoryResolved = isCurrentDirectoryResolved,
-                        isAtRoot = setupViewModel.isAtRoot(),
-                        explorerRoot = setupViewModel.explorerRoot(),
-                        onOpenExplorer = setupViewModel::openExplorer,
-                        onNavigateTo = setupViewModel::loadDirectory,
-                        onNavigateUp = setupViewModel::navigateUp,
-                        onRefresh = setupViewModel::refreshCurrentDirectory,
-                        onPrimeExplorer = setupViewModel::primeExplorer,
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        },
-                        onToggleAllowed = setupViewModel::toggleDirectoryAllowed,
-                        onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
-                        onStorageSelected = setupViewModel::selectStorage
                     )
                     SetupPage.NotificationsPermission -> NotificationsPermissionPage(
                         uiState = uiState,
+                        bottomBarPadding = bottomBarPadding,
                         onPermissionStateUpdated = { setupViewModel.checkPermissions(context) }
                     )
-                    SetupPage.TelegramAuth -> SetupTelegramAuthPage(
-                        uiState = uiState,
-                        onApiIdChanged = setupViewModel::onTelegramApiIdChanged,
-                        onApiHashChanged = setupViewModel::onTelegramApiHashChanged,
-                        onSubmitApiCredentials = setupViewModel::submitTelegramApiCredentials,
-                        onPhoneChanged = setupViewModel::onTelegramPhoneChanged,
-                        onSubmitPhone = setupViewModel::submitTelegramPhoneNumber,
-                        onCodeChanged = setupViewModel::onTelegramCodeChanged,
-                        onSubmitCode = setupViewModel::submitTelegramCode,
-                        onPasswordChanged = setupViewModel::onTelegramPasswordChanged,
-                        onSubmitPassword = setupViewModel::submitTelegramPassword,
-                        onEditPhone = setupViewModel::enableTelegramPhoneEditMode,
-                        onLogout = setupViewModel::logoutTelegram,
-                        onRetryInit = setupViewModel::retryTelegramInitialization,
-                        onDismissError = setupViewModel::clearTelegramError
-                    )
-                    SetupPage.AlarmsPermission -> AlarmsPermissionPage(
-                        uiState = uiState,
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .widthIn(max = 640.dp)
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(bottom = bottomBarPadding),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when (page) {
+                                SetupPage.Welcome,
+                                SetupPage.MediaPermission,
+                                SetupPage.NotificationsPermission -> Unit
+                            SetupPage.BackupRestore -> BackupRestorePage(
+                                uiState = uiState,
+                                onImportClicked = { backupPickerLauncher.launch("*/*") },
+                                onSkip = {
+                                    setupViewModel.clearRestorePlan()
+                                    selectedBackupUri = null
+                                    navigateToPage(pagerState.currentPage + 1)
+                                }
+                            )
+                            SetupPage.DirectorySelection -> DirectorySelectionPage(
+                                uiState = uiState,
+                                currentPath = currentPath,
+                                directoryChildren = directoryChildren,
+                                availableStorages = availableStorages,
+                                selectedStorageIndex = selectedStorageIndex,
+                                isExplorerPriming = isExplorerPriming,
+                                isExplorerReady = isExplorerReady,
+                                isCurrentDirectoryResolved = isCurrentDirectoryResolved,
+                                isAtRoot = setupViewModel.isAtRoot(),
+                                explorerRoot = setupViewModel.explorerRoot(),
+                                onOpenExplorer = setupViewModel::openExplorer,
+                                onNavigateTo = setupViewModel::loadDirectory,
+                                onNavigateUp = setupViewModel::navigateUp,
+                                onRefresh = setupViewModel::refreshCurrentDirectory,
+                                onPrimeExplorer = setupViewModel::primeExplorer,
+                                onSkip = {
+                                    navigateToPage(pagerState.currentPage + 1)
+                                },
+                                onToggleAllowed = setupViewModel::toggleDirectoryAllowed,
+                                onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
+                                onStorageSelected = setupViewModel::selectStorage
+                            )
+                            SetupPage.NotificationsPermission -> Unit
+                            SetupPage.TelegramAuth -> SetupTelegramAuthPage(
+                                uiState = uiState,
+                                onApiIdChanged = setupViewModel::onTelegramApiIdChanged,
+                                onApiHashChanged = setupViewModel::onTelegramApiHashChanged,
+                                onSubmitApiCredentials = setupViewModel::submitTelegramApiCredentials,
+                                onPhoneChanged = setupViewModel::onTelegramPhoneChanged,
+                                onSubmitPhone = setupViewModel::submitTelegramPhoneNumber,
+                                onCodeChanged = setupViewModel::onTelegramCodeChanged,
+                                onSubmitCode = setupViewModel::submitTelegramCode,
+                                onPasswordChanged = setupViewModel::onTelegramPasswordChanged,
+                                onSubmitPassword = setupViewModel::submitTelegramPassword,
+                                onEditPhone = setupViewModel::enableTelegramPhoneEditMode,
+                                onLogout = setupViewModel::logoutTelegram,
+                                onRetryInit = setupViewModel::retryTelegramInitialization,
+                                onDismissError = setupViewModel::clearTelegramError
+                            )
+                            SetupPage.AlarmsPermission -> AlarmsPermissionPage(
+                                uiState = uiState,
+                                onSkip = {
+                                    navigateToPage(pagerState.currentPage + 1)
+                                }
+                            )
+                            SetupPage.BatteryOptimization -> BatteryOptimizationPage(
+                                onSkip = {
+                                    navigateToPage(pagerState.currentPage + 1)
+                                }
+                            )
+                            SetupPage.ThemeSelection -> ThemeSelectionPage(
+                                uiState = uiState,
+                                onModeSelected = setupViewModel::setAppThemeMode
+                            )
+                            SetupPage.ExternalServices -> ExternalServicesPage(
+                                uiState = uiState,
+                                onExternalLyricsChanged = setupViewModel::setExternalLyricsEnabled,
+                                onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled
+                            )
+                            SetupPage.Finish -> FinishPage()
+                            SetupPage.LibraryLayout -> LibraryLayoutPage(
+                                uiState = uiState,
+                                onModeSelected = setupViewModel::setLibraryNavigationMode,
+                                onSkip = {
+                                    navigateToPage(pagerState.currentPage + 1)
+                                }
+                            )
+                            SetupPage.NavBarLayout -> NavBarLayoutPage(
+                                uiState = uiState,
+                                onModeSelected = setupViewModel::setNavBarStyle,
+                                onCustomizeRadius = { showCornerRadiusOverlay = true },
+                                onSkip = {
+                                    navigateToPage(pagerState.currentPage + 1)
+                                }
+                            )
                         }
-                    )
-                    SetupPage.BatteryOptimization -> BatteryOptimizationPage(
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.ThemeSelection -> ThemeSelectionPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setAppThemeMode
-                    )
-                    SetupPage.ExternalServices -> ExternalServicesPage(
-                        uiState = uiState,
-                        onExternalLyricsChanged = setupViewModel::setExternalLyricsEnabled,
-                        onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled
-                    )
-                    SetupPage.Finish -> FinishPage()
-                    SetupPage.LibraryLayout -> LibraryLayoutPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setLibraryNavigationMode,
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.NavBarLayout -> NavBarLayoutPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setNavBarStyle,
-                        onCustomizeRadius = { showCornerRadiusOverlay = true },
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                }
+                    }
                 }
             }
         }
+        }
+
+        SetupBottomBar(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { bottomBarHeightPx = it.height },
+            pagerState = pagerState,
+            animated = (pagerState.currentPage != 0),
+            isNextButtonEnabled = isNextButtonEnabled,
+            isFinishButtonEnabled = uiState.allSetupGatesSatisfied,
+            onNextClicked = {
+                val page = pages[pagerState.currentPage]
+                if (isPermissionGateSatisfied(context, page, uiState)) {
+                    navigateToPage(pagerState.currentPage + 1)
+                } else {
+                    setupViewModel.checkPermissions(context)
+                    val messageRes = if (page == SetupPage.TelegramAuth) {
+                        R.string.toast_connect_telegram_first
+                    } else {
+                        R.string.toast_grant_permission_first
+                    }
+                    Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
+                }
+            },
+            onFinishClicked = {
+                when {
+                    !allRequiredPermissionsGrantedNow(context) -> {
+                        setupViewModel.checkPermissions(context)
+                        Toast.makeText(context, context.getString(R.string.toast_grant_all_permissions), Toast.LENGTH_SHORT).show()
+                    }
+                    !uiState.telegramAuthenticated -> {
+                        Toast.makeText(context, context.getString(R.string.toast_connect_telegram_first), Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        setupViewModel.setSetupComplete()
+                        onSetupComplete()
+                    }
+                }
+            }
+        )
     }
 
     val restorePlan = uiState.restorePlan
@@ -696,12 +739,12 @@ private fun allRequiredPermissionsGrantedNow(context: Context): Boolean {
 }
 
 private fun hasMediaPermissionNow(context: Context): Boolean {
-    val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_AUDIO
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
     } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
-    return ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED
 }
 
 private fun hasExactAlarmPermissionNow(context: Context): Boolean {
@@ -711,131 +754,96 @@ private fun hasExactAlarmPermissionNow(context: Context): Boolean {
 }
 
 @Composable
-fun WelcomePage() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .padding(top = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.setup_welcome_prefix),
-                textAlign = TextAlign.Center,
-                style = ExpTitleTypography.displayLarge.copy(
-                    fontSize = 38.sp,
-                    lineHeight = 1.15.em
-                ),
-            )
-            Text(
-                text = stringResource(R.string.app_name),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = RoundedSans,
-                    fontSize = 42.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    lineHeight = 1.15.em
-                ),
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp,
-                shadowElevation = 0.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.setup_beta_symbol),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        text = stringResource(R.string.setup_beta_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            SetupLanguagePill()
-        }
-        Spacer(modifier = Modifier.height(16.dp))
+fun WelcomePage(bottomBarPadding: Dp = 128.dp) {
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(R.raw.setup_welcome_bg)
+    )
+    val dynamicProperties = rememberLottieDynamicProperties(
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f).toArgb(),
+            ".primaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.68f).toArgb(),
+            ".onSecondary",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(),
+            ".surfaceContainer",
+            "**"
+        )
+    )
+    val scrimSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LottieAnimation(
+            composition = composition,
+            iterations = LottieConstants.IterateForever,
+            contentScale = ContentScale.Crop,
+            dynamicProperties = dynamicProperties,
+            modifier = Modifier.fillMaxSize()
+        )
+
         Box(
             modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth()
-                .aspectRatio(1.5f)
-                .clip(RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center
-        ){
-            MaterialYouVectorDrawable(
-                modifier = Modifier.fillMaxSize(),
-                drawableResId = R.drawable.welcome_art,
-                contentScale = ContentScale.Fit
-            )
-            SineWaveLine(
-                modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .height(32.dp)
-                .padding(horizontal = 8.dp)
-                .padding(bottom = 4.dp),
-                animate = true,
-                color = MaterialTheme.colorScheme.surface,
-                alpha = 0.95f,
-                strokeWidth = 16.dp,
-                amplitude = 4.dp,
-                waves = 7.6f,
-                phase = 0f
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .height(22.dp)
-                    .background(color = MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 8.dp)
-                    .padding(bottom = 4.dp)
-            ){
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to Color.Transparent,
+                        0.75f to scrimSurface.copy(alpha = 0.52f),
+                        1.0f to scrimSurface.copy(alpha = 0.90f)
+                    )
+                )
+        )
 
-            }
-            SineWaveLine(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(bottom = bottomBarPadding + 16.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
                 modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .height(32.dp)
-                .padding(horizontal = 8.dp)
-                .padding(bottom = 4.dp),
-                animate = true,
-                color = MaterialTheme.colorScheme.primary,
-                alpha = 0.95f,
-                strokeWidth = 4.dp,
-                amplitude = 4.dp,
-                waves = 7.6f,
-                phase = 0f
-            )
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.setup_welcome_prefix).trim(),
+                        style = ExpTitleTypography.displayLarge.copy(
+                            fontSize = 36.sp,
+                            lineHeight = 1.1.em
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = RoundedSans,
+                            fontSize = 46.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            lineHeight = 1.1.em
+                        )
+                    )
+                }
+
+                SetupLanguagePill()
+            }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = stringResource(R.string.setup_intro_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
@@ -908,83 +916,899 @@ private fun SetupLanguagePill() {
     }
 }
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun MediaPermissionPage(
     uiState: SetupUiState,
+    bottomBarPadding: Dp = 128.dp,
     onPermissionStateUpdated: () -> Unit
 ) {
-    val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        listOf(Manifest.permission.READ_MEDIA_AUDIO)
-    } else {
-        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isTiramisuOrAbove = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    var audioGranted by remember {
+        mutableStateOf(hasAudioPermissionNow(context))
     }
-    val permissionState = rememberMultiplePermissionsState(permissions = permissions)
-    val mediaIcons = persistentListOf(
-        R.drawable.rounded_music_note_24,
-        R.drawable.rounded_album_24,
-        R.drawable.rounded_library_music_24,
-        R.drawable.rounded_artist_24,
-        R.drawable.rounded_playlist_play_24
-    )
+    var videoGranted by remember {
+        mutableStateOf(hasVideoPermissionNow(context))
+    }
+    var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    var audioBlocked by rememberSaveable { mutableStateOf(false) }
+    var videoBlocked by rememberSaveable { mutableStateOf(false) }
 
-    val isGranted = uiState.mediaPermissionGranted || permissionState.allPermissionsGranted
-
-    LaunchedEffect(permissionState.allPermissionsGranted) {
+    fun refreshLocalPermissions() {
+        val audioNow = hasAudioPermissionNow(context)
+        val videoNow = hasVideoPermissionNow(context)
+        audioGranted = audioNow
+        videoGranted = videoNow
+        if (audioNow) audioBlocked = false
+        if (videoNow) videoBlocked = false
         onPermissionStateUpdated()
     }
 
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_media_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_media_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_grant_media_permission),
-        buttonEnabled = !isGranted,
-        icons = mediaIcons,
-        onGrantClicked = {
-            if (!isGranted) {
-                permissionState.launchMultiplePermissionRequest()
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        hasRequestedOnce = true
+        val audioNow = hasAudioPermissionNow(context)
+        val videoNow = hasVideoPermissionNow(context)
+        audioGranted = audioNow
+        videoGranted = videoNow
+
+        if (!audioNow) {
+            val perm = if (isTiramisuOrAbove) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+            val canShowRationale = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            audioBlocked = results.containsKey(perm) && !canShowRationale
+        } else {
+            audioBlocked = false
+        }
+
+        if (!videoNow && isTiramisuOrAbove) {
+            val canShowRationale = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
+                activity,
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+            videoBlocked = results.containsKey(Manifest.permission.READ_MEDIA_VIDEO) && !canShowRationale
+        } else {
+            videoBlocked = false
+        }
+
+        onPermissionStateUpdated()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshLocalPermissions()
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isAllGranted = uiState.mediaPermissionGranted || (audioGranted && videoGranted)
+    val isAnyPermanentlyDenied = (!audioGranted && audioBlocked) || (!videoGranted && videoBlocked)
+    val isSoftDenied = hasRequestedOnce && !isAllGranted && !isAnyPermanentlyDenied
+
+    fun requestMissingPermissions(specific: List<String>? = null) {
+        val missing = specific ?: buildList {
+            if (isTiramisuOrAbove) {
+                if (!audioGranted) add(Manifest.permission.READ_MEDIA_AUDIO)
+                if (!videoGranted) add(Manifest.permission.READ_MEDIA_VIDEO)
+            } else if (!audioGranted || !videoGranted) {
+                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+        if (missing.isEmpty()) {
+            refreshLocalPermissions()
+            return
+        }
+        val clickedBlocked = (!audioGranted && audioBlocked && (specific == null || Manifest.permission.READ_MEDIA_AUDIO in missing || Manifest.permission.READ_EXTERNAL_STORAGE in missing)) ||
+            (!videoGranted && videoBlocked && (specific == null || Manifest.permission.READ_MEDIA_VIDEO in missing))
+
+        if (clickedBlocked) {
+            openAppPermissionSettings(context)
+        } else {
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(R.raw.setup_media_bg)
     )
+    val dynamicProperties = rememberLottieDynamicProperties(
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f).toArgb(),
+            ".secondaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.50f).toArgb(),
+            ".onSecondaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f).toArgb(),
+            ".primary",
+            "**"
+        )
+    )
+    val canvasColor = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LottieAnimation(
+            composition = composition,
+            iterations = LottieConstants.IterateForever,
+            contentScale = ContentScale.Crop,
+            dynamicProperties = dynamicProperties,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.68f)
+                .align(Alignment.TopCenter)
+                .alpha(0.55f)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.28f to canvasColor.copy(alpha = 0.25f),
+                        0.50f to canvasColor.copy(alpha = 0.88f),
+                        0.65f to canvasColor,
+                        1.0f to canvasColor
+                    )
+                )
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .align(Alignment.Center)
+                .statusBarsPadding()
+                .padding(bottom = bottomBarPadding)
+        ) {
+            val isCompactHeight = maxHeight < 620.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 14.dp else 20.dp),
+                verticalArrangement = Arrangement.Bottom,
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = stringResource(R.string.setup_permission_media_title),
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontFamily = RoundedSans,
+                        fontSize = if (isCompactHeight) 28.sp else 32.sp,
+                        lineHeight = 1.12.em
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.setup_permission_media_description),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 22.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    MediaAccessCardRow(
+                        icon = Icons.Rounded.MusicNote,
+                        title = stringResource(R.string.setup_media_audio_title),
+                        subtitle = stringResource(R.string.setup_media_audio_subtitle),
+                        shape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            topEnd = 24.dp,
+                            bottomStart = 6.dp,
+                            bottomEnd = 6.dp
+                        ),
+                        granted = audioGranted,
+                        blocked = audioBlocked,
+                        onClick = if (audioGranted) null else ({
+                            val perm = if (isTiramisuOrAbove) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+                            requestMissingPermissions(listOf(perm))
+                        })
+                    )
+
+                    MediaAccessCardRow(
+                        icon = Icons.Rounded.Movie,
+                        title = stringResource(R.string.setup_media_video_title),
+                        subtitle = stringResource(R.string.setup_media_video_subtitle),
+                        shape = RoundedCornerShape(6.dp),
+                        granted = videoGranted,
+                        blocked = videoBlocked,
+                        onClick = if (videoGranted) null else ({
+                            val perm = if (isTiramisuOrAbove) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
+                            requestMissingPermissions(listOf(perm))
+                        })
+                    )
+
+                    SetupFeatureCardRow(
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        title = stringResource(R.string.setup_media_comics_title),
+                        subtitle = stringResource(R.string.setup_media_comics_subtitle),
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        badgeText = stringResource(R.string.setup_media_row_folder_later),
+                        shape = RoundedCornerShape(
+                            topStart = 6.dp,
+                            topEnd = 6.dp,
+                            bottomStart = 24.dp,
+                            bottomEnd = 24.dp
+                        )
+                    )
+                }
+
+                AnimatedVisibility(visible = isSoftDenied || isAnyPermanentlyDenied) {
+                    Surface(
+                        color = if (isAnyPermanentlyDenied) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isAnyPermanentlyDenied) {
+                                    R.string.setup_media_blocked_hint
+                                } else {
+                                    R.string.setup_media_rationale_hint
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isAnyPermanentlyDenied) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+
+                Button(
+                    onClick = {
+                        if (!isAllGranted) {
+                            requestMissingPermissions()
+                        }
+                    },
+                    enabled = !isAllGranted,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = when {
+                            isAllGranted -> 2
+                            isAnyPermanentlyDenied -> 1
+                            else -> 0
+                        },
+                        label = "MediaPrimaryCta"
+                    ) { state ->
+                        when (state) {
+                            2 -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = null)
+                                Text(
+                                    text = stringResource(R.string.setup_media_all_allowed),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            1 -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null)
+                                Text(
+                                    text = stringResource(R.string.setup_media_open_settings),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            else -> Text(
+                                text = stringResource(R.string.setup_media_allow_cta),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+private fun MediaAccessCardRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    shape: androidx.compose.ui.graphics.Shape,
+    granted: Boolean,
+    blocked: Boolean,
+    onClick: (() -> Unit)?
+) {
+    val containerColor by animateColorAsState(
+        targetValue = if (granted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = tween(220),
+        label = "MediaRowColor"
+    )
+    val iconBgColor by animateColorAsState(
+        targetValue = if (granted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(220),
+        label = "MediaRowIconBg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (granted) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = tween(220),
+        label = "MediaRowIconTint"
+    )
+
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(iconBgColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = when {
+                    granted -> MaterialTheme.colorScheme.primary
+                    blocked -> MaterialTheme.colorScheme.errorContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (granted) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = when {
+                            granted -> stringResource(R.string.setup_media_row_allowed)
+                            blocked -> stringResource(R.string.setup_media_open_settings)
+                            else -> stringResource(R.string.setup_media_row_allow)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            granted -> MaterialTheme.colorScheme.onPrimary
+                            blocked -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupFeatureCardRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconContainerColor: Color,
+    iconTint: Color,
+    shape: androidx.compose.ui.graphics.Shape,
+    badgeText: String? = null
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(iconContainerColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (badgeText != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun hasAudioPermissionNow(context: Context): Boolean {
+    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasVideoPermissionNow(context: Context): Boolean {
+    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_VIDEO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasNotificationsPermissionNow(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS
+    ) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun openAppPermissionSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+}
+
+private fun openAppNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+}
+
 @Composable
 fun NotificationsPermissionPage(
     uiState: SetupUiState,
+    bottomBarPadding: Dp = 128.dp,
     onPermissionStateUpdated: () -> Unit
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
 
-    val permissionState = rememberMultiplePermissionsState(permissions = listOf(Manifest.permission.POST_NOTIFICATIONS))
-    val notificationIcons = persistentListOf(
-        R.drawable.rounded_circle_notifications_24,
-        R.drawable.rounded_skip_next_24,
-        R.drawable.rounded_play_arrow_24,
-        R.drawable.rounded_pause_24,
-        R.drawable.rounded_skip_previous_24
-    )
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val isGranted = uiState.notificationsPermissionGranted || permissionState.allPermissionsGranted
+    var permissionGranted by remember { mutableStateOf(hasNotificationsPermissionNow(context)) }
+    var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    var isBlocked by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(permissionState.allPermissionsGranted) {
+    fun refreshState() {
+        val grantedNow = hasNotificationsPermissionNow(context)
+        permissionGranted = grantedNow
+        if (grantedNow) isBlocked = false
         onPermissionStateUpdated()
     }
 
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_notifications_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_notifications_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_enable_notifications),
-        buttonEnabled = !isGranted,
-        icons = notificationIcons,
-        onGrantClicked = {
-            if (!isGranted) {
-                permissionState.launchMultiplePermissionRequest()
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasRequestedOnce = true
+        val grantedNow = granted || hasNotificationsPermissionNow(context)
+        permissionGranted = grantedNow
+        if (!grantedNow) {
+            val canShowRationale = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
+                activity,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+            isBlocked = !canShowRationale
+        } else {
+            isBlocked = false
+        }
+        onPermissionStateUpdated()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshState()
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isGranted = uiState.notificationsPermissionGranted || permissionGranted
+    val isSoftDenied = hasRequestedOnce && !isGranted && !isBlocked
+
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(R.raw.setup_notifications_hero)
     )
+    val dynamicProperties = rememberLottieDynamicProperties(
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(),
+            "**",
+            "primaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f).toArgb(),
+            "**",
+            "onPrimaryContainer*",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primary.toArgb(),
+            "**",
+            "primary",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primaryContainer.toArgb(),
+            "**",
+            "Vector",
+            "**"
+        )
+    )
+    val liveTime by rememberLiveFormattedTime(context)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxHeight()
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(bottom = bottomBarPadding)
+    ) {
+        val isCompactHeight = maxHeight < 620.dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 14.dp else 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (isCompactHeight) 6.dp else 14.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = liveTime,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (isCompactHeight) 42.sp else 50.sp,
+                        lineHeight = 1.05.em,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
+                LottieAnimation(
+                    composition = composition,
+                    iterations = LottieConstants.IterateForever,
+                    contentScale = ContentScale.FillBounds,
+                    dynamicProperties = dynamicProperties,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(337f / 128f)
+                        .clipToBounds()
+                        .alpha(0.95f)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (isCompactHeight) 18.dp else 24.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = stringResource(R.string.setup_permission_notifications_title),
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontFamily = RoundedSans,
+                        fontSize = if (isCompactHeight) 28.sp else 32.sp,
+                        lineHeight = 1.12.em
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.setup_permission_notifications_description),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 22.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SetupFeatureCardRow(
+                        icon = Icons.Rounded.PlayCircle,
+                        title = stringResource(R.string.setup_notif_playback_title),
+                        subtitle = stringResource(R.string.setup_notif_playback_subtitle),
+                        iconContainerColor = if (isGranted) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        },
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            topEnd = 24.dp,
+                            bottomStart = 6.dp,
+                            bottomEnd = 6.dp
+                        )
+                    )
+                    SetupFeatureCardRow(
+                        icon = Icons.Rounded.CloudDownload,
+                        title = stringResource(R.string.setup_notif_downloads_title),
+                        subtitle = stringResource(R.string.setup_notif_downloads_subtitle),
+                        iconContainerColor = if (isGranted) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        },
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = RoundedCornerShape(
+                            topStart = 6.dp,
+                            topEnd = 6.dp,
+                            bottomStart = 24.dp,
+                            bottomEnd = 24.dp
+                        )
+                    )
+                }
+
+                AnimatedVisibility(visible = isSoftDenied || isBlocked) {
+                    Surface(
+                        color = if (isBlocked) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isBlocked) {
+                                    R.string.setup_notif_blocked_hint
+                                } else {
+                                    R.string.setup_notif_rationale_hint
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isBlocked) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+
+                Button(
+                    onClick = {
+                        if (!isGranted) {
+                            if (isBlocked) {
+                                openAppNotificationSettings(context)
+                            } else {
+                                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    },
+                    enabled = !isGranted,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = when {
+                            isGranted -> 2
+                            isBlocked -> 1
+                            else -> 0
+                        },
+                        label = "NotifPrimaryCta"
+                    ) { state ->
+                        when (state) {
+                            2 -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = null)
+                                Text(
+                                    text = stringResource(R.string.setup_notif_enabled_cta),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            1 -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null)
+                                Text(
+                                    text = stringResource(R.string.setup_notif_open_settings),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            else -> Text(
+                                text = stringResource(R.string.setup_notif_allow_cta),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberLiveFormattedTime(context: Context): androidx.compose.runtime.State<String> {
+    fun formatNow(): String {
+        val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
+    }
+
+    val timeState = remember { mutableStateOf(formatNow()) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                timeState.value = formatNow()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return timeState
 }
 
 @Composable
@@ -2531,30 +3355,13 @@ fun SetupBottomBar(
         label = "Rotation"
     )
 
-    val shape = RoundedCornerShape(
-        topEnd = 38.dp,
-        topStart = 38.dp,
-        bottomEnd = 0.dp,
-        bottomStart = 0.dp
-    )
-
     Surface(
-        modifier = modifier
-            .shadow(elevation = 8.dp, shape = shape, clip = true),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = AbsoluteSmoothCornerShape(
-            cornerRadiusTR = 36.dp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTL = 36.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBR = 0.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 0.dp,
-            smoothnessAsPercentTR = 60
-        )
+        modifier = modifier,
+        color = Color.Transparent,
+        shadowElevation = 0.dp
     ) {
         // The app draws edge-to-edge and Scaffold does not inset its bottomBar slot, so keep the
-        // step text and FAB above the system navigation bar while the surface still runs under it.
+        // step text and FAB above the system navigation bar while the surface stays unified.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
