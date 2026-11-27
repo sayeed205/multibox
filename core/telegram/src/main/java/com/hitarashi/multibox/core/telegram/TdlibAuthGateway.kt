@@ -36,6 +36,16 @@ class TdlibAuthGateway @Inject internal constructor(
     private companion object {
         private const val AUTH_REQUEST_TIMEOUT_MS = 20_000L
 
+        private fun resolveDeviceModel(): String {
+            val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+            val model = Build.MODEL?.trim().orEmpty()
+            return when {
+                model.isBlank() -> "Android"
+                manufacturer.isBlank() || model.startsWith(manufacturer, ignoreCase = true) -> model
+                else -> "$manufacturer $model"
+            }
+        }
+
         @Volatile
         private var nativeLoaded = false
 
@@ -141,6 +151,12 @@ class TdlibAuthGateway @Inject internal constructor(
         }
     }
 
+    override suspend fun resendAuthenticationCode(): Result<Unit> {
+        return runAuthRequest {
+            sendRequest<TdApi.Ok>(TdApi.ResendAuthenticationCode())
+        }
+    }
+
     override suspend fun checkAuthenticationPassword(password: String): Result<Unit> {
         if (password.isBlank()) {
             return Result.failure(IllegalArgumentException("Enter your two-step verification password."))
@@ -206,11 +222,45 @@ class TdlibAuthGateway @Inject internal constructor(
             }
             is TdApi.AuthorizationStateWaitCode -> {
                 waitingForTdlibParams = false
-                _authState.value = TelegramAuthState.WaitingForCode()
+                val info = tdState.codeInfo
+                val phone = info?.phoneNumber
+                val (codeLength, deliveryLabel, codeHint) = when (val type = info?.type) {
+                    is TdApi.AuthenticationCodeTypeTelegramMessage -> Triple(
+                        type.length.coerceIn(4, 8),
+                        "Telegram app",
+                        "We've sent the code to the Telegram app on your other device."
+                    )
+                    is TdApi.AuthenticationCodeTypeSms -> Triple(
+                        type.length.coerceIn(4, 8),
+                        "SMS",
+                        if (!phone.isNullOrBlank()) "We've sent an SMS with an activation code to $phone."
+                        else "We've sent an activation code via SMS."
+                    )
+                    is TdApi.AuthenticationCodeTypeFragment -> Triple(
+                        type.length.coerceIn(4, 8),
+                        "Fragment",
+                        "Check your anonymous number login code on Fragment."
+                    )
+                    else -> Triple(
+                        5,
+                        "Telegram",
+                        "Enter the verification code sent to you by Telegram."
+                    )
+                }
+                _authState.value = TelegramAuthState.WaitingForCode(
+                    codeHint = codeHint,
+                    deliveryLabel = deliveryLabel,
+                    phoneNumber = phone,
+                    codeLength = codeLength,
+                    timeoutSeconds = info?.timeout ?: 0
+                )
             }
             is TdApi.AuthorizationStateWaitPassword -> {
                 waitingForTdlibParams = false
-                _authState.value = TelegramAuthState.WaitingForPassword()
+                _authState.value = TelegramAuthState.WaitingForPassword(
+                    passwordHint = tdState.passwordHint.orEmpty(),
+                    hasRecoveryEmail = tdState.hasRecoveryEmailAddress
+                )
             }
             is TdApi.AuthorizationStateReady -> {
                 waitingForTdlibParams = false
@@ -263,7 +313,7 @@ class TdlibAuthGateway @Inject internal constructor(
                 creds.apiId,
                 creds.apiHash,
                 "en",
-                "Multibox",
+                resolveDeviceModel(),
                 Build.VERSION.RELEASE ?: "Android",
                 BuildConfig.APP_VERSION_NAME
             )

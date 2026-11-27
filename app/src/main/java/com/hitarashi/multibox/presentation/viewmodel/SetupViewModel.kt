@@ -62,6 +62,7 @@ data class SetupUiState(
     val telegramCodeInput: String = "",
     val telegramPasswordInput: String = "",
     val telegramEditingPhone: Boolean = false,
+    val telegramHasBuildCredentials: Boolean = false,
     val telegramIsBusy: Boolean = false,
     val telegramInlineError: String? = null
 ) {
@@ -123,6 +124,10 @@ class SetupViewModel @Inject constructor(
     private var latestDirectoryRuleUpdateJob: Job? = null
 
     init {
+        _uiState.update {
+            it.copy(telegramHasBuildCredentials = telegramAuthGateway.hasBuildCredentials)
+        }
+
         viewModelScope.launch {
             if (!userPreferencesRepository.initialSetupDoneFlow.first()) {
                 themePreferencesRepository.initializeAppThemeMode(AppThemeMode.DARK)
@@ -595,6 +600,12 @@ class SetupViewModel @Inject constructor(
         val code = _uiState.value.telegramCodeInput
         runTelegramAction {
             telegramAuthGateway.checkAuthenticationCode(code)
+        }
+    }
+
+    fun resendTelegramCode() {
+        runTelegramAction {
+            telegramAuthGateway.resendAuthenticationCode()
         }
     }
 

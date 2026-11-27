@@ -18,6 +18,9 @@ sealed interface TelegramAuthState {
 
     data class WaitingForCode(
         val codeHint: String? = null,
+        val deliveryLabel: String? = null,
+        val phoneNumber: String? = null,
+        val codeLength: Int = 5,
         val timeoutSeconds: Int = 0
     ) : TelegramAuthState
 
@@ -72,6 +75,8 @@ interface TelegramAuthGateway {
     suspend fun saveRuntimeCredentials(credentials: TelegramApiCredentials): Result<Unit>
     suspend fun sendPhoneNumber(phoneNumber: String): Result<Unit>
     suspend fun checkAuthenticationCode(code: String): Result<Unit>
+    suspend fun resendAuthenticationCode(): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Resending code is unavailable."))
     suspend fun checkAuthenticationPassword(password: String): Result<Unit>
     suspend fun logout(): Result<Unit>
 }

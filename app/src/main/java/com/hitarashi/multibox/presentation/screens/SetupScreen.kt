@@ -372,6 +372,24 @@ fun SetupScreen(
                         bottomBarPadding = bottomBarPadding,
                         onPermissionStateUpdated = { setupViewModel.checkPermissions(context) }
                     )
+                    SetupPage.TelegramAuth -> SetupTelegramAuthPage(
+                        uiState = uiState,
+                        bottomBarPadding = bottomBarPadding,
+                        onApiIdChanged = setupViewModel::onTelegramApiIdChanged,
+                        onApiHashChanged = setupViewModel::onTelegramApiHashChanged,
+                        onSubmitApiCredentials = setupViewModel::submitTelegramApiCredentials,
+                        onPhoneChanged = setupViewModel::onTelegramPhoneChanged,
+                        onSubmitPhone = setupViewModel::submitTelegramPhoneNumber,
+                        onCodeChanged = setupViewModel::onTelegramCodeChanged,
+                        onSubmitCode = setupViewModel::submitTelegramCode,
+                        onResendCode = setupViewModel::resendTelegramCode,
+                        onPasswordChanged = setupViewModel::onTelegramPasswordChanged,
+                        onSubmitPassword = setupViewModel::submitTelegramPassword,
+                        onEditPhone = setupViewModel::enableTelegramPhoneEditMode,
+                        onLogout = setupViewModel::logoutTelegram,
+                        onRetryInit = setupViewModel::retryTelegramInitialization,
+                        onDismissError = setupViewModel::clearTelegramError
+                    )
                     else -> {
                         Box(
                             modifier = Modifier
@@ -385,7 +403,8 @@ fun SetupScreen(
                             when (page) {
                                 SetupPage.Welcome,
                                 SetupPage.MediaPermission,
-                                SetupPage.NotificationsPermission -> Unit
+                                SetupPage.NotificationsPermission,
+                                SetupPage.TelegramAuth -> Unit
                             SetupPage.BackupRestore -> BackupRestorePage(
                                 uiState = uiState,
                                 onImportClicked = { backupPickerLauncher.launch("*/*") },
@@ -418,23 +437,8 @@ fun SetupScreen(
                                 onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
                                 onStorageSelected = setupViewModel::selectStorage
                             )
-                            SetupPage.NotificationsPermission -> Unit
-                            SetupPage.TelegramAuth -> SetupTelegramAuthPage(
-                                uiState = uiState,
-                                onApiIdChanged = setupViewModel::onTelegramApiIdChanged,
-                                onApiHashChanged = setupViewModel::onTelegramApiHashChanged,
-                                onSubmitApiCredentials = setupViewModel::submitTelegramApiCredentials,
-                                onPhoneChanged = setupViewModel::onTelegramPhoneChanged,
-                                onSubmitPhone = setupViewModel::submitTelegramPhoneNumber,
-                                onCodeChanged = setupViewModel::onTelegramCodeChanged,
-                                onSubmitCode = setupViewModel::submitTelegramCode,
-                                onPasswordChanged = setupViewModel::onTelegramPasswordChanged,
-                                onSubmitPassword = setupViewModel::submitTelegramPassword,
-                                onEditPhone = setupViewModel::enableTelegramPhoneEditMode,
-                                onLogout = setupViewModel::logoutTelegram,
-                                onRetryInit = setupViewModel::retryTelegramInitialization,
-                                onDismissError = setupViewModel::clearTelegramError
-                            )
+                            SetupPage.NotificationsPermission,
+                            SetupPage.TelegramAuth -> Unit
                             SetupPage.AlarmsPermission -> AlarmsPermissionPage(
                                 uiState = uiState,
                                 onSkip = {
