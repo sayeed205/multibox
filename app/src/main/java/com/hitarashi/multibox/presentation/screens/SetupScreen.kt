@@ -82,13 +82,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Movie
@@ -390,6 +395,34 @@ fun SetupScreen(
                         onRetryInit = setupViewModel::retryTelegramInitialization,
                         onDismissError = setupViewModel::clearTelegramError
                     )
+                    SetupPage.BackupRestore -> BackupRestorePage(
+                        uiState = uiState,
+                        bottomBarPadding = bottomBarPadding,
+                        onImportClicked = { backupPickerLauncher.launch("*/*") },
+                        onSkip = {
+                            setupViewModel.clearRestorePlan()
+                            selectedBackupUri = null
+                            navigateToPage(pagerState.currentPage + 1)
+                        }
+                    )
+                    SetupPage.AlarmsPermission -> AlarmsPermissionPage(
+                        uiState = uiState,
+                        bottomBarPadding = bottomBarPadding,
+                        onPermissionStateUpdated = { setupViewModel.checkPermissions(context) },
+                        onSkip = {
+                            navigateToPage(pagerState.currentPage + 1)
+                        }
+                    )
+                    SetupPage.BatteryOptimization -> BatteryOptimizationPage(
+                        bottomBarPadding = bottomBarPadding,
+                        onSkip = {
+                            navigateToPage(pagerState.currentPage + 1)
+                        }
+                    )
+                    SetupPage.Finish -> FinishPage(
+                        uiState = uiState,
+                        bottomBarPadding = bottomBarPadding
+                    )
                     else -> {
                         Box(
                             modifier = Modifier
@@ -404,16 +437,20 @@ fun SetupScreen(
                                 SetupPage.Welcome,
                                 SetupPage.MediaPermission,
                                 SetupPage.NotificationsPermission,
-                                SetupPage.TelegramAuth -> Unit
-                            SetupPage.BackupRestore -> BackupRestorePage(
+                                SetupPage.TelegramAuth,
+                                SetupPage.BackupRestore,
+                                SetupPage.AlarmsPermission,
+                                SetupPage.BatteryOptimization,
+                                SetupPage.Finish -> Unit
+                            SetupPage.ThemeSelection -> ThemeSelectionPage(
                                 uiState = uiState,
-                                onImportClicked = { backupPickerLauncher.launch("*/*") },
-                                onSkip = {
-                                    setupViewModel.clearRestorePlan()
-                                    selectedBackupUri = null
-                                    navigateToPage(pagerState.currentPage + 1)
-                                }
+                                onModeSelected = setupViewModel::setAppThemeMode
                             )
+                            // Kept in codebase while temporarily excluded from active setup pages.
+                            SetupPage.DirectorySelection,
+                            SetupPage.LibraryLayout,
+                            SetupPage.NavBarLayout -> Unit
+                            /*
                             SetupPage.DirectorySelection -> DirectorySelectionPage(
                                 uiState = uiState,
                                 currentPath = currentPath,
@@ -437,29 +474,6 @@ fun SetupScreen(
                                 onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
                                 onStorageSelected = setupViewModel::selectStorage
                             )
-                            SetupPage.NotificationsPermission,
-                            SetupPage.TelegramAuth -> Unit
-                            SetupPage.AlarmsPermission -> AlarmsPermissionPage(
-                                uiState = uiState,
-                                onSkip = {
-                                    navigateToPage(pagerState.currentPage + 1)
-                                }
-                            )
-                            SetupPage.BatteryOptimization -> BatteryOptimizationPage(
-                                onSkip = {
-                                    navigateToPage(pagerState.currentPage + 1)
-                                }
-                            )
-                            SetupPage.ThemeSelection -> ThemeSelectionPage(
-                                uiState = uiState,
-                                onModeSelected = setupViewModel::setAppThemeMode
-                            )
-                            SetupPage.ExternalServices -> ExternalServicesPage(
-                                uiState = uiState,
-                                onExternalLyricsChanged = setupViewModel::setExternalLyricsEnabled,
-                                onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled
-                            )
-                            SetupPage.Finish -> FinishPage()
                             SetupPage.LibraryLayout -> LibraryLayoutPage(
                                 uiState = uiState,
                                 onModeSelected = setupViewModel::setLibraryNavigationMode,
@@ -475,6 +489,7 @@ fun SetupScreen(
                                     navigateToPage(pagerState.currentPage + 1)
                                 }
                             )
+                            */
                         }
                     }
                 }
@@ -658,7 +673,6 @@ sealed class SetupPage {
     object MediaPermission : SetupPage()
     object BackupRestore : SetupPage()
     object DirectorySelection : SetupPage()
-    object ExternalServices : SetupPage()
     object ThemeSelection : SetupPage()
     object NotificationsPermission : SetupPage()
     object TelegramAuth : SetupPage()
@@ -681,11 +695,11 @@ private fun buildSetupPages(sdkInt: Int): List<SetupPage> {
 
     pages += SetupPage.TelegramAuth
     pages += SetupPage.BackupRestore
-    pages += SetupPage.DirectorySelection
-    pages += SetupPage.ExternalServices
+    // Temporarily excluded from onboarding; keep DirectorySelectionPage, LibraryLayoutPage, and NavBarLayoutPage in codebase.
+    // pages += SetupPage.DirectorySelection
     pages += SetupPage.ThemeSelection
-    pages += SetupPage.LibraryLayout
-    pages += SetupPage.NavBarLayout
+    // pages += SetupPage.LibraryLayout
+    // pages += SetupPage.NavBarLayout
 
     if (sdkInt >= Build.VERSION_CODES.S) {
         pages += SetupPage.AlarmsPermission
@@ -1816,42 +1830,238 @@ private fun rememberLiveFormattedTime(context: Context): androidx.compose.runtim
 }
 
 @Composable
+private fun SetupExpressivePageShell(
+    heroLottieRes: Int,
+    title: String,
+    subtitle: String,
+    bottomBarPadding: Dp = 128.dp,
+    content: @Composable (isCompactHeight: Boolean) -> Unit
+) {
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.RawRes(heroLottieRes)
+    )
+    val dynamicProperties = rememberLottieDynamicProperties(
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(),
+            "**",
+            ".secondaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primaryContainer.toArgb(),
+            "**",
+            ".primaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.STROKE_COLOR,
+            MaterialTheme.colorScheme.onPrimaryContainer.toArgb(),
+            "**",
+            ".onPrimaryContainer",
+            "**"
+        ),
+        rememberLottieDynamicProperty(
+            LottieProperty.COLOR,
+            MaterialTheme.colorScheme.primary.toArgb(),
+            "**",
+            ".primary",
+            "**"
+        )
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxHeight()
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(bottom = bottomBarPadding)
+    ) {
+        val isCompactHeight = maxHeight < 620.dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 14.dp else 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (isCompactHeight) 4.dp else 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                LottieAnimation(
+                    composition = composition,
+                    iterations = LottieConstants.IterateForever,
+                    contentScale = ContentScale.Fit,
+                    dynamicProperties = dynamicProperties,
+                    modifier = Modifier.size(if (isCompactHeight) 144.dp else 188.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (isCompactHeight) 14.dp else 20.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontFamily = RoundedSans,
+                        fontSize = if (isCompactHeight) 28.sp else 32.sp,
+                        lineHeight = 1.12.em
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 22.dp))
+
+                content(isCompactHeight)
+            }
+        }
+    }
+}
+
+@Composable
 fun AlarmsPermissionPage(
     uiState: SetupUiState,
+    bottomBarPadding: Dp = 128.dp,
+    onPermissionStateUpdated: () -> Unit = {},
     onSkip: () -> Unit
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
 
     val context = LocalContext.current
-    val icons = persistentListOf(
-        R.drawable.rounded_alarm_24,
-        R.drawable.rounded_schedule_24,
-        R.drawable.rounded_timer_24,
-        R.drawable.rounded_hourglass_empty_24,
-        R.drawable.rounded_notifications_active_24
-    )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var grantedNow by remember { mutableStateOf(hasExactAlarmPermissionNow(context)) }
 
-    val isGranted = uiState.alarmsPermissionGranted
-
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_alarms_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_alarms_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_grant_permission_generic),
-        buttonEnabled = !isGranted,
-        icons = icons,
-        onGrantClicked = {
-            if (!isGranted) {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                val uri = "package:${context.packageName}".toUri()
-                intent.data = uri
-                context.startActivity(intent)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                grantedNow = hasExactAlarmPermissionNow(context)
+                onPermissionStateUpdated()
             }
         }
-    ) {
-        if (!isGranted) {
-            TextButton(onClick = onSkip) {
-                Text(stringResource(R.string.skip_for_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isGranted = uiState.alarmsPermissionGranted || grantedNow
+
+    SetupExpressivePageShell(
+        heroLottieRes = R.raw.setup_alarms_bg,
+        title = stringResource(R.string.setup_permission_alarms_title),
+        subtitle = stringResource(R.string.setup_permission_alarms_description),
+        bottomBarPadding = bottomBarPadding
+    ) { isCompactHeight ->
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.Bedtime,
+                title = stringResource(R.string.setup_alarms_timer_title),
+                subtitle = stringResource(R.string.setup_alarms_timer_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                    alpha = if (isGranted) 1f else 0.68f
+                ),
+                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = 6.dp,
+                    bottomEnd = 6.dp
+                )
+            )
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.AccessTime,
+                title = stringResource(R.string.setup_alarms_schedule_title),
+                subtitle = stringResource(R.string.setup_alarms_schedule_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
+                    alpha = if (isGranted) 1f else 0.72f
+                ),
+                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 6.dp,
+                    topEnd = 6.dp,
+                    bottomStart = 24.dp,
+                    bottomEnd = 24.dp
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = {
+                    if (!isGranted) {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = "package:${context.packageName}".toUri()
+                        }
+                        context.startActivity(intent)
+                    }
+                },
+                enabled = !isGranted,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+            ) {
+                AnimatedContent(targetState = isGranted, label = "AlarmsGrantCta") { granted ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (granted) {
+                            Icon(Icons.Rounded.Check, contentDescription = null)
+                        }
+                        Text(
+                            text = stringResource(
+                                if (granted) R.string.setup_alarms_allowed_cta
+                                else R.string.setup_alarms_allow_cta
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (!isGranted) {
+                TextButton(
+                    onClick = onSkip,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.skip_for_now),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1859,6 +2069,7 @@ fun AlarmsPermissionPage(
 
 @Composable
 fun BatteryOptimizationPage(
+    bottomBarPadding: Dp = 128.dp,
     onSkip: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1876,30 +2087,109 @@ fun BatteryOptimizationPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val icons = persistentListOf(
-        R.drawable.rounded_all_inclusive_24,
-        R.drawable.rounded_headphones_24,
-        R.drawable.rounded_play_arrow_24,
-        R.drawable.rounded_timer_24,
-        R.drawable.rounded_music_note_24
-    )
-
-    PermissionPageLayout(
+    SetupExpressivePageShell(
+        heroLottieRes = R.raw.setup_battery_bg,
         title = stringResource(R.string.setup_battery_optimization_title),
-        granted = isIgnoringOptimizations,
-        description = stringResource(R.string.setup_battery_optimization_description),
-        buttonText = if (isIgnoringOptimizations) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_disable_battery_optimization),
-        buttonEnabled = !isIgnoringOptimizations,
-        icons = icons,
-        onGrantClicked = {
-            if (!isIgnoringOptimizations && !openBatteryOptimizationSettings(context)) {
-                Toast.makeText(context, context.getString(R.string.setcat_toast_battery_settings_unavailable), Toast.LENGTH_SHORT).show()
-            }
+        subtitle = stringResource(R.string.setup_battery_optimization_description),
+        bottomBarPadding = bottomBarPadding
+    ) { isCompactHeight ->
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.Bolt,
+                title = stringResource(R.string.setup_battery_playback_title),
+                subtitle = stringResource(R.string.setup_battery_playback_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                    alpha = if (isIgnoringOptimizations) 1f else 0.68f
+                ),
+                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = 6.dp,
+                    bottomEnd = 6.dp
+                )
+            )
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.CloudDownload,
+                title = stringResource(R.string.setup_battery_sync_title),
+                subtitle = stringResource(R.string.setup_battery_sync_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
+                    alpha = if (isIgnoringOptimizations) 1f else 0.72f
+                ),
+                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 6.dp,
+                    topEnd = 6.dp,
+                    bottomStart = 24.dp,
+                    bottomEnd = 24.dp
+                )
+            )
         }
-    ) {
-        if (!isIgnoringOptimizations) {
-            TextButton(onClick = onSkip) {
-                Text(stringResource(R.string.skip_for_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = {
+                    if (!isIgnoringOptimizations && !openBatteryOptimizationSettings(context)) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.setcat_toast_battery_settings_unavailable),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                enabled = !isIgnoringOptimizations,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+            ) {
+                AnimatedContent(targetState = isIgnoringOptimizations, label = "BatteryGrantCta") { unrestricted ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (unrestricted) {
+                            Icon(Icons.Rounded.Check, contentDescription = null)
+                        }
+                        Text(
+                            text = stringResource(
+                                if (unrestricted) R.string.setup_battery_unrestricted_cta
+                                else R.string.setup_disable_battery_optimization
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (!isIgnoringOptimizations) {
+                TextButton(
+                    onClick = onSkip,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.skip_for_now),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -1909,38 +2199,59 @@ fun BatteryOptimizationPage(
 @Composable
 fun BackupRestorePage(
     uiState: SetupUiState,
+    bottomBarPadding: Dp = 128.dp,
     onImportClicked: () -> Unit,
     onSkip: () -> Unit
 ) {
     val isBusy = uiState.isInspectingBackup || uiState.isRestoringBackup
     val progress = uiState.backupTransferProgress
 
-    PermissionPageLayout(
+    SetupExpressivePageShell(
+        heroLottieRes = R.raw.setup_backup_bg,
         title = stringResource(R.string.setup_backup_have_title),
-        description = stringResource(R.string.setup_backup_have_description),
-        buttonText = when {
-            uiState.isInspectingBackup -> stringResource(R.string.setup_inspecting_backup)
-            uiState.isRestoringBackup -> stringResource(R.string.setup_restoring_backup)
-            else -> stringResource(R.string.setup_import_backup)
-        },
-        buttonEnabled = !isBusy,
-        icons = persistentListOf(
-            R.drawable.rounded_upload_file_24,
-            R.drawable.rounded_playlist_play_24,
-            R.drawable.rounded_settings_24,
-            R.drawable.rounded_lyrics_24,
-            R.drawable.rounded_monitoring_24
-        ),
-        onGrantClicked = onImportClicked
-    ) {
+        subtitle = stringResource(R.string.setup_backup_have_description),
+        bottomBarPadding = bottomBarPadding
+    ) { isCompactHeight ->
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.Bookmark,
+                title = stringResource(R.string.setup_backup_library_title),
+                subtitle = stringResource(R.string.setup_backup_library_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = 6.dp,
+                    bottomEnd = 6.dp
+                )
+            )
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.Settings,
+                title = stringResource(R.string.setup_backup_prefs_title),
+                subtitle = stringResource(R.string.setup_backup_prefs_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 6.dp,
+                    topEnd = 6.dp,
+                    bottomStart = 24.dp,
+                    bottomEnd = 24.dp
+                )
+            )
+        }
+
         AnimatedVisibility(
-            visible = uiState.isInspectingBackup || progress != null
+            visible = uiState.isInspectingBackup || progress != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = 12.dp)
                     .animateContentSize()
             ) {
                 Column(
@@ -1981,11 +2292,57 @@ fun BackupRestorePage(
             }
         }
 
-        TextButton(
-            onClick = onSkip,
-            enabled = !uiState.isRestoringBackup
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(stringResource(R.string.skip_not_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Button(
+                onClick = onImportClicked,
+                enabled = !isBusy,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        uiState.isInspectingBackup -> stringResource(R.string.setup_inspecting_backup)
+                        uiState.isRestoringBackup -> stringResource(R.string.setup_restoring_backup)
+                        else -> stringResource(R.string.setup_import_backup)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            TextButton(
+                onClick = onSkip,
+                enabled = !uiState.isRestoringBackup,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.skip_not_now),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -2206,136 +2563,6 @@ private fun ThemeModeOptionCard(
     }
 }
 
-@Composable
-fun ExternalServicesPage(
-    uiState: SetupUiState,
-    onExternalLyricsChanged: (Boolean) -> Unit,
-    onExternalArtistImagesChanged: (Boolean) -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.setup_external_services_title),
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontFamily = RoundedSans,
-                    fontSize = 32.sp
-                ),
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.setup_external_services_subtitle),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 20.dp)
-        ) {
-            ExternalServiceToggleCard(
-                title = stringResource(R.string.setup_external_lyrics_title),
-                description = stringResource(R.string.setup_external_lyrics_description),
-                checked = uiState.externalLyricsEnabled,
-                onCheckedChange = onExternalLyricsChanged,
-                icon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null) }
-            )
-            ExternalServiceToggleCard(
-                title = stringResource(R.string.setup_external_artist_images_title),
-                description = stringResource(R.string.setup_external_artist_images_description),
-                checked = uiState.externalArtistImagesEnabled,
-                onCheckedChange = onExternalArtistImagesChanged,
-                icon = { Icon(painterResource(R.drawable.rounded_artist_24), null) }
-            )
-
-            Text(
-                text = stringResource(R.string.setup_external_services_footer),
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExternalServiceToggleCard(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    icon: @Composable () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onCheckedChange(!checked) }
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = if (checked) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.secondaryContainer
-                },
-                contentColor = if (checked) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    icon()
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -2740,30 +2967,59 @@ fun LibraryHeaderPreview(isCompact: Boolean, previewHeight: Dp = 180.dp, cornerR
 
 
 @Composable
-fun FinishPage() {
-    val finishIcons = persistentListOf(
-        R.drawable.rounded_check_circle_24,
-        R.drawable.round_favorite_24,
-        R.drawable.rounded_celebration_24,
-        R.drawable.round_favorite_24,
-        R.drawable.rounded_explosion_24
-    )
+fun FinishPage(
+    uiState: SetupUiState = SetupUiState(),
+    bottomBarPadding: Dp = 128.dp
+) {
+    SetupExpressivePageShell(
+        heroLottieRes = R.raw.setup_finish_bg,
+        title = stringResource(R.string.setup_all_set_title),
+        subtitle = stringResource(R.string.setup_all_set_body),
+        bottomBarPadding = bottomBarPadding
+    ) { _ ->
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.DoneAll,
+                title = stringResource(R.string.setup_finish_media_title),
+                subtitle = stringResource(R.string.setup_finish_media_subtitle),
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 24.dp,
+                    bottomStart = 6.dp,
+                    bottomEnd = 6.dp
+                )
+            )
+            SetupFeatureCardRow(
+                icon = Icons.Rounded.CheckCircle,
+                title = stringResource(R.string.setup_finish_telegram_title),
+                subtitle = if (uiState.telegramAuthenticated) {
+                    stringResource(
+                        R.string.setup_finish_telegram_connected,
+                        uiState.telegramUser?.displayName ?: stringResource(R.string.setup_finish_telegram_default)
+                    )
+                } else {
+                    stringResource(R.string.setup_finish_telegram_skipped)
+                },
+                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 6.dp,
+                    topEnd = 6.dp,
+                    bottomStart = 24.dp,
+                    bottomEnd = 24.dp
+                )
+            )
+        }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Text(text = stringResource(R.string.setup_all_set_title), style = MaterialTheme.typography.headlineLarge)
-        Spacer(modifier = Modifier.height(16.dp))
-        PermissionIconCollage(
-            modifier = Modifier.height(230.dp),
-            icons = finishIcons
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = stringResource(R.string.setup_finish_footer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = stringResource(R.string.setup_all_set_body), style = MaterialTheme.typography.bodyLarge)
     }
 }
 
