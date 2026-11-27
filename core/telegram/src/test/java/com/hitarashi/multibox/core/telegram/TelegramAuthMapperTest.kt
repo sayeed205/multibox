@@ -15,24 +15,32 @@ class TelegramAuthMapperTest {
     }
 
     @Test
-    fun `isValidPhoneNumber requires leading plus and E164 digit length`() {
+    fun `isValidPhoneNumber enforces leading plus and E164 digit bounds`() {
         assertThat(TelegramAuthMapper.isValidPhoneNumber("+14155552671")).isTrue()
+        assertThat(TelegramAuthMapper.isValidPhoneNumber("+1234567")).isTrue()
+        assertThat(TelegramAuthMapper.isValidPhoneNumber("+123456789012345")).isTrue()
         assertThat(TelegramAuthMapper.isValidPhoneNumber("14155552671")).isFalse()
-        assertThat(TelegramAuthMapper.isValidPhoneNumber("+123")).isFalse()
+        assertThat(TelegramAuthMapper.isValidPhoneNumber("+123456")).isFalse()
+        assertThat(TelegramAuthMapper.isValidPhoneNumber("+1234567890123456")).isFalse()
     }
 
     @Test
-    fun `mapTdLibError maps known TDLib errors to actionable copy`() {
-        assertThat(TelegramAuthMapper.mapTdLibError(400, "PHONE_NUMBER_INVALID"))
-            .contains("country code")
-        assertThat(TelegramAuthMapper.mapTdLibError(400, "PHONE_CODE_INVALID"))
-            .contains("verification code")
-        assertThat(TelegramAuthMapper.mapTdLibError(400, "PASSWORD_HASH_INVALID"))
-            .contains("two-step")
-        assertThat(TelegramAuthMapper.mapTdLibError(420, "FLOOD_WAIT_60"))
-            .contains("Too many attempts")
-        assertThat(TelegramAuthMapper.mapTdLibError(400, "API_ID_INVALID"))
-            .contains("my.telegram.org")
+    fun `mapTdLibError maps all known TDLib codes and fallbacks`() {
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "API_ID_INVALID")).contains("my.telegram.org")
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "API_HASH_INVALID")).contains("my.telegram.org")
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "PHONE_NUMBER_INVALID")).contains("country code")
+        assertThat(TelegramAuthMapper.mapTdLibError(420, "PHONE_NUMBER_FLOOD")).contains("Too many attempts")
+        assertThat(TelegramAuthMapper.mapTdLibError(420, "FLOOD_WAIT_60")).contains("Too many attempts")
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "PHONE_CODE_INVALID")).contains("verification code")
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "PHONE_CODE_EXPIRED")).contains("expired")
+        assertThat(TelegramAuthMapper.mapTdLibError(400, "PASSWORD_HASH_INVALID")).contains("two-step")
+        assertThat(TelegramAuthMapper.mapTdLibError(500, "NETWORK_UNREACHABLE")).contains("internet connection")
+        assertThat(TelegramAuthMapper.mapTdLibError(504, "REQUEST_TIMEOUT")).contains("internet connection")
+        assertThat(TelegramAuthMapper.mapTdLibError(408, "OTHER")).contains("internet connection")
+        assertThat(TelegramAuthMapper.mapTdLibError(500, null)).isEqualTo("Telegram error (500).")
+        assertThat(TelegramAuthMapper.mapTdLibError(500, "   ")).isEqualTo("Telegram error (500).")
+        assertThat(TelegramAuthMapper.mapTdLibError(403, "CHAT_RESTRICTED"))
+            .isEqualTo("Telegram error (403): CHAT_RESTRICTED")
     }
 
     @Test
