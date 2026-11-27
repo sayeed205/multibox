@@ -37,4 +37,12 @@ class MediaStoreSelectionUtilsTest {
         assertTrue(selection.contains("audio_media._data") || selection.contains(MediaStore.Audio.Media.DATA))
         assertTrue(selection.contains("LIKE"))
     }
+
+    @Test
+    fun `buildLocalAudioSelection scopes strictly to Download Multibox when enabled`() {
+        val (selection, args) = buildLocalAudioSelection(10_000, restrictToMultiboxDir = true)
+
+        assertTrue(selection.contains("LOWER(${MediaStore.Audio.Media.DATA}) LIKE ?"))
+        assertTrue(args.last() == "%/download/multibox/%")
+    }
 }

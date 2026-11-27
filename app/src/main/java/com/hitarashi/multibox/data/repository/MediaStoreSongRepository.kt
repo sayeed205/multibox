@@ -116,7 +116,10 @@ class MediaStoreSongRepository @Inject constructor(
         extraSelectionArgs: Array<String>? = null
     ): List<Song> = withContext(Dispatchers.IO) {
         val songs = mutableListOf<Song>()
-        val (baseSelection, baseSelectionArgs) = buildLocalAudioSelection(minDurationMs)
+        val (baseSelection, baseSelectionArgs) = buildLocalAudioSelection(
+            minDurationMs = minDurationMs,
+            restrictToMultiboxDir = allowedDirs.isEmpty()
+        )
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -389,7 +392,10 @@ class MediaStoreSongRepository @Inject constructor(
     private suspend fun getFilteredSongIds(allowedDirs: List<String>, blockedDirs: List<String>, minDurationMs: Int = 10000): List<Long> = withContext(Dispatchers.IO) {
         val ids = mutableListOf<Long>()
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA)
-        val (selection, selectionArgs) = buildLocalAudioSelection(minDurationMs)
+        val (selection, selectionArgs) = buildLocalAudioSelection(
+            minDurationMs = minDurationMs,
+            restrictToMultiboxDir = allowedDirs.isEmpty()
+        )
 
         try {
             context.contentResolver.query(

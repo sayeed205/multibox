@@ -37,6 +37,7 @@ import com.hitarashi.multibox.utils.AlbumArtUtils
 import com.hitarashi.multibox.utils.AudioMetaUtils.getAudioMetadata
 import com.hitarashi.multibox.utils.DirectoryRuleResolver
 import com.hitarashi.multibox.utils.LocalArtworkUri
+import com.hitarashi.multibox.utils.MultiboxDirectories
 import com.hitarashi.multibox.utils.buildLocalAudioSelection
 import com.hitarashi.multibox.utils.normalizeMetadataTextOrEmpty
 import com.hitarashi.multibox.utils.splitArtistsByDelimiters
@@ -216,6 +217,8 @@ constructor(
                     val allowedDirs = userPreferencesRepository.allowedDirectoriesFlow.first()
                     val blockedDirs = userPreferencesRepository.blockedDirectoriesFlow.first()
                     val directoryResolver = DirectoryRuleResolver(allowedDirs, blockedDirs)
+                    val restrictToMultiboxDir = allowedDirs.isEmpty()
+                    MultiboxDirectories.ensureAllDirectories()
                     
                     val lastSyncTimestamp = userPreferencesRepository.getLastSyncTimestamp()
                     // Libraries synced before the accent fix stored titles whose é/ç/à had
@@ -245,7 +248,7 @@ constructor(
                     var hasUnindexedSongs = false
                     if (syncMode != SyncMode.REBUILD) {
                         val localSongIds = musicDao.getAllMediaStoreSongIds().toHashSet()
-                        val mediaStoreIds = fetchMediaStoreIds(directoryResolver)
+                        val mediaStoreIds = fetchMediaStoreIds(directoryResolver, restrictToMultiboxDir)
                         hasUnindexedSongs = mediaStoreIds.any { it !in localSongIds }
 
                         val deletedIds = localSongIds - mediaStoreIds
@@ -309,6 +312,7 @@ constructor(
                         fetchTimestamp,
                         syncPlan.forceMetadata,
                         directoryResolver,
+                        restrictToMultiboxDir,
                         syncPlan.forceProcessAll,
                         syncPlan.resetExistingLocalData,
                         metadataCharsetRepairPending,
@@ -910,6 +914,7 @@ constructor(
             sinceTimestamp: Long,
             forceMetadata: Boolean,
             directoryResolver: DirectoryRuleResolver,
+            restrictToMultiboxDir: Boolean,
             forceProcessAll: Boolean,
             resetExistingLocalData: Boolean,
             metadataCharsetRepairPending: Boolean,
@@ -944,7 +949,7 @@ constructor(
 
         val projection = projectionList.toTypedArray()
 
-        val (baseSelection, baseArgs) = buildLocalAudioSelection(minSongDurationMs)
+        val (baseSelection, baseArgs) = buildLocalAudioSelection(minSongDurationMs, restrictToMultiboxDir)
         val selectionBuilder = StringBuilder(baseSelection)
         val selectionArgsList = baseArgs.toMutableList()
 
@@ -1295,10 +1300,13 @@ constructor(
     /**
      * Fetches all IDs currently available in MediaStore to identify deleted songs.
      */
-    private fun fetchMediaStoreIds(directoryResolver: DirectoryRuleResolver): Set<Long> {
+    private fun fetchMediaStoreIds(
+        directoryResolver: DirectoryRuleResolver,
+        restrictToMultiboxDir: Boolean
+    ): Set<Long> {
         val ids = mutableSetOf<Long>()
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA)
-        val (selection, selectionArgs) = buildLocalAudioSelection(minSongDurationMs)
+        val (selection, selectionArgs) = buildLocalAudioSelection(minSongDurationMs, restrictToMultiboxDir)
 
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,

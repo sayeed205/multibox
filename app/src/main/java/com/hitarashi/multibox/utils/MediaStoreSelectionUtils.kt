@@ -23,7 +23,10 @@ private val MIDI_EXTENSION_SELECTION_ARGS = arrayOf(
  * MIDI files may be indexed with incomplete duration metadata, so explicit MIDI MIME/path
  * matches bypass the duration floor and are left to playback capability checks.
  */
-fun buildLocalAudioSelection(minDurationMs: Int): Pair<String, Array<String>> {
+fun buildLocalAudioSelection(
+    minDurationMs: Int,
+    restrictToMultiboxDir: Boolean = false
+): Pair<String, Array<String>> {
     val clampedMinDurationMs = minDurationMs.coerceAtLeast(0)
     val midiMimePlaceholders = MIDI_MIME_SELECTION_ARGS.joinToString(",") { "?" }
     val midiExtensionSelection = MIDI_EXTENSION_SELECTION_ARGS.joinToString(" OR ") {
@@ -37,8 +40,16 @@ fun buildLocalAudioSelection(minDurationMs: Int): Pair<String, Array<String>> {
         append(")")
         append(" AND COALESCE(${MediaStore.Audio.Media.TITLE}, '') != ''")
         append(" AND ${MediaStore.Audio.Media.DATA} IS NOT NULL")
+        if (restrictToMultiboxDir) {
+            append(" AND LOWER(${MediaStore.Audio.Media.DATA}) LIKE ?")
+        }
     }
-    return selection to arrayOf(clampedMinDurationMs.toString()) +
-        MIDI_MIME_SELECTION_ARGS +
-        MIDI_EXTENSION_SELECTION_ARGS
+    val args = mutableListOf(clampedMinDurationMs.toString()).apply {
+        addAll(MIDI_MIME_SELECTION_ARGS)
+        addAll(MIDI_EXTENSION_SELECTION_ARGS)
+        if (restrictToMultiboxDir) {
+            add("%/download/multibox/%")
+        }
+    }
+    return selection to args.toTypedArray()
 }
