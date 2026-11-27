@@ -90,5 +90,6 @@ sealed class Screen(val route: String) {
     object AudioBookmarkFolder : Screen("audio_bookmarks/{songId}") {
         fun createRoute(songId: String) = "audio_bookmarks/${Uri.encode(songId)}"
     }
+    object TelegramCatalog : Screen("telegram_catalog")
 
 }

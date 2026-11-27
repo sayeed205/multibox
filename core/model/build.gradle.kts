@@ -14,4 +14,8 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
     api(libs.javax.inject)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(kotlin("test"))
 }

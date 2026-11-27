@@ -1,0 +1,302 @@
+package com.hitarashi.multibox.data.applemusic
+
+import android.content.Context
+import android.telephony.TelephonyManager
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import timber.log.Timber
+import java.io.IOException
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * On-device Apple Music MusicKit developer token scraper and catalog batch client, ported from
+ * `lyricsporn/src/lib/apple-music/catalog.ts`. Fetches up to 300 song IDs per request with
+ * dynamic storefront detection and automatic fallback across major Apple Music storefronts.
+ */
+@Singleton
+class AppleMusicScraperService @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val okHttpClient: OkHttpClient,
+    private val tokenStore: AppleMusicTokenStore,
+    private val json: Json
+) {
+    private val tokenMutex = Mutex()
+
+    suspend fun getDeveloperToken(forceRefresh: Boolean = false): String {
+        if (!forceRefresh) {
+            tokenStore.getValidToken()?.let { return it }
+        }
+        return tokenMutex.withLock {
+            if (!forceRefresh) {
+                tokenStore.getValidToken()?.let { return@withLock it }
+            }
+            val scraped = scrapeDeveloperToken()
+            tokenStore.saveToken(scraped, System.currentTimeMillis() + TOKEN_CACHE_MS)
+            scraped
+        }
+    }
+
+    suspend fun fetchSongsByIds(trackIds: List<String>): Map<String, AppleMusicTrackMetadata> =
+        withContext(Dispatchers.IO) {
+            val normalizedIds = trackIds
+                .map { it.trim() }
+                .filter { catalogIdRegex.matches(it) }
+                .distinct()
+            if (normalizedIds.isEmpty()) return@withContext emptyMap()
+
+            val resolved = LinkedHashMap<String, AppleMusicTrackMetadata>(normalizedIds.size)
+            val remaining = normalizedIds.toMutableSet()
+            val storefronts = resolveStorefrontCascade()
+
+            for (storefront in storefronts) {
+                if (remaining.isEmpty()) break
+                val chunks = remaining.toList().chunked(SONGS_BATCH_LIMIT)
+                for (chunk in chunks) {
+                    val fetched = fetchChunkFromStorefront(storefront, chunk)
+                    fetched.forEach { meta ->
+                        resolved[meta.trackId] = meta
+                        remaining.remove(meta.trackId)
+                    }
+                }
+            }
+            resolved
+        }
+
+    fun resolveStorefrontCascade(): List<String> {
+        val detected = detectDeviceStorefront()
+        val ordered = LinkedHashSet<String>()
+        if (detected != null) ordered.add(detected)
+        ordered.addAll(FALLBACK_STOREFRONTS)
+        return ordered.toList()
+    }
+
+    private fun detectDeviceStorefront(): String? {
+        val tm = runCatching {
+            context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        }.getOrNull()
+        val isoCandidates = listOfNotNull(
+            tm?.simCountryIso,
+            tm?.networkCountryIso,
+            Locale.getDefault().country
+        )
+        return isoCandidates
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .firstOrNull { storefrontRegex.matches(it) }
+    }
+
+    private suspend fun fetchChunkFromStorefront(
+        storefront: String,
+        ids: List<String>
+    ): List<AppleMusicTrackMetadata> {
+        var token = getDeveloperToken()
+        var response = executeCatalogCall(storefront, ids, token)
+
+        if (response.code == 401 || response.code == 403) {
+            response.close()
+            tokenStore.invalidateToken(token)
+            token = getDeveloperToken(forceRefresh = true)
+            response = executeCatalogCall(storefront, ids, token)
+        }
+
+        response.use { res ->
+            if (res.code == 404) return emptyList()
+            if (!res.isSuccessful) {
+                Timber.w("Apple Music catalog HTTP %d on sf=%s", res.code, storefront)
+                throw IOException("Apple Music API returned HTTP ${res.code}")
+            }
+            val body = res.body?.string().orEmpty()
+            return parseCatalogSongsPayload(body, storefront, System.currentTimeMillis(), json)
+        }
+    }
+
+    private fun executeCatalogCall(
+        storefront: String,
+        ids: List<String>,
+        token: String
+    ): okhttp3.Response {
+        val url = "https://amp-api.music.apple.com/v1/catalog/$storefront"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("ids[songs]", ids.joinToString(","))
+            .addQueryParameter("include", "albums,artists")
+            .build()
+
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
+            .header("Origin", APPLE_MUSIC_ORIGIN)
+            .header("User-Agent", APPLE_USER_AGENT)
+            .get()
+            .build()
+
+        return okHttpClient.newCall(request).execute()
+    }
+
+    private suspend fun scrapeDeveloperToken(): String = withContext(Dispatchers.IO) {
+        val browseHtml = fetchText("https://music.apple.com/us/browse")
+        val assetPath = findAssetPath(browseHtml)
+            ?: throw IOException("No Apple Music index JS asset found on browse page.")
+        val assetUrl = if (assetPath.startsWith("http", ignoreCase = true)) {
+            assetPath
+        } else {
+            "https://music.apple.com${if (assetPath.startsWith("/")) "" else "/"}$assetPath"
+        }
+        val jsBundle = fetchText(assetUrl)
+        extractTokenFromBundle(jsBundle)
+            ?: throw IOException("No Apple Music developer JWT found in asset bundle.")
+    }
+
+    private fun fetchText(url: String): String {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "text/html,application/javascript")
+            .header("User-Agent", APPLE_USER_AGENT)
+            .get()
+            .build()
+
+        okHttpClient.newCall(request).execute().use { res ->
+            if (!res.isSuccessful) {
+                throw IOException("Apple Music token source HTTP ${res.code} for $url")
+            }
+            return res.body?.string().orEmpty()
+        }
+    }
+
+    companion object {
+        private const val APPLE_MUSIC_ORIGIN = "https://music.apple.com"
+        private const val APPLE_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        private const val TOKEN_CACHE_MS = 24L * 60L * 60L * 1000L
+        const val SONGS_BATCH_LIMIT = 300
+
+        private val FALLBACK_STOREFRONTS = listOf("us", "gb", "jp", "in", "ca", "au", "de")
+        private val storefrontRegex = Regex("^[a-z]{2}$")
+        private val catalogIdRegex = Regex("^[a-zA-Z0-9._-]{1,128}$")
+        private val assetPathRegex = Regex("/assets/index[~._-][\\da-z_-]+\\.js", RegexOption.IGNORE_CASE)
+        private val devTokenVarRegex = Regex("^\\s*([\\da-z_\$]+)", RegexOption.IGNORE_CASE)
+        private val directJwtRegex = Regex("eyJh[\\da-zA-Z_-]*\\.[\\da-zA-Z_-]+\\.[\\da-zA-Z_-]+")
+
+        fun findAssetPath(html: String): String? = assetPathRegex.find(html)?.value
+
+        fun extractTokenFromBundle(js: String): String? {
+            val variable = findDeveloperTokenVariable(js)
+            if (variable != null) {
+                findVariableAssignment(js, variable)?.let { return it }
+            }
+            return directJwtRegex.find(js)?.value
+        }
+
+        private fun findDeveloperTokenVariable(js: String): String? {
+            val marker = "developerToken:"
+            val idx = js.indexOf(marker)
+            if (idx < 0) return null
+            val tail = js.substring(idx + marker.length, minOf(js.length, idx + marker.length + 64))
+            return devTokenVarRegex.find(tail)?.groupValues?.getOrNull(1)
+        }
+
+        private fun findVariableAssignment(js: String, variable: String): String? {
+            var searchFrom = 0
+            while (true) {
+                val start = js.indexOf(variable, searchFrom)
+                if (start < 0) return null
+                var cursor = start + variable.length
+                while (cursor < js.length && js[cursor].isWhitespace()) cursor++
+                if (cursor < js.length && js[cursor] == '=') {
+                    cursor++
+                    while (cursor < js.length && js[cursor].isWhitespace()) cursor++
+                    if (cursor < js.length && (js[cursor] == '"' || js[cursor] == '\'')) {
+                        val quote = js[cursor]
+                        val endQuote = js.indexOf(quote, cursor + 1)
+                        if (endQuote > cursor + 1) {
+                            val token = js.substring(cursor + 1, endQuote)
+                            if (token.startsWith("eyJ")) return token
+                        }
+                    }
+                }
+                searchFrom = start + 1
+            }
+        }
+
+        fun parseCatalogSongsPayload(
+            rawJson: String,
+            storefront: String,
+            fetchedAtMs: Long,
+            json: Json
+        ): List<AppleMusicTrackMetadata> {
+            val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+                ?: return emptyList()
+            val dataArray = root["data"] as? JsonArray ?: return emptyList()
+            return dataArray.mapNotNull { elem ->
+                val res = elem as? JsonObject ?: return@mapNotNull null
+                val type = res["type"]?.jsonPrimitive?.contentOrNull
+                if (type != "songs") return@mapNotNull null
+                val id = res["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val attrs = res["attributes"] as? JsonObject ?: return@mapNotNull null
+                val title = attrs["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+
+                val artwork = attrs["artwork"] as? JsonObject
+                val relationships = res["relationships"] as? JsonObject
+                val albumCatalogId = ((relationships?.get("albums") as? JsonObject)
+                    ?.get("data") as? JsonArray)
+                    ?.firstOrNull()
+                    ?.let { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
+                val artistCatalogIds = ((relationships?.get("artists") as? JsonObject)
+                    ?.get("data") as? JsonArray)
+                    ?.mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
+                    .orEmpty()
+
+                val genres = (attrs["genreNames"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                    .orEmpty()
+                val audioTraits = (attrs["audioTraits"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                    .orEmpty()
+
+                AppleMusicTrackMetadata(
+                    trackId = id,
+                    title = title,
+                    artistName = attrs["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    albumName = attrs["albumName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    composerName = attrs["composerName"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                    genres = genres,
+                    releaseDate = attrs["releaseDate"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                    trackNumber = attrs["trackNumber"]?.jsonPrimitive?.intOrNull ?: 0,
+                    discNumber = attrs["discNumber"]?.jsonPrimitive?.intOrNull ?: 1,
+                    durationMs = attrs["durationInMillis"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    isrc = attrs["isrc"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                    artworkUrlTemplate = artwork?.get("url")?.jsonPrimitive?.contentOrNull,
+                    artworkBgColor = artwork?.get("bgColor")?.jsonPrimitive?.contentOrNull,
+                    artworkTextColor = artwork?.get("textColor1")?.jsonPrimitive?.contentOrNull,
+                    audioTraits = audioTraits,
+                    contentRating = attrs["contentRating"]?.jsonPrimitive?.contentOrNull,
+                    hasLyrics = attrs["hasLyrics"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    isAppleDigitalMaster = attrs["isAppleDigitalMaster"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    albumCatalogId = albumCatalogId,
+                    artistCatalogIds = artistCatalogIds,
+                    storefront = storefront,
+                    fetchedAt = fetchedAtMs
+                )
+            }
+        }
+    }
+}

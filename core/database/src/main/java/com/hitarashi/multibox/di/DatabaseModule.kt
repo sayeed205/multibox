@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.hitarashi.multibox.core.database.BuildConfig
 import com.hitarashi.multibox.data.database.AlbumArtThemeDao
+import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.AudioBookmarkDao
 import com.hitarashi.multibox.data.database.EngagementDao
 import com.hitarashi.multibox.data.database.FavoritesDao
@@ -93,4 +94,9 @@ object DatabaseModule {
     @Provides
     fun provideAudioBookmarkDao(database: MultiboxDatabase): AudioBookmarkDao =
         database.audioBookmarkDao()
+
+    @Singleton
+    @Provides
+    fun provideAppleCatalogDao(database: MultiboxDatabase): AppleCatalogDao =
+        database.appleCatalogDao()
 }

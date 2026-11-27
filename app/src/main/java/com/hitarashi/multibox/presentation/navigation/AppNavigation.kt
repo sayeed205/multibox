@@ -39,6 +39,7 @@ import com.hitarashi.multibox.presentation.screens.AudioBookmarksScreen
 import com.hitarashi.multibox.presentation.screens.UpdatesScreen
 import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.screens.AccountsScreen
+import com.hitarashi.multibox.presentation.screens.TelegramCatalogScreen
 import com.hitarashi.multibox.presentation.screens.ArtistDetailScreen
 import com.hitarashi.multibox.presentation.screens.ArtistSettingsScreen
 import com.hitarashi.multibox.presentation.screens.DailyMixScreen
@@ -241,6 +242,22 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     AccountsScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onOpenTelegramCatalog = {
+                            navController.navigateSafely(Screen.TelegramCatalog.route)
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.TelegramCatalog.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    TelegramCatalogScreen(
                         onBackClick = { navController.popBackStack() }
                     )
                 }

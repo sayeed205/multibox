@@ -20,7 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistEntity::class,
         PlaylistSongEntity::class,
         ListenBrainzPendingListenEntity::class,
-        AudioBookmarkEntity::class
+        AudioBookmarkEntity::class,
+        AppleTrackEntity::class,
+        TelegramTrackVariantEntity::class
     ],
     version = 1,
     exportSchema = true
@@ -36,6 +38,7 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun localPlaylistDao(): LocalPlaylistDao
     abstract fun listenBrainzDao(): ListenBrainzDao
     abstract fun audioBookmarkDao(): AudioBookmarkDao
+    abstract fun appleCatalogDao(): AppleCatalogDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

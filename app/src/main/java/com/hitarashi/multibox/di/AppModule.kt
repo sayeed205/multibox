@@ -234,14 +234,8 @@ object AppModule {
         return SongMetadataEditor(context, musicDao, userPreferencesRepository)
     }
 
-    /**
-     * Provides a singleton OkHttpClient instance with logging and a User-Agent interceptor.
-     * Retry logic with backoff is handled in coroutine-based callers.
-     */
-    @Provides
-    @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
+    private fun createLoggingInterceptor(): HttpLoggingInterceptor {
+        return HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.HEADERS
             } else {
@@ -255,27 +249,44 @@ object AppModule {
             redactHeader("X-Emby-Authorization")
             redactHeader("X-MediaBrowser-Token")
         }
-        
+    }
+
+    internal fun createDefaultHeadersInterceptor(
+        defaultAcceptJson: Boolean = false
+    ): okhttp3.Interceptor = okhttp3.Interceptor { chain ->
+        val originalRequest = chain.request()
+        val requestBuilder = originalRequest.newBuilder()
+        if (originalRequest.header("User-Agent").isNullOrBlank()) {
+            requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
+        }
+        if (defaultAcceptJson && originalRequest.header("Accept").isNullOrBlank()) {
+            requestBuilder.header("Accept", "application/json")
+        }
+        chain.proceed(requestBuilder.build())
+    }
+
+    /**
+     * Provides a singleton OkHttpClient instance with logging and a User-Agent interceptor.
+     * Caller-supplied User-Agent headers (such as desktop Chrome UAs for web scraping) are preserved.
+     * Retry logic with backoff is handled in coroutine-based callers.
+     */
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient {
         val connectionPool = okhttp3.ConnectionPool(
             maxIdleConnections = 5,
             keepAliveDuration = 30,
             timeUnit = java.util.concurrent.TimeUnit.SECONDS
         )
-        
+
         return OkHttpClient.Builder()
             .connectionPool(connectionPool)
             .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .addInterceptor { chain ->
-                val originalRequest = chain.request()
-                val requestWithUserAgent = originalRequest.newBuilder()
-                    .header("User-Agent", "Multibox/1.0 (Android; Music Player)")
-                    .build()
-                chain.proceed(requestWithUserAgent)
-            }
-            .addInterceptor(loggingInterceptor)
+            .addInterceptor(createDefaultHeadersInterceptor())
+            .addInterceptor(createLoggingInterceptor())
             .build()
     }
 
@@ -287,27 +298,12 @@ object AppModule {
     @Singleton
     @FastOkHttpClient
     fun provideFastOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.HEADERS
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
-            redactHeader("Authorization")
-            redactHeader("Proxy-Authorization")
-            redactHeader("Cookie")
-            redactHeader("Set-Cookie")
-            redactHeader("X-Emby-Token")
-            redactHeader("X-Emby-Authorization")
-            redactHeader("X-MediaBrowser-Token")
-        }
-        
         val connectionPool = okhttp3.ConnectionPool(
             maxIdleConnections = 5,
             keepAliveDuration = 30,
             timeUnit = java.util.concurrent.TimeUnit.SECONDS
         )
-        
+
         val dns = okhttp3.Dns { hostname ->
             try {
                 okhttp3.Dns.SYSTEM.lookup(hostname)
@@ -328,17 +324,12 @@ object AppModule {
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .addInterceptor { chain ->
-                val originalRequest = chain.request()
-                val requestWithHeaders = originalRequest.newBuilder()
-                    .header("User-Agent", "Multibox/1.0 (Android; Music Player)")
-                    .header("Accept", "application/json")
-                    .build()
-                chain.proceed(requestWithHeaders)
-            }
-            .addInterceptor(loggingInterceptor)
+            .addInterceptor(createDefaultHeadersInterceptor(defaultAcceptJson = true))
+            .addInterceptor(createLoggingInterceptor())
             .build()
     }
+
+    private const val DEFAULT_USER_AGENT = "Multibox/1.0 (Android; Music Player)"
 
     /**
      * Provides a singleton Retrofit instance for the LRCLIB API.

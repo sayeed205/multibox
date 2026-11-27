@@ -112,6 +112,7 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 fun AccountsScreen(
     onBackClick: () -> Unit,
+    onOpenTelegramCatalog: () -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -210,6 +211,16 @@ fun AccountsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item {
+                TelegramCatalogSummaryCard(
+                    isConnected = uiState.isTelegramConnected,
+                    accountLabel = uiState.telegramAccountLabel,
+                    cachedTracksCount = uiState.cachedAppleTracksCount,
+                    cachedVariantsCount = uiState.cachedTelegramVariantsCount,
+                    onOpenCatalog = onOpenTelegramCatalog
+                )
+            }
+
             if (uiState.connectedAccounts.isNotEmpty()) {
                 item {
                     Text(
@@ -295,6 +306,96 @@ fun AccountsScreen(
                     viewModel.resetListenBrainzConnectState()
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun TelegramCatalogSummaryCard(
+    isConnected: Boolean,
+    accountLabel: String?,
+    cachedTracksCount: Int,
+    cachedVariantsCount: Int,
+    onOpenCatalog: () -> Unit
+) {
+    Card(
+        shape = AbsoluteSmoothCornerShape(24.dp, 60),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudQueue,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Telegram & Apple Music",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isConnected) {
+                            accountLabel?.let { "Connected as $it" } ?: "Telegram active"
+                        } else {
+                            "Sign in to sync channel tracks & metadata"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile(
+                    title = "Apple Tracks",
+                    value = cachedTracksCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+                StatTile(
+                    title = "Codec Variants",
+                    value = cachedVariantsCount.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onOpenCatalog,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Open Catalog & Sync")
+            }
         }
     }
 }

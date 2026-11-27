@@ -80,3 +80,27 @@ interface TelegramAuthGateway {
     suspend fun checkAuthenticationPassword(password: String): Result<Unit>
     suspend fun logout(): Result<Unit>
 }
+
+data class TelegramChatSummary(
+    val chatId: Long,
+    val title: String,
+    val isChannel: Boolean
+)
+
+data class TelegramCatalogAudioMessage(
+    val chatId: Long,
+    val messageId: Long,
+    val fileId: Int,
+    val uniqueFileId: String,
+    val fileName: String,
+    val mimeType: String?,
+    val fileSizeBytes: Long,
+    val durationSec: Int,
+    val caption: String,
+    val dateEpochSec: Long
+)
+
+interface TelegramMediaCatalogGateway {
+    suspend fun listChats(limit: Int = 50): Result<List<TelegramChatSummary>>
+    suspend fun scanChatAudioMessages(chatId: Long, maxMessages: Int = 200): Result<List<TelegramCatalogAudioMessage>>
+}

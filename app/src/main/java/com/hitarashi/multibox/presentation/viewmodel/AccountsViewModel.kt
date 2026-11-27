@@ -2,6 +2,9 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.listenbrainz.InvalidServerUrlException
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzProfileStats
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
@@ -70,13 +73,19 @@ sealed interface ListenBrainzConnectState {
 data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: ImmutableList<ExternalServiceAccount> = persistentListOf(),
-    val listenBrainz: ListenBrainzUiModel? = null
+    val listenBrainz: ListenBrainzUiModel? = null,
+    val isTelegramConnected: Boolean = false,
+    val telegramAccountLabel: String? = null,
+    val cachedAppleTracksCount: Int = 0,
+    val cachedTelegramVariantsCount: Int = 0
 )
 
 @HiltViewModel
 class AccountsViewModel @Inject constructor(
     private val listenBrainzRepository: ListenBrainzRepository,
-    private val listenBrainzPreferences: ListenBrainzPreferencesRepository
+    private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
+    private val telegramAuthGateway: TelegramAuthGateway,
+    private val appleCatalogRepository: AppleCatalogRepository
 ) : ViewModel() {
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
@@ -139,8 +148,14 @@ class AccountsViewModel @Inject constructor(
 
     val uiState: StateFlow<AccountsUiState> = combine(
         listenBrainzStateFlow,
-        loggingOutServices
-    ) { listenBrainz, activeLogouts ->
+        loggingOutServices,
+        telegramAuthGateway.authState,
+        telegramAuthGateway.currentUser,
+        combine(
+            appleCatalogRepository.observeCachedTrackCount(),
+            appleCatalogRepository.observeVariantCount()
+        ) { tracks, variants -> tracks to variants }
+    ) { listenBrainz, activeLogouts, tgAuthState, tgUser, counts ->
         val connectedAccounts = buildList {
             if (listenBrainz != null) {
                 add(
@@ -172,7 +187,11 @@ class AccountsViewModel @Inject constructor(
         AccountsUiState(
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices.toImmutableList(),
-            listenBrainz = listenBrainz
+            listenBrainz = listenBrainz,
+            isTelegramConnected = tgAuthState is TelegramAuthState.Ready,
+            telegramAccountLabel = tgUser?.displayName,
+            cachedAppleTracksCount = counts.first,
+            cachedTelegramVariantsCount = counts.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
 
