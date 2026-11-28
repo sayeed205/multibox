@@ -113,6 +113,38 @@ class EqualizerAudioSinkTest {
         }
     }
 
+    @Test
+    fun inactiveSpectrumSource_neitherFeedsNorResetsTap() {
+        acceptEveryBuffer()
+        val tap = LiveAudioSpectrumTap()
+        val activeSink = EqualizerAudioSink(
+            sink = delegate,
+            settings = settings,
+            spectrumTap = tap,
+            isSpectrumSourceActive = { true }
+        )
+        val auxiliarySink = EqualizerAudioSink(
+            sink = delegate,
+            settings = settings,
+            spectrumTap = tap,
+            isSpectrumSourceActive = { false }
+        )
+        activeSink.configure(pcmFormat(C.ENCODING_PCM_16BIT), 0, null)
+        auxiliarySink.configure(pcmFormat(C.ENCODING_PCM_16BIT), 0, null)
+
+        val loudSamples = ShortArray(1024) { index ->
+            if (index % 2 == 0) 12_000 else -12_000
+        }
+        assertThat(activeSink.handleBuffer(pcm16(*loudSamples), 0, 1)).isTrue()
+        val activePeak = tap.spectrumFlow.value.maxOrNull() ?: 0f
+        assertThat(activePeak).isGreaterThan(0.05f)
+
+        // Stopping or flushing an outgoing crossfade player must keep the active spectrum intact.
+        auxiliarySink.flush()
+        auxiliarySink.reset()
+        assertThat(tap.spectrumFlow.value.maxOrNull() ?: 0f).isEqualTo(activePeak)
+    }
+
     private fun acceptEveryBuffer() {
         every { delegate.handleBuffer(any(), any(), any()) } answers {
             forwarded += firstArg<ByteBuffer>()

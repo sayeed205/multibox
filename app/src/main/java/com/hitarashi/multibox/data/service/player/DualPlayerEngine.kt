@@ -307,6 +307,8 @@ class DualPlayerEngine @Inject constructor(
 
     private lateinit var playerA: ExoPlayer
     private var playerB: ExoPlayer? = null
+    @Volatile
+    private var spectrumTargetPlayer: ExoPlayer? = null
 
     private val onPlayerSwappedListeners = mutableListOf<(Player) -> Unit>()
     private val onTransitionDisplayPlayerListeners = mutableListOf<(Player) -> Unit>()
@@ -760,6 +762,7 @@ class DualPlayerEngine @Inject constructor(
         playerB = null
 
         playerA = buildPlayer()
+        spectrumTargetPlayer = playerA
 
         addMasterPlayerListeners(playerA)
         usbDirectDacManager.setOnPausePlayerCallback {
@@ -956,6 +959,7 @@ class DualPlayerEngine @Inject constructor(
         playerB = null
 
         playerA = buildPlayer()
+        spectrumTargetPlayer = playerA
 
         addMasterPlayerListeners(playerA)
         usbDirectDacManager.setOnPausePlayerCallback {
@@ -1056,6 +1060,7 @@ class DualPlayerEngine @Inject constructor(
         resetPreparedWindowState()
         incomingTrackReplayGainVolume = null
         if (::playerA.isInitialized) {
+            spectrumTargetPlayer = playerA
             restoreVolumeBeforeTransition()
             setPauseAtEndOfMediaItems(false)
         }
@@ -1136,6 +1141,7 @@ class DualPlayerEngine @Inject constructor(
 
             AudioDecoderPolicy.selectPlatformDecoders(mimeType, decoderInfos, outputMode)
         }
+        var builtPlayer: ExoPlayer? = null
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -1183,7 +1189,11 @@ class DualPlayerEngine @Inject constructor(
                 return EqualizerAudioSink(
                     sink = usbAwareSink,
                     settings = equalizerManager.settings,
-                    spectrumTap = equalizerManager.liveSpectrumTap
+                    spectrumTap = equalizerManager.liveSpectrumTap,
+                    isSpectrumSourceActive = {
+                        val player = builtPlayer
+                        player != null && spectrumTargetPlayer === player
+                    }
                 )
             }
 
@@ -1234,7 +1244,7 @@ class DualPlayerEngine @Inject constructor(
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .setLoadControl(loadControl)
-            .build().apply {
+            .build().also { builtPlayer = it }.apply {
             if (!outputMode.usesUnmodifiedMedia3AudioSink) {
                 sharedAudioSessionIdOrNull()?.let { setAudioSessionId(it) }
             }
@@ -1513,6 +1523,7 @@ class DualPlayerEngine @Inject constructor(
             } catch (e: Exception) { }
         }
         if (::playerA.isInitialized) {
+            spectrumTargetPlayer = playerA
             restoreVolumeBeforeTransition()
             if (shouldPublishMasterPlayer) {
                 onPlayerSwappedListeners.forEach { it(playerA) }
@@ -1592,6 +1603,7 @@ class DualPlayerEngine @Inject constructor(
         outgoingPlayer.pauseAtEndOfMediaItems = true
         incomingPlayer.pauseAtEndOfMediaItems = false
         auxiliaryPlayerPresented = true
+        spectrumTargetPlayer = incomingPlayer
         onTransitionDisplayPlayerListeners.forEach { it(incomingPlayer) }
 
         val duration = settings.durationMs.toLong().coerceAtLeast(500L)

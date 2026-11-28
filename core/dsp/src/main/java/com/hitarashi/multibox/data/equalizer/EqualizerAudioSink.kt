@@ -27,6 +27,7 @@ class EqualizerAudioSink(
     sink: AudioSink,
     private val settings: StateFlow<AudioEffectsSettings>,
     private val spectrumTap: LiveAudioSpectrumTap? = null,
+    private val isSpectrumSourceActive: () -> Boolean = { true },
 ) : ForwardingAudioSink(sink) {
 
     private val dsp = EqualizerDsp()
@@ -55,7 +56,7 @@ class EqualizerAudioSink(
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val isRetry = buffer === pendingInput
         val forwarded = if (isRetry) pendingForwarded!! else prepare(buffer)
-        if (!isRetry && encoding != C.ENCODING_INVALID) {
+        if (!isRetry && encoding != C.ENCODING_INVALID && isSpectrumSourceActive()) {
             spectrumTap?.onPcmBuffer(
                 buffer = forwarded,
                 encoding = encoding,
@@ -75,13 +76,13 @@ class EqualizerAudioSink(
     override fun flush() {
         super.flush()
         clearPending()
-        spectrumTap?.reset()
+        if (isSpectrumSourceActive()) spectrumTap?.reset()
     }
 
     override fun reset() {
         super.reset()
         clearPending()
-        spectrumTap?.reset()
+        if (isSpectrumSourceActive()) spectrumTap?.reset()
     }
 
     private fun clearPending() {
