@@ -102,7 +102,7 @@ class TelegramCatalogViewModelTest {
             bot = bot,
             channels = listOf(
                 TelegramAssignedChannel(-1002L, TelegramChannelPurpose.MUSIC, "New Music"),
-                TelegramAssignedChannel(-1003L, TelegramChannelPurpose.MOVIES, "Cinema")
+                TelegramAssignedChannel(-1003L, TelegramChannelPurpose.VIDEO, "Video Vault")
             )
         )
         coEvery { catalogRepository.getSelectedChat() } returns (-1001L to "Saved Music")

@@ -254,6 +254,7 @@ constructor(
         val STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
         val AUTO_DOWNLOAD_LIKED_ENABLED = booleanPreferencesKey("auto_download_liked_enabled")
         val AUTO_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("auto_download_wifi_only")
+        val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
 
         val ALBUM_ART_QUALITY = stringPreferencesKey("album_art_quality")
         val ALBUM_ART_CACHE_LIMIT_MB = intPreferencesKey("album_art_cache_limit_mb")
@@ -862,6 +863,22 @@ constructor(
     suspend fun setAutoDownloadLikedEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.AUTO_DOWNLOAD_LIKED_ENABLED] = enabled
+        }
+    }
+
+    val tmdbApiKeyFlow: Flow<String?> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.TMDB_API_KEY]?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinctUntilChanged()
+
+    suspend fun setTmdbApiKey(apiKey: String?) {
+        val clean = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        dataStore.edit { preferences ->
+            if (clean == null) {
+                preferences.remove(PreferencesKeys.TMDB_API_KEY)
+            } else {
+                preferences[PreferencesKeys.TMDB_API_KEY] = clean
+            }
         }
     }
 

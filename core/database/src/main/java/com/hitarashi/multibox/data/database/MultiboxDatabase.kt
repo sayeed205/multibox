@@ -23,12 +23,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ListenBrainzPendingListenEntity::class,
         AudioBookmarkEntity::class,
         AppleTrackEntity::class,
-        TelegramTrackVariantEntity::class
+        TelegramTrackVariantEntity::class,
+        MediaTitleEntity::class,
+        MediaEpisodeEntity::class,
+        TelegramMediaStreamEntity::class,
+        MediaWatchProgressEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
     autoMigrations = [
-        AutoMigration(from = 1, to = 2)
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3)
     ]
 )
 abstract class MultiboxDatabase : RoomDatabase() {
@@ -43,6 +48,7 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun listenBrainzDao(): ListenBrainzDao
     abstract fun audioBookmarkDao(): AudioBookmarkDao
     abstract fun appleCatalogDao(): AppleCatalogDao
+    abstract fun mediaCatalogDao(): MediaCatalogDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

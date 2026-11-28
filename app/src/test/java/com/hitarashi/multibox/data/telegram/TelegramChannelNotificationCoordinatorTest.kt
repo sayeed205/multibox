@@ -39,7 +39,7 @@ class TelegramChannelNotificationCoordinatorTest {
         val mutationFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 4)
         val bot = TelegramBotSummary(100L, 500L, "Multibox Bot", "multibox_bot")
         val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Multibox - Music")
-        val moviesChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Multibox - Movies")
+        val videoChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.VIDEO, "Multibox - Video")
 
         val bindingFlow = MutableStateFlow<TelegramBotBinding?>(
             TelegramBotBinding(bot = bot, channels = listOf(musicChannel))
@@ -58,7 +58,7 @@ class TelegramChannelNotificationCoordinatorTest {
             coEvery { connectAndConfigureBot(bot) } returns Result.success(
                 BotHandshakeOutcome.Connected(
                     bot = bot,
-                    channels = listOf(musicChannel, moviesChannel),
+                    channels = listOf(musicChannel, videoChannel),
                     joinedCount = 1,
                     folderUpdated = true,
                     mutedCount = 2
@@ -69,8 +69,9 @@ class TelegramChannelNotificationCoordinatorTest {
             )
         }
 
+        val videoRepo = mockk<com.hitarashi.multibox.data.video.VideoCatalogRepository>(relaxUnitFun = true)
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-        val coordinator = TelegramChannelNotificationCoordinator(context, telegramGateway, tokenStore, repo)
+        val coordinator = TelegramChannelNotificationCoordinator(context, telegramGateway, tokenStore, repo, videoRepo)
         coordinator.start(scope)
         testScheduler.advanceUntilIdle()
 

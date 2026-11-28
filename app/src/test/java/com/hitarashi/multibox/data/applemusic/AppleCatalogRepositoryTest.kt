@@ -203,10 +203,10 @@ class AppleCatalogRepositoryTest {
         every { codecSupport.supportsDolbyEac3() } returns false
         val bot = TelegramBotSummary(100L, 100L, "Multibox Bot", "multibox_bot")
         val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC Vault")
-        val moviesChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Cinema")
+        val videoChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.VIDEO, "Video Vault")
         val connectedOutcome = BotHandshakeOutcome.Connected(
             bot = bot,
-            channels = listOf(moviesChannel, musicChannel),
+            channels = listOf(videoChannel, musicChannel),
             joinedCount = 2,
             folderUpdated = true,
             mutedCount = 2
@@ -221,7 +221,7 @@ class AppleCatalogRepositoryTest {
         val result = repo.connectAndConfigureBot(bot).getOrThrow()
 
         assertThat(result).isEqualTo(connectedOutcome)
-        coVerify { tokenStore.saveBotBinding(TelegramBotBinding(bot, listOf(moviesChannel, musicChannel))) }
+        coVerify { tokenStore.saveBotBinding(TelegramBotBinding(bot, listOf(videoChannel, musicChannel))) }
         coVerify { gateway.scanChatAudioHistory(-100111L, 2_000) }
     }
 

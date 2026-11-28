@@ -1,0 +1,162 @@
+package com.hitarashi.multibox.data.video
+
+import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
+import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
+import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
+import com.hitarashi.multibox.data.database.MediaCatalogDao
+import com.hitarashi.multibox.data.database.MediaEpisodeEntity
+import com.hitarashi.multibox.data.database.MediaTitleEntity
+import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
+import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+
+class VideoCatalogRepositoryTest {
+
+    @Test
+    fun `syncAssignedVideoChannels merges split video, audio, subtitle, and font streams across IDs`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>()
+        val resolver = mockk<MediaMetadataResolver>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+
+        val bot = TelegramBotSummary(1L, 10L, "Bot", "bot")
+        every { tokenStore.observeBotBinding() } returns flowOf(
+            TelegramBotBinding(
+                bot = bot,
+                channels = listOf(
+                    TelegramAssignedChannel(-1001L, TelegramChannelPurpose.VIDEO, "Video"),
+                    TelegramAssignedChannel(-1002L, TelegramChannelPurpose.AUDIO, "Audio"),
+                    TelegramAssignedChannel(-1003L, TelegramChannelPurpose.SUBTITLE, "Subs")
+                )
+            )
+        )
+
+        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1001L, messageId = 101L, fileId = 1, uniqueFileId = "u1",
+                        fileName = "AoT_S01E01_1080p_HEVC.mkv", mimeType = "video/x-matroska",
+                        fileSizeBytes = 900_000_000L, durationSec = 1440, width = 1920, height = 1080,
+                        caption = """{"type":"anime","ids":{"tmdb":1429,"anilist":16498},"s":1,"e":1,"kind":"video","lang":"ja"}""",
+                        dateEpochSec = 1_700_000_000L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1002L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1002L, messageId = 201L, fileId = 2, uniqueFileId = "u2",
+                        fileName = "AoT_S01E01_EN.m4a", mimeType = "audio/mp4",
+                        fileSizeBytes = 40_000_000L, durationSec = 1440,
+                        caption = """{"type":"anime","ids":{"anilist":16498},"s":1,"e":1,"kind":"audio","lang":"en"}""",
+                        dateEpochSec = 1_700_000_100L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1003L, messageId = 301L, fileId = 3, uniqueFileId = "u3",
+                        fileName = "AoT_S01E01_EN.ass", mimeType = "text/x-ssa",
+                        fileSizeBytes = 120_000L, durationSec = 0,
+                        caption = """{"type":"anime","ids":{"tmdb":1429},"s":1,"e":1,"kind":"sub","lang":"en"}""",
+                        dateEpochSec = 1_700_000_200L
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -1003L, messageId = 302L, fileId = 4, uniqueFileId = "u4",
+                        fileName = "GandhiSans.ttf", mimeType = "font/ttf",
+                        fileSizeBytes = 85_000L, durationSec = 0,
+                        caption = """{"type":"anime","ids":{"anilist":16498},"kind":"font","title":"Gandhi Sans"}""",
+                        dateEpochSec = 1_700_000_300L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+
+        val titlesSlot = slot<List<MediaTitleEntity>>()
+        val streamsSlot = slot<List<TelegramMediaStreamEntity>>()
+        coEvery { dao.getAllTitles() } returns emptyList()
+        coEvery { dao.upsertTitles(capture(titlesSlot)) } returns Unit
+        coEvery { dao.upsertStreams(capture(streamsSlot)) } returns Unit
+        coEvery { dao.getTitlesPendingMetadata() } returnsMany listOf(
+            listOf(
+                MediaTitleEntity(
+                    titleKey = "anilist:16498",
+                    mediaType = "anime",
+                    title = "Attack on Titan",
+                    tmdbId = "1429",
+                    anilistId = "16498"
+                )
+            )
+        )
+        coEvery { dao.getEpisodesForTitle("anilist:16498") } returns listOf(
+            MediaEpisodeEntity("anilist:16498|s1e1", "anilist:16498", 1, 1)
+        )
+        coEvery {
+            resolver.resolveMetadata(VideoMediaType.ANIME, MediaExternalIds(tmdb = "1429", anilist = "16498"), setOf(1))
+        } returns ResolvedMediaMetadata(
+            title = "Attack on Titan",
+            posterUrl = "https://cdn.anilist.co/poster.jpg"
+        )
+
+        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs)
+        val report = repo.syncAssignedVideoChannels().getOrThrow()
+
+        assertThat(report.scannedChannels).isEqualTo(3)
+        assertThat(report.parsedStreams).isEqualTo(4)
+        assertThat(report.resolvedTitles).isEqualTo(1)
+        assertThat(titlesSlot.captured).hasSize(1)
+        assertThat(titlesSlot.captured.first().titleKey).isEqualTo("anilist:16498")
+        // All 4 split streams (video, audio, sub matched only by tmdb=1429, and font) collapsed to one titleKey!
+        assertThat(streamsSlot.captured.map { it.titleKey }.distinct()).containsExactly("anilist:16498")
+        assertThat(streamsSlot.captured.first { it.kind == "font" }.fontTitle).isEqualTo("Gandhi Sans")
+    }
+
+    @Test
+    fun `nextUpEpisode promotes next episode after watched episode`() {
+        val ep1 = MediaEpisodeGroup(
+            episode = MediaEpisodeEntity("k|s1e1", "k", 1, 1, "Ep 1"),
+            videoStreams = emptyList(), audioStreams = emptyList(), subtitleStreams = emptyList(),
+            progress = MediaWatchProgressEntity("k|s1e1", "k", 1, 1, isWatched = true, lastWatchedAt = 100L)
+        )
+        val ep2 = MediaEpisodeGroup(
+            episode = MediaEpisodeEntity("k|s1e2", "k", 1, 2, "Ep 2"),
+            videoStreams = emptyList(), audioStreams = emptyList(), subtitleStreams = emptyList(),
+            progress = null
+        )
+        val title = MediaTitleWithStreams(
+            title = MediaTitleEntity("k", "anime", "Test"),
+            genres = emptyList(),
+            episodes = listOf(ep1, ep2),
+            fontStreams = emptyList(),
+            latestProgress = ep1.progress
+        )
+        assertThat(title.nextUpEpisode).isEqualTo(ep2)
+    }
+}

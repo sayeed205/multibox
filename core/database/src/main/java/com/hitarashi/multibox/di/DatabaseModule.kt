@@ -12,6 +12,7 @@ import com.hitarashi.multibox.data.database.FavoritesDao
 import com.hitarashi.multibox.data.database.ListenBrainzDao
 import com.hitarashi.multibox.data.database.LocalPlaylistDao
 import com.hitarashi.multibox.data.database.LyricsDao
+import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.MultiboxDatabase
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.SearchHistoryDao
@@ -99,4 +100,9 @@ object DatabaseModule {
     @Provides
     fun provideAppleCatalogDao(database: MultiboxDatabase): AppleCatalogDao =
         database.appleCatalogDao()
+
+    @Singleton
+    @Provides
+    fun provideMediaCatalogDao(database: MultiboxDatabase): MediaCatalogDao =
+        database.mediaCatalogDao()
 }

@@ -113,19 +113,50 @@ data class TelegramCatalogAudioMessage(
 @Serializable
 enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: String) {
     MUSIC("music", "Music"),
-    MOVIES("movies", "Movies"),
+    VIDEO("video", "Video"),
+    AUDIO("audio", "Audio"),
+    SUBTITLE("subtitle", "Subtitles"),
     COMICS("comics", "Comics");
+
+    val isMusicCatalog: Boolean
+        get() = this == MUSIC
+
+    val isVideoMediaCatalog: Boolean
+        get() = this == VIDEO || this == AUDIO || this == SUBTITLE
 
     companion object {
         fun fromWire(raw: String?): TelegramChannelPurpose? =
             when (raw?.trim()?.lowercase(Locale.ROOT)) {
-                "music", "audio" -> MUSIC
-                "movies", "movie", "video", "series" -> MOVIES
+                "music" -> MUSIC
+                "video", "videos" -> VIDEO
+                "audio", "audios" -> AUDIO
+                "subtitle", "subtitles", "sub", "subs" -> SUBTITLE
                 "comics", "comic", "manga" -> COMICS
                 else -> null
             }
     }
 }
+
+data class TelegramCatalogMediaMessage(
+    val chatId: Long,
+    val messageId: Long,
+    val fileId: Int,
+    val uniqueFileId: String,
+    val fileName: String,
+    val mimeType: String?,
+    val fileSizeBytes: Long,
+    val durationSec: Int,
+    val width: Int = 0,
+    val height: Int = 0,
+    val caption: String,
+    val dateEpochSec: Long
+)
+
+data class TelegramMediaScanResult(
+    val messages: List<TelegramCatalogMediaMessage>,
+    val reachedHistoryEnd: Boolean,
+    val oldestScannedMessageId: Long? = null
+)
 
 @Serializable
 data class TelegramBotSummary(
@@ -163,7 +194,8 @@ sealed interface TelegramChannelMutation {
     data class Edited(
         override val chatId: Long,
         val messageId: Long,
-        val audioMessage: TelegramCatalogAudioMessage?
+        val audioMessage: TelegramCatalogAudioMessage?,
+        val mediaMessage: TelegramCatalogMediaMessage? = null
     ) : TelegramChannelMutation
 }
 
@@ -312,6 +344,9 @@ interface TelegramMediaCatalogGateway {
                 reachedHistoryEnd = messages.size < maxMessages
             )
         }
+
+    suspend fun scanChatMediaHistory(chatId: Long, maxMessages: Int = 2_000): Result<TelegramMediaScanResult> =
+        Result.success(TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true))
 
     suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> = Result.success(emptyList())
 

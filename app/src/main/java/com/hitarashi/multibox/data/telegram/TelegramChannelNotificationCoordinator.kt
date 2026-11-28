@@ -22,11 +22,13 @@ import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
@@ -65,7 +67,8 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val telegramGateway: TelegramMediaCatalogGateway,
     private val tokenStore: AppleMusicTokenStore,
-    private val appleCatalogRepository: AppleCatalogRepository
+    private val appleCatalogRepository: AppleCatalogRepository,
+    private val videoCatalogRepository: VideoCatalogRepository
 ) {
     private var started = false
     private val botSyncMutex = Mutex()
@@ -103,6 +106,9 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                         val musicChatIds = binding.channels
                             .filter { it.purpose == TelegramChannelPurpose.MUSIC }
                             .mapTo(HashSet()) { it.chatId }
+                        val videoMediaChatIds = binding.channels
+                            .filter { it.purpose.isVideoMediaCatalog }
+                            .mapTo(HashSet()) { it.chatId }
                         val botChatId = binding.bot.chatId
                         merge(
                             telegramGateway.incomingNewMessages.mapNotNull { msg ->
@@ -117,7 +123,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                                 }
                             },
                             telegramGateway.channelMutations.mapNotNull { mutation ->
-                                if (mutation.chatId in musicChatIds) {
+                                if (mutation.chatId in musicChatIds || mutation.chatId in videoMediaChatIds) {
                                     TelegramCoordinatorEvent.ChannelMutation(mutation)
                                 } else {
                                     null
@@ -135,8 +141,16 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                             handleIncomingChannelPost(event.channel, event.message)
                         }
                         is TelegramCoordinatorEvent.ChannelMutation -> {
+                            val chatId = event.mutation.chatId
+                            val bindingChannels = tokenStore.observeBotBinding().first()?.channels.orEmpty()
+                            val purpose = bindingChannels.firstOrNull { it.chatId == chatId }?.purpose
                             runCatching {
-                                appleCatalogRepository.applyChannelMutation(event.mutation)
+                                when {
+                                    purpose == TelegramChannelPurpose.MUSIC ->
+                                        appleCatalogRepository.applyChannelMutation(event.mutation)
+                                    purpose?.isVideoMediaCatalog == true ->
+                                        videoCatalogRepository.applyChannelMutation(event.mutation)
+                                }
                             }.onFailure { err ->
                                 Timber.w(err, "Failed reconciling channel mutation")
                             }
@@ -163,10 +177,18 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             }.onFailure { err ->
                 Timber.w(err, "Auto catalog refresh failed after incoming music post")
             }
+        } else if (channel.purpose.isVideoMediaCatalog) {
+            runCatching {
+                videoCatalogRepository.syncAssignedVideoChannels()
+            }.onFailure { err ->
+                Timber.w(err, "Auto video catalog refresh failed after incoming post")
+            }
         }
         val titlePrefix = when (channel.purpose) {
             TelegramChannelPurpose.MUSIC -> "New music in"
-            TelegramChannelPurpose.MOVIES -> "New movie in"
+            TelegramChannelPurpose.VIDEO -> "New video in"
+            TelegramChannelPurpose.AUDIO -> "New audio track in"
+            TelegramChannelPurpose.SUBTITLE -> "New subtitle in"
             TelegramChannelPurpose.COMICS -> "New comic in"
         }
         postNotification(

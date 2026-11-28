@@ -403,7 +403,9 @@ private fun ConnectedBotSummaryCard(
                 binding.channels.forEach { ch ->
                     val badge = when (ch.purpose) {
                         TelegramChannelPurpose.MUSIC -> "Music"
-                        TelegramChannelPurpose.MOVIES -> "Movies"
+                        TelegramChannelPurpose.VIDEO -> "Video"
+                        TelegramChannelPurpose.AUDIO -> "Audio"
+                        TelegramChannelPurpose.SUBTITLE -> "Subtitles"
                         TelegramChannelPurpose.COMICS -> "Comics"
                     }
                     Surface(

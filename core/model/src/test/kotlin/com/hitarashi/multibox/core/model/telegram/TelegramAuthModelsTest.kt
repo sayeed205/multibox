@@ -64,9 +64,9 @@ class TelegramAuthModelsTest {
         val connectReply = """
             Tap each one-time request link below to join your Multibox channels.
             • [MUSIC] ALAC Vault: https://t.me/+AbC_123xyz
-            • [MOVIES] Cinema 4K: https://t.me/+DeF_456uvw
+            • [VIDEO] Video Vault: https://t.me/+DeF_456uvw
 
-            MULTIBOX_CONFIG:{"channels":[{"id":-100111,"purpose":"music","title":"ALAC Vault"},{"id":-100222,"purpose":"movies","title":"Cinema 4K"}]}
+            MULTIBOX_CONFIG:{"channels":[{"id":-100111,"purpose":"music","title":"ALAC Vault"},{"id":-100222,"purpose":"video","title":"Video Vault"}]}
         """.trimIndent()
 
         val parsed = BotHandshakeConfigParser.parseReply(connectReply)!!
@@ -74,7 +74,7 @@ class TelegramAuthModelsTest {
         assertThat(parsed.isEmptyChannels).isFalse()
         assertThat(parsed.channels).containsExactly(
             TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC Vault"),
-            TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Cinema 4K")
+            TelegramAssignedChannel(-100222L, TelegramChannelPurpose.VIDEO, "Video Vault")
         ).inOrder()
         assertThat(parsed.inviteLinks).containsExactly(
             "https://t.me/+AbC_123xyz",
@@ -90,6 +90,14 @@ class TelegramAuthModelsTest {
         assertThat(BotHandshakeConfigParser.parseReply("   ")).isNull()
         assertThat(BotHandshakeConfigParser.parseReply("random chatter")).isNull()
         assertThat(TelegramChannelPurpose.fromWire("COMICS")).isEqualTo(TelegramChannelPurpose.COMICS)
+        assertThat(TelegramChannelPurpose.fromWire("video")).isEqualTo(TelegramChannelPurpose.VIDEO)
+        assertThat(TelegramChannelPurpose.fromWire("audio")).isEqualTo(TelegramChannelPurpose.AUDIO)
+        assertThat(TelegramChannelPurpose.fromWire("subtitle")).isEqualTo(TelegramChannelPurpose.SUBTITLE)
+        assertThat(TelegramChannelPurpose.fromWire("subs")).isEqualTo(TelegramChannelPurpose.SUBTITLE)
+        assertThat(TelegramChannelPurpose.MUSIC.isMusicCatalog).isTrue()
+        assertThat(TelegramChannelPurpose.AUDIO.isMusicCatalog).isFalse()
+        assertThat(TelegramChannelPurpose.AUDIO.isVideoMediaCatalog).isTrue()
+        assertThat(TelegramChannelPurpose.SUBTITLE.isVideoMediaCatalog).isTrue()
         assertThat(TelegramChannelPurpose.fromWire("other")).isNull()
     }
 }

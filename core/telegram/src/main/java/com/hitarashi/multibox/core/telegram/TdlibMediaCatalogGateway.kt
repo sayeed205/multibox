@@ -7,11 +7,13 @@ import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
 import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -59,16 +61,24 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     TelegramChannelMutation.Deleted(chatId = update.chatId, messageIds = ids)
                 }
                 is TdApi.UpdateMessageContent -> {
+                    val nowEpoch = System.currentTimeMillis() / 1000L
                     val audio = extractAudioFromContent(
                         chatId = update.chatId,
                         messageId = update.messageId,
-                        dateEpochSec = System.currentTimeMillis() / 1000L,
+                        dateEpochSec = nowEpoch,
+                        content = update.newContent
+                    )
+                    val media = extractMediaFromContent(
+                        chatId = update.chatId,
+                        messageId = update.messageId,
+                        dateEpochSec = nowEpoch,
                         content = update.newContent
                     )
                     TelegramChannelMutation.Edited(
                         chatId = update.chatId,
                         messageId = update.messageId,
-                        audioMessage = audio
+                        audioMessage = audio,
+                        mediaMessage = media
                     )
                 }
                 else -> null
@@ -231,9 +241,40 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     override suspend fun scanChatAudioHistory(
         chatId: Long,
         maxMessages: Int
-    ): Result<TelegramAudioScanResult> = withContext(Dispatchers.IO) {
+    ): Result<TelegramAudioScanResult> = scanChatHistoryItems(chatId, maxMessages, ::extractAudioMessage)
+        .map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
+            TelegramAudioScanResult(
+                messages = messages,
+                reachedHistoryEnd = reachedHistoryEnd,
+                oldestScannedMessageId = oldestSeenMessageId
+            )
+        }
+
+    override suspend fun scanChatMediaHistory(
+        chatId: Long,
+        maxMessages: Int
+    ): Result<TelegramMediaScanResult> = scanChatHistoryItems(chatId, maxMessages, ::extractMediaMessage)
+        .map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
+            TelegramMediaScanResult(
+                messages = messages,
+                reachedHistoryEnd = reachedHistoryEnd,
+                oldestScannedMessageId = oldestSeenMessageId
+            )
+        }
+
+    private data class HistoryScanPageResult<T>(
+        val items: List<T>,
+        val reachedHistoryEnd: Boolean,
+        val oldestSeenMessageId: Long?
+    )
+
+    private suspend fun <T> scanChatHistoryItems(
+        chatId: Long,
+        maxMessages: Int,
+        extractor: (Long, TdApi.Message) -> T?
+    ): Result<HistoryScanPageResult<T>> = withContext(Dispatchers.IO) {
         runCatching {
-            val collected = mutableListOf<TelegramCatalogAudioMessage>()
+            val collected = mutableListOf<T>()
             var fromMessageId = 0L
             var remaining = maxMessages.coerceIn(1, 10_000)
             var reachedHistoryEnd = false
@@ -252,7 +293,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
 
                 msgs.forEach { msg ->
                     oldestSeenMessageId = oldestSeenMessageId?.let { minOf(it, msg.id) } ?: msg.id
-                    extractAudioMessage(chatId, msg)?.let(collected::add)
+                    extractor(chatId, msg)?.let(collected::add)
                 }
 
                 val oldestId = msgs.last().id
@@ -267,10 +308,10 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 fromMessageId = oldestId
                 remaining -= msgs.size
             }
-            TelegramAudioScanResult(
-                messages = collected,
+            HistoryScanPageResult(
+                items = collected,
                 reachedHistoryEnd = reachedHistoryEnd,
-                oldestScannedMessageId = oldestSeenMessageId
+                oldestSeenMessageId = oldestSeenMessageId
             )
         }
     }
@@ -701,6 +742,117 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             }
             else -> null
         }
+    }
+
+    private fun extractMediaMessage(chatId: Long, msg: TdApi.Message): TelegramCatalogMediaMessage? =
+        extractMediaFromContent(
+            chatId = chatId,
+            messageId = msg.id,
+            dateEpochSec = msg.date.toLong(),
+            content = msg.content
+        )
+
+    private fun extractMediaFromContent(
+        chatId: Long,
+        messageId: Long,
+        dateEpochSec: Long,
+        content: TdApi.MessageContent?
+    ): TelegramCatalogMediaMessage? {
+        return when (content) {
+            is TdApi.MessageVideo -> {
+                val video = content.video ?: return null
+                val file = video.video ?: return null
+                TelegramCatalogMediaMessage(
+                    chatId = chatId,
+                    messageId = messageId,
+                    fileId = file.id,
+                    uniqueFileId = file.remote?.uniqueId.orEmpty(),
+                    fileName = video.fileName.orEmpty().ifBlank { "video_${messageId}.mp4" },
+                    mimeType = video.mimeType,
+                    fileSizeBytes = maxOf(file.size, file.expectedSize),
+                    durationSec = video.duration,
+                    width = video.width,
+                    height = video.height,
+                    caption = content.caption?.text.orEmpty(),
+                    dateEpochSec = dateEpochSec
+                )
+            }
+            is TdApi.MessageAudio -> {
+                val audio = content.audio ?: return null
+                val file = audio.audio ?: return null
+                TelegramCatalogMediaMessage(
+                    chatId = chatId,
+                    messageId = messageId,
+                    fileId = file.id,
+                    uniqueFileId = file.remote?.uniqueId.orEmpty(),
+                    fileName = audio.fileName.orEmpty().ifBlank {
+                        audio.title.orEmpty().ifBlank { "audio_${messageId}.m4a" }
+                    },
+                    mimeType = audio.mimeType,
+                    fileSizeBytes = maxOf(file.size, file.expectedSize),
+                    durationSec = audio.duration,
+                    caption = content.caption?.text.orEmpty(),
+                    dateEpochSec = dateEpochSec
+                )
+            }
+            is TdApi.MessageDocument -> {
+                val doc = content.document ?: return null
+                val file = doc.document ?: return null
+                val caption = content.caption?.text.orEmpty()
+                if (!looksLikeSplitMediaDocument(doc.fileName, doc.mimeType, caption)) {
+                    return null
+                }
+                TelegramCatalogMediaMessage(
+                    chatId = chatId,
+                    messageId = messageId,
+                    fileId = file.id,
+                    uniqueFileId = file.remote?.uniqueId.orEmpty(),
+                    fileName = doc.fileName.orEmpty().ifBlank { "media_${messageId}" },
+                    mimeType = doc.mimeType,
+                    fileSizeBytes = maxOf(file.size, file.expectedSize),
+                    durationSec = 0,
+                    caption = caption,
+                    dateEpochSec = dateEpochSec
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun looksLikeSplitMediaDocument(
+        fileName: String?,
+        mimeType: String?,
+        caption: String?
+    ): Boolean {
+        if (!caption.isNullOrBlank() && caption.contains("\"kind\"")) return true
+        val mime = mimeType.orEmpty().lowercase()
+        if (mime.startsWith("video/") || mime.startsWith("audio/") || mime.contains("font")) return true
+        val name = fileName.orEmpty().lowercase()
+        return name.endsWith(".mkv") ||
+            name.endsWith(".mp4") ||
+            name.endsWith(".webm") ||
+            name.endsWith(".mov") ||
+            name.endsWith(".avi") ||
+            name.endsWith(".m4v") ||
+            name.endsWith(".ts") ||
+            name.endsWith(".m4a") ||
+            name.endsWith(".aac") ||
+            name.endsWith(".ec3") ||
+            name.endsWith(".eac3") ||
+            name.endsWith(".ac3") ||
+            name.endsWith(".flac") ||
+            name.endsWith(".opus") ||
+            name.endsWith(".ogg") ||
+            name.endsWith(".mp3") ||
+            name.endsWith(".ass") ||
+            name.endsWith(".ssa") ||
+            name.endsWith(".srt") ||
+            name.endsWith(".vtt") ||
+            name.endsWith(".sup") ||
+            name.endsWith(".ttf") ||
+            name.endsWith(".otf") ||
+            name.endsWith(".woff") ||
+            name.endsWith(".woff2")
     }
 
     private fun looksLikeAudioDocument(fileName: String?, mimeType: String?, caption: String?): Boolean {
