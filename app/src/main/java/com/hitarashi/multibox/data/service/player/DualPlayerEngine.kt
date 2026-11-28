@@ -19,9 +19,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,6 +32,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.flac.FlacExtractor
+import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.equalizer.EqualizerAudioSink
 import com.hitarashi.multibox.data.equalizer.EqualizerManager
 import com.hitarashi.multibox.data.model.AudioOutputMode
@@ -253,7 +251,8 @@ internal fun shouldDisableAudioOffloadOnEarlyBuffering(
 class DualPlayerEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val equalizerManager: EqualizerManager,
-    private val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager
+    private val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager,
+    private val telegramMediaCatalogGateway: TelegramMediaCatalogGateway
 ) {
     private companion object {
         // A local file reaches READY in ~100ms with a working output path, so 1.5s of
@@ -265,7 +264,7 @@ class DualPlayerEngine @Inject constructor(
         private const val POST_TRANSITION_OFFLOAD_GUARD_MS = 2_000L
         private const val MAX_AUXILIARY_TIMELINE_ITEMS = QueueWindowPolicy.MAX_AUXILIARY_TIMELINE_ITEMS
         private val LOCAL_MEDIA_SCHEMES = setOf("content", "file", "android.resource")
-        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https")
+        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "tg")
     }
 
     data class TransitionTarget(
@@ -362,6 +361,25 @@ class DualPlayerEngine @Inject constructor(
     private val _activeDecoderInfo = MutableStateFlow<ActiveDecoderInfo?>(null)
     val activeDecoderInfo: StateFlow<ActiveDecoderInfo?> = _activeDecoderInfo.asStateFlow()
 
+    private val _activeAudioFormat = MutableStateFlow<AudioFormatSnapshot?>(null)
+    val activeAudioFormat: StateFlow<AudioFormatSnapshot?> = _activeAudioFormat.asStateFlow()
+
+    /** Snapshot of the currently active master media item so ViewModels track auto/skip transitions even if MediaController lags. */
+    data class ActiveMediaItemSnapshot(
+        val mediaItem: MediaItem?,
+        val mediaItemIndex: Int,
+        val reason: Int
+    )
+
+    private val _activeMediaItem = MutableStateFlow<ActiveMediaItemSnapshot?>(null)
+    val activeMediaItem: StateFlow<ActiveMediaItemSnapshot?> = _activeMediaItem.asStateFlow()
+
+    @Volatile
+    private var currentSinkPcmEncoding: Int = 0
+
+    @Volatile
+    private var currentSinkSampleRate: Int = 0
+
     /**
      * Whether ExoPlayer audio offload is currently enabled for this session. Exposed
      * read-only for the diagnostic performance report.
@@ -378,21 +396,43 @@ class DualPlayerEngine @Inject constructor(
         val bitrate: Int
     )
 
+    private fun publishActiveMediaItem(
+        player: ExoPlayer = playerA,
+        reason: Int = Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+    ) {
+        if (!::playerA.isInitialized) return
+        val index = if (activePlayerUsesWindowedQueue) {
+            getCurrentAbsoluteIndex()
+        } else {
+            player.currentMediaItemIndex
+        }
+        _activeMediaItem.value = ActiveMediaItemSnapshot(
+            mediaItem = player.currentMediaItem,
+            mediaItemIndex = index,
+            reason = reason
+        )
+    }
+
     /** Returns the current master-player audio format, or null when nothing is decoding. */
     fun currentAudioFormatSnapshot(): AudioFormatSnapshot? {
         if (!::playerA.isInitialized) return null
-        val format = playerA.audioFormat ?: return null
+        val format = playerA.audioFormat
+        if (format == null && currentSinkPcmEncoding <= 0) return null
         fun Int.orZero() = if (this == Format.NO_VALUE) 0 else this
         val bitrate = when {
+            format == null -> 0
             format.averageBitrate != Format.NO_VALUE -> format.averageBitrate
             format.peakBitrate != Format.NO_VALUE -> format.peakBitrate
             else -> 0
         }
+        val resolvedEncoding = format?.pcmEncoding?.orZero()?.takeIf { it > 0 } ?: currentSinkPcmEncoding
+        val resolvedSampleRate = format?.sampleRate?.orZero()?.takeIf { it > 0 } ?: currentSinkSampleRate
+        val resolvedChannelCount = format?.channelCount?.orZero()?.takeIf { it > 0 } ?: 0
         return AudioFormatSnapshot(
-            sampleMimeType = format.sampleMimeType,
-            sampleRate = format.sampleRate.orZero(),
-            channelCount = format.channelCount.orZero(),
-            pcmEncoding = format.pcmEncoding.orZero(),
+            sampleMimeType = format?.sampleMimeType,
+            sampleRate = resolvedSampleRate,
+            channelCount = resolvedChannelCount,
+            pcmEncoding = resolvedEncoding,
             bitrate = bitrate
         )
     }
@@ -504,7 +544,24 @@ class DualPlayerEngine @Inject constructor(
         ) {
             val isHardware = AudioDecoderPolicy.isLikelyHardwareDecoder(decoderName)
             _activeDecoderInfo.value = ActiveDecoderInfo(decoderName, isHardware)
+            _activeAudioFormat.value = currentAudioFormatSnapshot()
             Timber.tag("DualPlayerEngine").d("Audio decoder initialized: %s (Hardware: %b)", decoderName, isHardware)
+        }
+
+        @Suppress("UnsafeOptInUsageError")
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig
+        ) {
+            currentSinkPcmEncoding = audioTrackConfig.encoding
+            currentSinkSampleRate = audioTrackConfig.sampleRate
+            _activeAudioFormat.value = currentAudioFormatSnapshot()
+            Timber.tag("DualPlayerEngine").d(
+                "AudioTrack initialized: encoding=%d sampleRate=%d offload=%b",
+                audioTrackConfig.encoding,
+                audioTrackConfig.sampleRate,
+                audioTrackConfig.offload
+            )
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -512,11 +569,14 @@ class DualPlayerEngine @Inject constructor(
                 _activeAudioSessionId.value = audioSessionId
                 Timber.tag("TransitionDebug").d("Master audio session changed: %d", audioSessionId)
             }
+            _activeAudioFormat.value = currentAudioFormatSnapshot()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             lastMediaItemTransitionAtMs = SystemClock.elapsedRealtime()
             cancelAudioOffloadFallback()
+            _activeAudioFormat.value = currentAudioFormatSnapshot()
+            publishActiveMediaItem(playerA, reason)
             
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelNext()
@@ -567,8 +627,22 @@ class DualPlayerEngine @Inject constructor(
                         scheduleAudioOffloadFallbackIfNeeded(playerA)
                     }
                 }
-                Player.STATE_READY -> scheduleAudioOffloadFallbackIfNeeded(playerA)
-                Player.STATE_IDLE, Player.STATE_ENDED -> cancelAudioOffloadFallback()
+                Player.STATE_READY -> {
+                    scheduleAudioOffloadFallbackIfNeeded(playerA)
+                    _activeAudioFormat.value = currentAudioFormatSnapshot()
+                    publishActiveMediaItem(playerA, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                }
+                Player.STATE_IDLE, Player.STATE_ENDED -> {
+                    cancelAudioOffloadFallback()
+                    if (playbackState == Player.STATE_IDLE) {
+                        currentSinkPcmEncoding = 0
+                        currentSinkSampleRate = 0
+                        _activeAudioFormat.value = null
+                        if (playerA.mediaItemCount == 0) {
+                            _activeMediaItem.value = null
+                        }
+                    }
+                }
             }
         }
 
@@ -912,6 +986,7 @@ class DualPlayerEngine @Inject constructor(
         resetPreparedWindowState()
 
         _activeAudioSessionId.value = playerA.audioSessionId
+        publishActiveMediaItem(playerA, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
         onPlayerSwappedListeners.forEach { it(playerA) }
         if (state.promotedPresentedAuxiliary) {
             lastTransitionFinishedAtMs = SystemClock.elapsedRealtime()
@@ -1145,7 +1220,7 @@ class DualPlayerEngine @Inject constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val dataSourceFactory = DefaultDataSource.Factory(context)
+        val dataSourceFactory = MultiboxMediaDataSourceFactory(context, telegramMediaCatalogGateway)
         val extractorsFactory = DefaultExtractorsFactory()
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
             .setFlacExtractorFlags(FlacExtractor.FLAG_DISABLE_ID3_METADATA)
@@ -1559,6 +1634,7 @@ class DualPlayerEngine @Inject constructor(
 
         onPlayerSwappedListeners.forEach { it(playerA) }
         _activeAudioSessionId.value = playerA.audioSessionId
+        publishActiveMediaItem(playerA, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
 
         playerB?.pause()
         playerB?.stop()

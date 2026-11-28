@@ -590,6 +590,7 @@ fun FullPlayerContent(
             playbackMetadataMimeType = playbackAudioMetadata.mimeType,
             playbackMetadataBitrate = playbackAudioMetadata.bitrate,
             playbackMetadataSampleRate = playbackAudioMetadata.sampleRate,
+            playbackMetadataBitDepth = playbackAudioMetadata.bitDepth,
             onAudioMetaClick = { showAudioInspectorSheet = true },
             currentPositionProvider = currentPositionProvider,
             totalDurationValue = totalDurationValue,
@@ -1289,6 +1290,7 @@ private fun FullPlayerProgressSection(
     playbackMetadataMimeType: String?,
     playbackMetadataBitrate: Int?,
     playbackMetadataSampleRate: Int?,
+    playbackMetadataBitDepth: Int?,
     onAudioMetaClick: (() -> Unit)? = null,
     currentPositionProvider: () -> Long,
     totalDurationValue: Long,
@@ -1319,6 +1321,7 @@ private fun FullPlayerProgressSection(
     } else {
         song.sampleRate
     }
+    val audioBitDepth = if (isMetadataForCurrentSong) playbackMetadataBitDepth else null
 
     PlayerProgressBarSection(
         songId = song.id,
@@ -1328,6 +1331,7 @@ private fun FullPlayerProgressSection(
         audioMimeType = audioMimeType,
         audioBitrate = audioBitrate,
         audioSampleRate = audioSampleRate,
+        audioBitDepth = audioBitDepth,
         showAudioFileInfo = showPlayerFileInfo,
         onAudioMetaClick = onAudioMetaClick,
         onSeek = onSeek,
@@ -1836,12 +1840,18 @@ private fun SongMetadataDisplaySection(
     }
 }
 
-private fun formatAudioMetaLabel(mimeType: String?, bitrate: Int?, sampleRate: Int?): String? {
+private fun formatAudioMetaLabel(
+    mimeType: String?,
+    bitrate: Int?,
+    sampleRate: Int?,
+    bitDepth: Int? = null
+): String? {
     val formatLabel = mimeTypeToFormat(mimeType)
         .takeIf { it != "-" }
         ?.uppercase(Locale.getDefault())
 
     val parts = buildList {
+        bitDepth?.takeIf { it > 0 }?.let { add("$it-bit") }
         sampleRate?.takeIf { it > 0 }?.let { add(String.format(Locale.US, "%.1f kHz", it / 1000.0)) }
         bitrate?.takeIf { it > 0 }?.let { bitrateValue ->
             val kbpsLabel = "${bitrateValue / 1000} kbps"
@@ -1864,6 +1874,7 @@ private fun PlayerProgressBarSection(
     audioMimeType: String?,
     audioBitrate: Int?,
     audioSampleRate: Int?,
+    audioBitDepth: Int?,
     showAudioFileInfo: Boolean,
     onAudioMetaClick: (() -> Unit)? = null,
     onSeek: (Long) -> Unit,
@@ -1900,12 +1911,13 @@ private fun PlayerProgressBarSection(
         kotlin.math.abs(reportedDuration - hintDuration) <= 1500L -> reportedDuration
         else -> minOf(reportedDuration, hintDuration)
     }
-    val audioMetaLabel = remember(showAudioFileInfo, audioMimeType, audioBitrate, audioSampleRate) {
+    val audioMetaLabel = remember(showAudioFileInfo, audioMimeType, audioBitrate, audioSampleRate, audioBitDepth) {
         if (showAudioFileInfo) {
             formatAudioMetaLabel(
                 mimeType = audioMimeType,
                 bitrate = audioBitrate,
-                sampleRate = audioSampleRate
+                sampleRate = audioSampleRate,
+                bitDepth = audioBitDepth
             )
         } else {
             null

@@ -78,7 +78,12 @@ fun AudioInspectorSheet(
     val cleanBitDepth = audioBitDepth
 
     val isHiRes = (cleanSampleRate != null && cleanSampleRate >= 88200) || (cleanBitDepth != null && cleanBitDepth >= 24)
-    val isLossless = cleanMime.contains("FLAC") || cleanMime.contains("ALAC") || cleanMime.contains("WAV") || cleanMime.contains("AIFF") || cleanMime.contains("DSD")
+    val isLossless = cleanMime.contains("FLAC") ||
+        cleanMime.contains("ALAC") ||
+        cleanMime.contains("WAV") ||
+        cleanMime.contains("AIFF") ||
+        cleanMime.contains("DSD") ||
+        ((cleanMime == "M4A" || cleanMime == "MP4") && (cleanBitrate ?: 0) >= 700_000)
     val isAnyBitPerfect = (isUsbDacActive || bitPerfectUsbStatus != null) && !isDspEffectsActive
 
     ModalBottomSheet(
