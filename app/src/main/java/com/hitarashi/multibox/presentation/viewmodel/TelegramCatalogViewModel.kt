@@ -45,6 +45,7 @@ data class TelegramCatalogUiState(
     val assignedMusicChannels: List<TelegramChatSummary> = emptyList(),
     val isSyncingCatalog: Boolean = false,
     val dolbyEac3Supported: Boolean = false,
+    val liveProfileMusicEnabled: Boolean = false,
     val preferredCodec: TelegramPreferredCodec = TelegramPreferredCodec.AUTO,
     val codecFilter: CatalogCodecFilter = CatalogCodecFilter.ALL,
     val searchQuery: String = "",
@@ -76,7 +77,7 @@ class TelegramCatalogViewModel @Inject constructor(
     private val catalogRepository: AppleCatalogRepository,
     codecSupport: PlatformAudioCodecSupport,
     private val downloadManager: TelegramDownloadManager,
-    userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val dolbySupported = codecSupport.supportsDolbyEac3()
@@ -91,11 +92,18 @@ class TelegramCatalogViewModel @Inject constructor(
         combine(
             catalogRepository.observeCachedTrackCount(),
             catalogRepository.observeVariantCount(),
-            userPreferencesRepository.telegramPreferredCodecFlow
-        ) { cached, variantCount, prefCodec -> Triple(cached, variantCount, prefCodec) },
+            userPreferencesRepository.telegramPreferredCodecFlow,
+            userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
+        ) { cached, variantCount, prefCodec, liveProfileMusic ->
+            listOf(cached, variantCount, prefCodec, liveProfileMusic)
+        },
         downloadManager.downloadStates,
         controlState
-    ) { (authState, binding, tracks), (cachedCount, variantCount, prefCodec), downloadStates, ctrl ->
+    ) { (authState, binding, tracks), prefsTuple, downloadStates, ctrl ->
+        val cachedCount = prefsTuple[0] as Int
+        val variantCount = prefsTuple[1] as Int
+        val prefCodec = prefsTuple[2] as TelegramPreferredCodec
+        val liveProfileMusic = prefsTuple[3] as Boolean
         val assignedMusic = binding?.channels
             .orEmpty()
             .filter { it.purpose == TelegramChannelPurpose.MUSIC }
@@ -156,6 +164,7 @@ class TelegramCatalogViewModel @Inject constructor(
             assignedMusicChannels = assignedMusic,
             isSyncingCatalog = ctrl.isSyncingCatalog,
             dolbyEac3Supported = dolbySupported,
+            liveProfileMusicEnabled = liveProfileMusic,
             preferredCodec = prefCodec,
             codecFilter = ctrl.codecFilter,
             searchQuery = ctrl.searchQuery,
@@ -260,6 +269,12 @@ class TelegramCatalogViewModel @Inject constructor(
     fun setPreferredCodec(codec: TelegramPreferredCodec) {
         viewModelScope.launch {
             catalogRepository.setPreferredCodecAndRefresh(codec)
+        }
+    }
+
+    fun setLiveProfileMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setTelegramLiveProfileMusicEnabled(enabled)
         }
     }
 

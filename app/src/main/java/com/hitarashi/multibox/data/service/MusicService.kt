@@ -201,6 +201,8 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var sleepTimerSession: SleepTimerSession
     @Inject
+    lateinit var telegramProfileMusicCoordinator: com.hitarashi.multibox.data.applemusic.TelegramProfileMusicCoordinator
+    @Inject
     @AppScope
     lateinit var appScope: CoroutineScope
 
@@ -405,6 +407,19 @@ class MusicService : MediaSessionService() {
         }
     }
 
+    private fun syncTelegramProfileMusicFromPlayer(player: Player) {
+        val currentItem = player.currentMediaItem
+        val contentUri = currentItem?.mediaMetadata?.extras
+            ?.getString(MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI)
+            ?: currentItem?.localConfiguration?.uri?.toString()
+        val trackRef = com.hitarashi.multibox.data.applemusic.TelegramProfileMusicCoordinator
+            .parseTelegramAudioUri(contentUri)
+        val isActivelyPlaying = player.isPlaying &&
+            player.playbackState != Player.STATE_ENDED &&
+            player.playbackState != Player.STATE_IDLE
+        telegramProfileMusicCoordinator.onPlaybackChanged(trackRef, isActivelyPlaying)
+    }
+
     override fun onCreate() {
         val existingHandler = Thread.currentThread().uncaughtExceptionHandler
         previousMainThreadExceptionHandler = existingHandler
@@ -430,6 +445,7 @@ class MusicService : MediaSessionService() {
 
         super.onCreate()
         listeningStatsTracker.initialize(appScope)
+        telegramProfileMusicCoordinator.attach()
         
         engine.initialize()
         replayGainProcessor.captureUserVolume(engine.masterPlayer.volume)
@@ -516,10 +532,10 @@ class MusicService : MediaSessionService() {
         }
 
         val callback = object : MediaSession.Callback {
-            override fun onConnect(
+            override fun onConnectAsync(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
-            ): MediaSession.ConnectionResult {
+            ): ListenableFuture<MediaSession.ConnectionResult> {
                 val controllerPackage = controller.packageName
                 val hintKeys = controller.connectionHints.keySet().joinToString(",")
                 Timber.tag(TAG).d(
@@ -530,7 +546,8 @@ class MusicService : MediaSessionService() {
                     controller.controllerVersion,
                     hintKeys
                 )
-                val defaultResult = super.onConnect(session, controller)
+                val defaultResult =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
                 val sessionCommandsBuilder = SessionCommands.Builder()
                     .addSessionCommands(defaultResult.availableSessionCommands.commands)
                 if (isPrivilegedController(controller)) {
@@ -559,7 +576,7 @@ class MusicService : MediaSessionService() {
                     }
                 }
 
-                // Only expose the full timeline to our own in-app MediaController. External/legacy
+                // Only expose the full timeline to our own in-app controllers. External/legacy
                 // controllers (including Bluetooth AVRCP via MediaSessionLegacyStub) otherwise
                 // trigger unbounded MediaSessionCompat.setQueue ParceledListSlice IPC storms on
                 // every crossfade swap and large-queue attachment.
@@ -571,9 +588,11 @@ class MusicService : MediaSessionService() {
                         .build()
                 }
 
-                return MediaSession.ConnectionResult.accept(
-                    sessionCommandsBuilder.build(),
-                    availablePlayerCommands
+                return Futures.immediateFuture(
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                        .setAvailableSessionCommands(sessionCommandsBuilder.build())
+                        .setAvailablePlayerCommands(availablePlayerCommands)
+                        .build()
                 )
             }
 
@@ -974,8 +993,10 @@ class MusicService : MediaSessionService() {
 
     override fun onDestroy() {
         PlaybackActivityTracker.setPlaybackActive(false)
+        telegramProfileMusicCoordinator.clearPinnedNow(externalScope = appScope)
         com.hitarashi.multibox.data.provider.SharedArtworkContentProvider.clearPublishedSessionArtwork()
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
+        telegramProfileMusicCoordinator.clearPinnedNow(externalScope = appScope)
         flushPendingPlaybackSnapshotOnDestroy()
         playbackSnapshotPersistJob?.cancel()
         mediaSessionButtonRefreshJob?.cancel()
@@ -1018,6 +1039,7 @@ class MusicService : MediaSessionService() {
             Timber.tag(TAG).d("onIsPlayingChanged: $isPlaying. Duration: ${player.duration}, Seekable: ${player.isCurrentMediaItemSeekable}")
             PlaybackActivityTracker.setPlaybackActive(isPlaying)
             syncLocalListeningStatsFromPlayer(player)
+            syncTelegramProfileMusicFromPlayer(player)
 
             if (isPlaying) {
                 replayGainProcessor.reapplyLastAppliedVolume(player)
@@ -1057,8 +1079,10 @@ class MusicService : MediaSessionService() {
             if (playbackState == Player.STATE_ENDED) {
                 listeningStatsTracker.finalizeCurrentSession()
                 sleepTimerController.onPlaybackEnded()
+                telegramProfileMusicCoordinator.clearPinnedNow(externalScope = appScope)
             } else {
                 syncLocalListeningStatsFromPlayer(mediaSession?.player ?: engine.masterPlayer)
+                syncTelegramProfileMusicFromPlayer(mediaSession?.player ?: engine.masterPlayer)
             }
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist(immediate = playbackState == Player.STATE_IDLE)
@@ -1109,6 +1133,7 @@ class MusicService : MediaSessionService() {
             }
             mediaItem?.let(::grantArtworkUriPermissionsToConnectedControllers)
             syncLocalListeningStatsFromPlayer(mediaSession?.player ?: engine.masterPlayer, forceNewSession = true)
+            syncTelegramProfileMusicFromPlayer(mediaSession?.player ?: engine.masterPlayer)
 
             sleepTimerController.onMediaItemTransition(mediaItem, reason)
             replayGainProcessor.apply(mediaSession?.player?.currentMediaItem)
@@ -2168,6 +2193,7 @@ class MusicService : MediaSessionService() {
         }
 
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
+        telegramProfileMusicCoordinator.clearPinnedNow(externalScope = appScope)
 
         player.playWhenReady = false
         player.stop()
@@ -2446,7 +2472,7 @@ class MusicService : MediaSessionService() {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-        return listOf(likeButton, closeButton, shuffleButton, repeatButton)
+        return listOf(likeButton, shuffleButton, repeatButton, closeButton)
     }
 
     /**

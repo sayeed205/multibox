@@ -395,6 +395,22 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         }.getOrDefault(false)
     }
 
+    override suspend fun addProfileAudio(fileId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(fileId > 0) { "Invalid Telegram fileId=$fileId for profile audio." }
+            authGateway.sendRequest<TdApi.Ok>(TdApi.AddProfileAudio(fileId))
+            Unit
+        }
+    }
+
+    override suspend fun removeProfileAudio(fileId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(fileId > 0) { "Invalid Telegram fileId=$fileId for profile audio." }
+            authGateway.sendRequest<TdApi.Ok>(TdApi.RemoveProfileAudio(fileId))
+            Unit
+        }
+    }
+
     override suspend fun awaitFileBytes(
         fileId: Int,
         position: Long,

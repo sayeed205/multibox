@@ -62,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -182,6 +183,8 @@ fun TelegramCatalogScreen(
                         }
                     },
                     onSelectPreferredCodec = viewModel::setPreferredCodec,
+                    liveProfileMusicEnabled = uiState.liveProfileMusicEnabled,
+                    onLiveProfileMusicChange = viewModel::setLiveProfileMusicEnabled,
                     onSyncNow = viewModel::resyncSelectedChat,
                     onRetryPending = viewModel::retryMissingMetadata,
                     onDownloadAll = viewModel::downloadAllFilteredTracks,
@@ -584,6 +587,8 @@ private fun CatalogControlCard(
     reportText: String?,
     onPickChannel: () -> Unit,
     onSelectPreferredCodec: (TelegramPreferredCodec) -> Unit,
+    liveProfileMusicEnabled: Boolean,
+    onLiveProfileMusicChange: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
     onRetryPending: () -> Unit,
     onDownloadAll: () -> Unit,
@@ -798,6 +803,48 @@ private fun CatalogControlCard(
 
             if (isSyncing) {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = isTelegramConnected) {
+                        onLiveProfileMusicChange(!liveProfileMusicEnabled)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Show playing song on Telegram profile",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isTelegramConnected) {
+                                "Automatically display active Telegram tracks while playing"
+                            } else {
+                                "Connect Telegram to sync profile listening status"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = liveProfileMusicEnabled,
+                        onCheckedChange = onLiveProfileMusicChange,
+                        enabled = isTelegramConnected
+                    )
+                }
             }
 
             reportText?.let { text ->

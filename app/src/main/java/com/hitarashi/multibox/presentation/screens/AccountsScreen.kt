@@ -230,6 +230,8 @@ fun AccountsScreen(
                     botSetupState = botSetupState,
                     cachedTracksCount = uiState.cachedAppleTracksCount,
                     cachedVariantsCount = uiState.cachedTelegramVariantsCount,
+                    liveProfileMusicEnabled = uiState.telegramLiveProfileMusicEnabled,
+                    onLiveProfileMusicChange = viewModel::setTelegramLiveProfileMusicEnabled,
                     onManageBot = {
                         viewModel.loadKnownBots()
                         showBotManagerSheet = true
@@ -370,6 +372,8 @@ private fun TelegramCatalogSummaryCard(
     botSetupState: TelegramBotSetupUiState,
     cachedTracksCount: Int,
     cachedVariantsCount: Int,
+    liveProfileMusicEnabled: Boolean,
+    onLiveProfileMusicChange: (Boolean) -> Unit,
     onManageBot: () -> Unit,
     onOpenCatalog: () -> Unit
 ) {
@@ -473,6 +477,32 @@ private fun TelegramCatalogSummaryCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Music Sync")
+                }
+            }
+
+            if (isConnected) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Show playing song on Telegram profile",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sync active Telegram tracks while playing",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = liveProfileMusicEnabled,
+                        onCheckedChange = onLiveProfileMusicChange
+                    )
                 }
             }
         }

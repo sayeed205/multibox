@@ -39,6 +39,7 @@ import com.hitarashi.multibox.data.preferences.ThemePreferencesRepository
 import com.hitarashi.multibox.data.repository.LyricsRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.model.LyricsSourcePreference
+import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.data.worker.SyncProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -125,6 +126,9 @@ data class SettingsUiState(
     val lyricsWordHighlightStyle: LyricsWordHighlightStyle = LyricsWordHighlightStyle.DEFAULT,
     val lyricsDuetLayoutEnabled: Boolean = DEFAULT_LYRICS_DUET_LAYOUT_ENABLED,
     val showLyricsBackgroundVocals: Boolean = DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS,
+    val autoTranslateLyricsEnabled: Boolean = false,
+    val lyricsTranslationTargetLanguage: String = LyricsTranslationLanguages.defaultTargetCode(),
+    val telegramLiveProfileMusicEnabled: Boolean = false,
     val backupInfoDismissed: Boolean = false,
     val isDataTransferInProgress: Boolean = false,
     val restorePlan: RestorePlan? = null,
@@ -469,6 +473,25 @@ class SettingsViewModel @Inject constructor(
             userPreferencesRepository.lyricsPreferWordSyncedFlow.collect { prefer ->
                 _uiState.update { it.copy(lyricsPreferWordSynced = prefer) }
             }
+        }
+
+        viewModelScope.launch {
+            combine(
+                userPreferencesRepository.autoTranslateLyricsEnabledFlow,
+                userPreferencesRepository.lyricsTranslationTargetLanguageFlow,
+                userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
+            ) { autoTranslate, targetLang, tgLiveProfileMusic ->
+                Triple(autoTranslate, targetLang, tgLiveProfileMusic)
+            }
+                .collect { (autoTranslate, targetLang, tgLiveProfileMusic) ->
+                    _uiState.update {
+                        it.copy(
+                            autoTranslateLyricsEnabled = autoTranslate,
+                            lyricsTranslationTargetLanguage = targetLang,
+                            telegramLiveProfileMusicEnabled = tgLiveProfileMusic
+                        )
+                    }
+                }
         }
 
         viewModelScope.launch {
@@ -1033,6 +1056,24 @@ class SettingsViewModel @Inject constructor(
     fun setShowLyricsBackgroundVocals(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setShowLyricsBackgroundVocals(enabled)
+        }
+    }
+
+    fun setAutoTranslateLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoTranslateLyricsEnabled(enabled)
+        }
+    }
+
+    fun setLyricsTranslationTargetLanguage(languageCode: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLyricsTranslationTargetLanguage(languageCode)
+        }
+    }
+
+    fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setTelegramLiveProfileMusicEnabled(enabled)
         }
     }
 

@@ -348,6 +348,12 @@ interface TelegramMediaCatalogGateway {
 
     suspend fun cancelFileDownload(fileId: Int): Boolean = false
 
+    suspend fun addProfileAudio(fileId: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
+
+    suspend fun removeProfileAudio(fileId: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
+
     suspend fun awaitFileBytes(
         fileId: Int,
         position: Long,

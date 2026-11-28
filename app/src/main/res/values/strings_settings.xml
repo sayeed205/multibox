@@ -90,6 +90,10 @@
     <string name="setcat_lyrics_font_size_title">Lyrics size</string>
     <string name="setcat_lyrics_font_size_subtitle">Text size for synced and plain lyrics</string>
     <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
+    <string name="setcat_lyrics_auto_translate_title">Auto-translate lyrics</string>
+    <string name="setcat_lyrics_auto_translate_subtitle">Automatically translate lyrics that aren\'t already in your target language and cache per language.</string>
+    <string name="setcat_lyrics_translation_lang_title">Translation language</string>
+    <string name="setcat_lyrics_translation_lang_subtitle">Target language for manual and automatic lyrics translation.</string>
     <string name="setcat_lyrics_blur_requires_animated">Turn on Animated lyrics in Experimental settings to use this effect.</string>
 
     <string name="setcat_global_theme">Global Theme</string>

@@ -64,6 +64,7 @@ class TelegramCatalogViewModelTest {
     }
     private val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxUnitFun = true) {
         every { telegramPreferredCodecFlow } returns flowOf(TelegramPreferredCodec.AUTO)
+        every { telegramLiveProfileMusicEnabledFlow } returns flowOf(false)
     }
 
     private fun createViewModel(): TelegramCatalogViewModel = TelegramCatalogViewModel(

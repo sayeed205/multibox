@@ -388,4 +388,27 @@ class TdlibMediaCatalogGatewayTest {
         assertThat(state.availableBytesFrom(1024L)).isEqualTo(2048L)
         assertThat(state.availableBytesFrom(4096L)).isEqualTo(0L)
     }
+
+    @Test
+    fun `addProfileAudio and removeProfileAudio dispatch TDLib profile audio calls and validate fileId`() = runTest {
+        val authGateway = stubAuthGateway()
+        coEvery {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.AddProfileAudio && it.fileId == 99 })
+        } returns TdApi.Ok()
+        coEvery {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.RemoveProfileAudio && it.fileId == 99 })
+        } returns TdApi.Ok()
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+
+        assertThat(gateway.addProfileAudio(99).isSuccess).isTrue()
+        assertThat(gateway.removeProfileAudio(99).isSuccess).isTrue()
+        assertThat(gateway.addProfileAudio(0).isFailure).isTrue()
+        assertThat(gateway.removeProfileAudio(-1).isFailure).isTrue()
+
+        coVerify(exactly = 1) {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.AddProfileAudio && it.fileId == 99 })
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.RemoveProfileAudio && it.fileId == 99 })
+        }
+    }
 }

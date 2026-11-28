@@ -9,6 +9,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
+import com.hitarashi.multibox.MultiboxApplication
 
 /**
  * Wraps Media3's default provider and marks playback notifications as local-only.
@@ -17,7 +18,9 @@ import com.google.common.collect.ImmutableList
 class LocalOnlyMediaNotificationProvider(
     private val context: Context,
     private val delegate: DefaultMediaNotificationProvider =
-        DefaultMediaNotificationProvider.Builder(context).build(),
+        DefaultMediaNotificationProvider.Builder(context)
+            .setChannelId(MultiboxApplication.NOTIFICATION_CHANNEL_ID)
+            .build(),
 ) : MediaNotification.Provider {
 
     fun setSmallIcon(iconResId: Int) {

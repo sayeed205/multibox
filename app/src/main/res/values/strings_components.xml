@@ -27,6 +27,8 @@
     <string name="lyrics_more_show_translations">Show translations</string>
     <string name="lyrics_more_translate">Translate lyrics</string>
     <string name="lyrics_more_translate_subtitle">Target: %1$s</string>
+    <string name="lyrics_more_auto_translate">Auto-translate lyrics</string>
+    <string name="lyrics_more_auto_translate_subtitle">Translate when not in %1$s</string>
     <string name="lyrics_more_translating">Translating…</string>
     <string name="lyrics_translate_dialog_title">Translate lyrics</string>
     <string name="lyrics_translate_search_hint">Search language</string>
@@ -196,4 +198,5 @@
     <string name="playlist_saved_toast">Saved</string>
     <string name="folder_state_excluded">Excluded</string>
     <string name="folder_state_included">Included</string>
+    <string name="cd_open_downloads_manager">Downloads and storage</string>
 </resources>

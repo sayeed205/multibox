@@ -81,6 +81,7 @@ data class AccountsUiState(
     val isTelegramConnected: Boolean = false,
     val telegramAccountLabel: String? = null,
     val telegramUser: TelegramSessionUser? = null,
+    val telegramLiveProfileMusicEnabled: Boolean = false,
     val cachedAppleTracksCount: Int = 0,
     val cachedTelegramVariantsCount: Int = 0
 )
@@ -89,6 +90,7 @@ data class AccountsUiState(
 class AccountsViewModel @Inject constructor(
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
+    private val userPreferencesRepository: com.hitarashi.multibox.data.preferences.UserPreferencesRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
     private val appleCatalogRepository: AppleCatalogRepository
 ) : ViewModel() {
@@ -164,8 +166,9 @@ class AccountsViewModel @Inject constructor(
         telegramAuthGateway.currentUser,
         combine(
             appleCatalogRepository.observeCachedTrackCount(),
-            appleCatalogRepository.observeVariantCount()
-        ) { tracks, variants -> tracks to variants }
+            appleCatalogRepository.observeVariantCount(),
+            userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
+        ) { tracks, variants, liveProfileMusic -> Triple(tracks, variants, liveProfileMusic) }
     ) { listenBrainz, activeLogouts, tgAuthState, tgUser, counts ->
         val connectedAccounts = buildList {
             if (listenBrainz != null) {
@@ -202,10 +205,17 @@ class AccountsViewModel @Inject constructor(
             isTelegramConnected = tgAuthState is TelegramAuthState.Ready,
             telegramAccountLabel = tgUser?.displayName,
             telegramUser = tgUser,
+            telegramLiveProfileMusicEnabled = counts.third,
             cachedAppleTracksCount = counts.first,
             cachedTelegramVariantsCount = counts.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setTelegramLiveProfileMusicEnabled(enabled)
+        }
+    }
 
     fun loadKnownBots() = botSetupStateHolder.loadKnownBots()
 

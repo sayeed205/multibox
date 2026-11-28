@@ -293,6 +293,28 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setShowLyricsBackgroundVocals(checked) }
             ),
             SettingSpec(
+                id = "lyrics_auto_translate",
+                itemKey = "item_lyrics_auto_translate",
+                titleRes = R.string.setcat_lyrics_auto_translate_title,
+                subtitleRes = R.string.setcat_lyrics_auto_translate_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.LyricsSettings.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("auto translate", "lyrics translation", "language", "cache"),
+                getValue = { it.autoTranslateLyricsEnabled },
+                onToggle = { viewModel, checked -> viewModel.setAutoTranslateLyricsEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "lyrics_translation_lang",
+                itemKey = "item_lyrics_translation_lang",
+                titleRes = R.string.setcat_lyrics_translation_lang_title,
+                subtitleRes = R.string.setcat_lyrics_translation_lang_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.LyricsSettings.createRoute(),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("translation language", "target language", "translate lyrics")
+            ),
+            SettingSpec(
                 id = "lyrics_animated_blur",
                 itemKey = "item_lyrics_animated_blur",
                 titleRes = R.string.presentation_batch_f_exp_lyric_blur_title,
@@ -345,6 +367,18 @@ object SettingsRegistry {
                 subscreenRoute = Screen.Accounts.createRoute(),
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf("scrobble", "scrobbling", "listens", "maloja", "last.fm", "history")
+            ),
+            SettingSpec(
+                id = "telegram_live_profile_music",
+                itemKey = "item_telegram_live_profile_music",
+                titleStatic = "Show playing song on Telegram profile",
+                subtitleStatic = "Automatically display active Telegram tracks while playing",
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("telegram", "profile music", "listening", "status", "now playing"),
+                getValue = { it.telegramLiveProfileMusicEnabled },
+                onToggle = { viewModel, checked -> viewModel.setTelegramLiveProfileMusicEnabled(checked) }
             ),
 
             // --- APPEARANCE CATEGORY ---

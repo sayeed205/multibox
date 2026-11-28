@@ -249,6 +249,8 @@ constructor(
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
         val EXTERNAL_ARTIST_IMAGES_ENABLED = booleanPreferencesKey("external_artist_images_enabled")
         val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
+        val TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED = booleanPreferencesKey("telegram_live_profile_music_enabled")
+        val OFFLINE_MODE_ENABLED = booleanPreferencesKey("offline_mode_enabled")
 
         val ALBUM_ART_QUALITY = stringPreferencesKey("album_art_quality")
         val ALBUM_ART_CACHE_LIMIT_MB = intPreferencesKey("album_art_cache_limit_mb")
@@ -811,6 +813,28 @@ constructor(
     ) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.TELEGRAM_PREFERRED_CODEC] = codec.storageKey
+        }
+    }
+
+    val telegramLiveProfileMusicEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED] = enabled
+        }
+    }
+
+    val offlineModeEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.OFFLINE_MODE_ENABLED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setOfflineModeEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.OFFLINE_MODE_ENABLED] = enabled
         }
     }
 
@@ -1869,6 +1893,18 @@ constructor(
     suspend fun setLyricsTranslationTargetLanguage(languageCode: String) {
         dataStore.edit { preferences ->
             preferences[LYRICS_TRANSLATION_TARGET_LANG_KEY] = languageCode
+        }
+    }
+
+    val autoTranslateLyricsEnabledFlow: Flow<Boolean> = dataStore.data
+        .map { preferences ->
+            preferences[AUTO_TRANSLATE_LYRICS_KEY] ?: false
+        }
+        .distinctUntilChanged()
+
+    suspend fun setAutoTranslateLyricsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[AUTO_TRANSLATE_LYRICS_KEY] = enabled
         }
     }
 
