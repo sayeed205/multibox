@@ -135,6 +135,7 @@ import com.hitarashi.multibox.data.preferences.CarouselStyle
 import com.hitarashi.multibox.data.preferences.FullPlayerLoadingTweaks
 import com.hitarashi.multibox.presentation.components.AlbumCarouselSection
 import com.hitarashi.multibox.presentation.components.AutoScrollingTextOnDemand
+import com.hitarashi.multibox.presentation.components.OfflineSongIcon
 import com.hitarashi.multibox.presentation.components.LocalMaterialTheme
 import com.hitarashi.multibox.presentation.components.LyricsSheet
 import com.hitarashi.multibox.presentation.components.scoped.rememberSmoothProgress
@@ -268,6 +269,7 @@ fun FullPlayerContent(
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
+    val isTranslatingLyrics by playerViewModel.isTranslatingLyrics.collectAsStateWithLifecycle()
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
     val currentSongArtists = fullPlayerSlice.currentSongArtists
@@ -771,7 +773,14 @@ fun FullPlayerContent(
                                         fontWeight = FontWeight.SemiBold
                                     )
 
-                                    if (currentSong != null && currentSong.contentUriString.startsWith("http")) {
+                                    if (currentSong != null && currentSong.isOfflineDownloaded) {
+                                        OfflineSongIcon(
+                                            isDownloaded = true,
+                                            size = 16.dp,
+                                            tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier.padding(start = 8.dp)
+                                        )
+                                    } else if (currentSong != null && (currentSong.contentUriString.startsWith("http") || currentSong.isTelegramTrack)) {
                                         Icon(
                                             imageVector = androidx.compose.material.icons.Icons.Rounded.Cloud,
                                             contentDescription = stringResource(R.string.presentation_batch_g_player_cd_cloud_stream),
@@ -967,6 +976,9 @@ fun FullPlayerContent(
                                         onRepeatToggle = onRepeatToggle,
                                         onFavoriteToggle = onFavoriteToggle,
                                         isPlayerExpanded = currentSheetState == PlayerSheetState.EXPANDED,
+                                        liveSpectrumFlow = playerViewModel.liveAudioSpectrumFlow,
+                                        isTranslatingLyrics = isTranslatingLyrics,
+                                        onTranslateLyrics = playerViewModel::translateCurrentSongLyrics,
                                         modifier = rightPaneModifier
                                     )
                                 }
@@ -1053,7 +1065,10 @@ fun FullPlayerContent(
             isFavoriteProvider = isFavoriteProvider,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
-            onFavoriteToggle = onFavoriteToggle
+            onFavoriteToggle = onFavoriteToggle,
+            liveSpectrumFlow = playerViewModel.liveAudioSpectrumFlow,
+            isTranslatingLyrics = isTranslatingLyrics,
+            onTranslateLyrics = playerViewModel::translateCurrentSongLyrics
         )
     }
 
@@ -1713,6 +1728,7 @@ private fun SongMetadataDisplaySection(
                 artist = currentSong.displayArtist,
                 artistId = currentSong.artistId,
                 artists = currentSongArtists,
+                isDownloaded = currentSong.isOfflineDownloaded,
                 expansionFractionProvider = expansionFractionProvider,
                 textColor = textColor,
                 artistTextColor = artistTextColor,
@@ -2357,6 +2373,7 @@ private fun PlayerSongInfo(
     artist: String,
     artistId: Long,
     artists: ImmutableList<Artist>,
+    isDownloaded: Boolean = false,
     expansionFractionProvider: () -> Float,
     textColor: Color,
     artistTextColor: Color,
@@ -2405,11 +2422,8 @@ private fun PlayerSongInfo(
 
 
 
-        AutoScrollingTextOnDemand(
-            text = artist,
-            style = artistStyle,
-            gradientEdgeColor = gradientEdgeColor,
-            expansionFractionProvider = expansionFractionProvider,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
@@ -2438,9 +2452,25 @@ private fun PlayerSongInfo(
                         }
                     }
                 }
-            ),
-            canScroll = isPlayingProvider()
-        )
+            )
+        ) {
+            if (isDownloaded) {
+                OfflineSongIcon(
+                    isDownloaded = true,
+                    size = 15.dp,
+                    tint = artistTextColor
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            AutoScrollingTextOnDemand(
+                text = artist,
+                style = artistStyle,
+                gradientEdgeColor = gradientEdgeColor,
+                expansionFractionProvider = expansionFractionProvider,
+                modifier = Modifier.weight(1f),
+                canScroll = isPlayingProvider()
+            )
+        }
     }
 }
 

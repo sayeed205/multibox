@@ -108,16 +108,19 @@ import com.hitarashi.multibox.data.preferences.DEFAULT_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS
 import com.hitarashi.multibox.data.preferences.LYRICS_DUET_LAYOUT_KEY
 import com.hitarashi.multibox.data.preferences.LYRICS_FONT_SIZE_SP_KEY
+import com.hitarashi.multibox.data.preferences.LYRICS_TRANSLATION_TARGET_LANG_KEY
 import com.hitarashi.multibox.data.preferences.LYRICS_WORD_HIGHLIGHT_STYLE_KEY
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.SHOW_LYRICS_BACKGROUND_VOCALS_KEY
 import com.hitarashi.multibox.data.preferences.dataStore
 import com.hitarashi.multibox.data.preferences.sanitizeLyricsFontSize
+import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.presentation.components.LyricsClipboardText
 import com.hitarashi.multibox.presentation.components.LyricsLoadingPlaceholder
 import com.hitarashi.multibox.presentation.components.LyricsSyncControls
 import com.hitarashi.multibox.presentation.components.PlainLyricsLine
 import com.hitarashi.multibox.presentation.components.SyncedLyricsList
+import com.hitarashi.multibox.presentation.components.hasTranslatedContent
 import com.hitarashi.multibox.presentation.components.lyricsSheetColors
 import com.hitarashi.multibox.presentation.components.resolveCurrentLineIndex
 import com.hitarashi.multibox.presentation.components.resolveSeekPositionMs
@@ -160,7 +163,10 @@ fun EmbeddedLyricsPane(
     modifier: Modifier = Modifier,
     highlightZoneFraction: Float = 0.08f,
     highlightOffsetDp: Dp = 32.dp,
-    autoscrollAnimationSpec: AnimationSpec<Float>? = null
+    autoscrollAnimationSpec: AnimationSpec<Float>? = null,
+    liveSpectrumFlow: StateFlow<FloatArray>? = null,
+    isTranslatingLyrics: Boolean = false,
+    onTranslateLyrics: ((String) -> Unit)? = null
 ) {
     val stablePlayerState by stablePlayerStateFlow.collectAsStateWithLifecycle()
     val sheetColors = remember(colorScheme) { lyricsSheetColors(colorScheme) }
@@ -176,7 +182,7 @@ fun EmbeddedLyricsPane(
     val hasAnyLyrics = hasSyncedLyrics || hasPlainLyrics
 
     val hasTranslatedLyrics = remember(lyrics) {
-        lyrics?.synced?.any { !it.translation.isNullOrBlank() } == true
+        lyrics.hasTranslatedContent()
     }
 
     val hasRomanizedLyrics = remember(lyrics) {
@@ -656,6 +662,7 @@ fun EmbeddedLyricsPane(
                                         wordHighlightStyle = lyricsWordHighlightStyle,
                                         duetLayoutEnabled = lyricsDuetLayoutEnabled,
                                         showBackgroundVocals = showLyricsBackgroundVocals,
+                                        liveSpectrumFlow = liveSpectrumFlow,
                                         footer = {
                                             if (lyrics.areFromRemote) {
                                                 item(key = "provider_text") {
@@ -754,6 +761,15 @@ fun EmbeddedLyricsPane(
             typography = MaterialTheme.typography,
             shapes = MaterialTheme.shapes
         ) {
+            val defaultTranslationLanguageCode = remember { LyricsTranslationLanguages.defaultTargetCode() }
+            val translationTargetLangFlow = remember(context, defaultTranslationLanguageCode) {
+                context.dataStore.data.map {
+                    it[LYRICS_TRANSLATION_TARGET_LANG_KEY] ?: defaultTranslationLanguageCode
+                }
+            }
+            val translationTargetLanguageCode by translationTargetLangFlow.collectAsStateWithLifecycle(
+                initialValue = defaultTranslationLanguageCode
+            )
             LyricsMoreBottomSheet(
                 onDismissRequest = { showMoreSheet = false },
                 sheetState = moreSheetState,
@@ -814,6 +830,9 @@ fun EmbeddedLyricsPane(
                         }
                     }
                 },
+                translationTargetLanguageCode = translationTargetLanguageCode,
+                isTranslatingLyrics = isTranslatingLyrics,
+                onTranslateLyrics = onTranslateLyrics,
                 immersiveLyricsEnabled = false,
                 isShuffleEnabled = isShuffleEnabled,
                 repeatMode = repeatMode,

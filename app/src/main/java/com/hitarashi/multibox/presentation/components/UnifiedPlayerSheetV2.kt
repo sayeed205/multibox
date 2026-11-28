@@ -143,11 +143,28 @@ fun UnifiedPlayerSheetV2(
         playerViewModel.onDeletePermissionResult(result.resultCode == android.app.Activity.RESULT_OK)
     }
 
+    var pendingLyricsExport by remember { mutableStateOf<PlayerViewModel.LyricsExportRequest?>(null) }
+    val lyricsExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pending = pendingLyricsExport
+        pendingLyricsExport = null
+        if (uri != null && pending != null) {
+            playerViewModel.writeLyricsExportToUri(uri, pending.content)
+        }
+    }
+
     LaunchedEffect(playerViewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
                 playerViewModel.toastEvents.collect { message ->
                     Toast.makeText(latestContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            launch {
+                playerViewModel.lyricsExportRequest.collect { request ->
+                    pendingLyricsExport = request
+                    lyricsExportLauncher.launch(request.suggestedFileName)
                 }
             }
             launch {

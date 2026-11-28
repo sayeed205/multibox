@@ -1026,6 +1026,14 @@ class MusicRepositoryImpl @Inject constructor(
         lyricsRepository.savePickedLyrics(song, result)
     }
 
+    override suspend fun translateLyrics(
+        song: Song,
+        lyrics: com.hitarashi.multibox.data.model.Lyrics,
+        targetLanguageCode: String
+    ): Result<com.hitarashi.multibox.data.model.Lyrics> {
+        return lyricsRepository.translateLyrics(song, lyrics, targetLanguageCode)
+    }
+
     override suspend fun updateLyrics(songId: Long, lyrics: String) {
         lyricsRepository.updateLyrics(songId, lyrics)
     }

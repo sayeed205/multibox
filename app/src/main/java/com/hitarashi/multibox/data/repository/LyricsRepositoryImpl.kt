@@ -19,6 +19,7 @@ import com.hitarashi.multibox.core.lyrics.RemoteLyricsProvider
 import com.hitarashi.multibox.core.lyrics.RemoteLyricsRaceEngine
 import com.hitarashi.multibox.core.lyrics.UnisonRemoteProvider
 import com.hitarashi.multibox.core.lyrics.YouLyPlusRemoteProvider
+import com.hitarashi.multibox.lyrics.GoogleLyricsTranslator
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.LyricsDao
 import com.hitarashi.multibox.data.database.LyricsEntity
@@ -131,6 +132,7 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lastApiCalls = ConcurrentHashMap<String, Long>()
     private val apiCallCounts = ConcurrentHashMap<String, RateLimitWindow>()
     private val gson = Gson()
+    private val lyricsTranslator by lazy { GoogleLyricsTranslator(okHttpClient) }
 
     private val raceEngine = customRaceEngine ?: RemoteLyricsRaceEngine(ioDispatcher = ioDispatcher)
     private val lrcLibProvider = LrcLibRemoteProviderAdapter()
@@ -338,6 +340,82 @@ class LyricsRepositoryImpl @Inject constructor(
             )
         )
         lyricsCache.put(generateCacheKey(songId.toString()), storedLyrics)
+    }
+
+    override suspend fun translateLyrics(
+        song: Song,
+        lyrics: Lyrics,
+        targetLanguageCode: String
+    ): Result<Lyrics> = withContext(ioDispatcher) {
+        runCatching {
+            val synced = lyrics.synced
+            val (translatedLyrics, persistedContent) = if (!synced.isNullOrEmpty()) {
+                val sourceLines = synced.map { line ->
+                    line.line.ifBlank { line.background?.text.orEmpty() }.let(LyricsUtils::stripLrcTimestamps).trim()
+                }
+                val translatedTexts = lyricsTranslator.translateLines(sourceLines, targetLanguageCode).getOrThrow()
+                val updatedSynced = synced.mapIndexed { index, line ->
+                    val translated = translatedTexts.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() }
+                    line.copy(translation = translated)
+                }
+                val updatedPlain = updatedSynced.map { line ->
+                    buildString {
+                        append(line.line.ifBlank { line.background?.text.orEmpty() })
+                        if (!line.romanization.isNullOrBlank()) append('\n').append(line.romanization)
+                        if (!line.translation.isNullOrBlank()) append('\n').append(line.translation)
+                    }
+                }
+                val updated = lyrics.copy(synced = updatedSynced, plain = updatedPlain)
+                val includeWordTimings = updatedSynced.any { !it.words.isNullOrEmpty() }
+                updated to LyricsUtils.toEnhancedLrc(updatedSynced, includeWordTimings = includeWordTimings)
+            } else {
+                val plain = lyrics.plain.orEmpty()
+                if (plain.isEmpty()) throw IllegalStateException("No lyrics available to translate")
+                val primaries = plain.map { raw ->
+                    LyricsUtils.stripLrcTimestamps(raw.substringBefore('\n')).trim()
+                }
+                val translatedTexts = lyricsTranslator.translateLines(primaries, targetLanguageCode).getOrThrow()
+                val updatedPlain = primaries.mapIndexed { index, primary ->
+                    val translated = translatedTexts.getOrNull(index)?.trim().orEmpty()
+                    if (translated.isBlank() || primary.isBlank()) {
+                        primary
+                    } else if (MultiLangRomanizer.isScriptThatNeedsRomanization(primary)) {
+                        val roman = MultiLangRomanizer.romanizeLine(primary).orEmpty()
+                        if (roman.isNotBlank()) "$primary\n$roman\n$translated" else "$primary\n\n$translated"
+                    } else {
+                        "$primary\n$translated"
+                    }
+                }
+                val updated = lyrics.copy(plain = updatedPlain)
+                updated to (PLAIN_LYRICS_JSON_PREFIX + gson.toJson(updated))
+            }
+
+            lyricsCache.put(generateCacheKey(song.id), translatedLyrics)
+            song.id.toLongOrNull()?.let { songId ->
+                val existing = runCatching { lyricsDao.getLyrics(songId) }.getOrNull()
+                val sourceKey = existing?.source?.takeUnless { it == LyricsEntity.SOURCE_NOT_FOUND }
+                    ?: LyricsProviderId.entries
+                        .firstOrNull { it.displayName.equals(lyrics.providerName, ignoreCase = true) }
+                        ?.storageKey
+                    ?: if (lyrics.areFromRemote) "remote" else "manual"
+                lyricsDao.insert(
+                    LyricsEntity(
+                        songId = songId,
+                        content = persistedContent,
+                        isSynced = !translatedLyrics.synced.isNullOrEmpty(),
+                        source = sourceKey,
+                        providerUrl = existing?.providerUrl ?: translatedLyrics.providerUrl,
+                        author = existing?.author ?: translatedLyrics.author,
+                        authorUrl = existing?.authorUrl ?: translatedLyrics.authorUrl,
+                        timingTier = translatedLyrics.timingTier,
+                        missLookupKey = null,
+                        missExpiresAt = null
+                    )
+                )
+            }
+            saveLocalLyricsJson(song, translatedLyrics)
+            translatedLyrics
+        }
     }
 
     override suspend fun resetLyrics(songId: Long): Unit = withContext(ioDispatcher) {
@@ -559,7 +637,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 title = appleTrack.title.ifBlank { song.title },
                 artist = appleTrack.artistName.ifBlank { song.displayArtist },
                 album = appleTrack.albumName.takeIf { it.isNotBlank() } ?: song.album.takeIf { it.isNotBlank() },
-                durationSeconds = (appleTrack.durationMs / 1000L).toInt().takeIf { it > 0 } ?: fallbackDurationSec
+                durationSeconds = (appleTrack.durationMs / 1000L).toInt().takeIf { it > 0 } ?: fallbackDurationSec,
+                isrc = appleTrack.isrc?.trim()?.takeIf { it.isNotBlank() }
             )
         } else {
             LyricsTrackQuery(
@@ -696,6 +775,12 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     private fun parseStoredLyrics(rawLyrics: String, entity: LyricsEntity?): Lyrics? {
+        if (rawLyrics.startsWith(PLAIN_LYRICS_JSON_PREFIX)) {
+            val jsonBody = rawLyrics.removePrefix(PLAIN_LYRICS_JSON_PREFIX)
+            val decoded = runCatching { gson.fromJson(jsonBody, Lyrics::class.java) }.getOrNull()
+                ?.takeIf { it.isValid() }
+            if (decoded != null) return decoded
+        }
         val parsed = LyricsUtils.parseLyrics(rawLyrics).takeIf { it.isValid() } ?: return null
         val source = entity?.source
         val cleanSourceKey = source?.removePrefix("user:")
@@ -1166,6 +1251,7 @@ class LyricsRepositoryImpl @Inject constructor(
 
     companion object {
         private const val TAG = "LyricsRepository"
+        private const val PLAIN_LYRICS_JSON_PREFIX = "multibox:lyrics-json:v1:"
         private const val MAX_LYRICS_CACHE_SIZE = 150
         private const val LRCLIB_MIN_DELAY = 100L
         private const val MAX_CALLS_PER_MINUTE = 30

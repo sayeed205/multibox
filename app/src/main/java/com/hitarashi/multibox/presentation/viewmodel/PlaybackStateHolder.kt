@@ -240,7 +240,14 @@ class PlaybackStateHolder @Inject constructor(
     
     fun updateStablePlayerState(update: (StablePlayerState) -> StablePlayerState) {
         _stablePlayerState.update { current ->
-            val updated = update(current)
+            val rawUpdated = update(current)
+            // Never carry one track's lyrics forward when currentSong changes without replacement lyrics.
+            val songChanged = current.currentSong?.id != rawUpdated.currentSong?.id
+            val updated = if (songChanged && rawUpdated.lyrics != null && rawUpdated.lyrics === current.lyrics) {
+                rawUpdated.copy(lyrics = null)
+            } else {
+                rawUpdated
+            }
             if (updated.currentMediaItemIndex == -1) {
                 if (dualPlayerEngine.isUsingWindowedQueue()) {
                     updated.copy(currentMediaItemIndex = dualPlayerEngine.getCurrentAbsoluteIndex())

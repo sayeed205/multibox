@@ -114,7 +114,8 @@ data class LyricsTrackQuery(
     val title: String,
     val artist: String,
     val album: String? = null,
-    val durationSeconds: Int = -1
+    val durationSeconds: Int = -1,
+    val isrc: String? = null
 )
 
 data class RemoteLyricsCandidate(

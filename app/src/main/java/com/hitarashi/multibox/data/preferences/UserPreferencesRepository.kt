@@ -248,6 +248,7 @@ constructor(
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
         val EXTERNAL_ARTIST_IMAGES_ENABLED = booleanPreferencesKey("external_artist_images_enabled")
+        val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
 
         val ALBUM_ART_QUALITY = stringPreferencesKey("album_art_quality")
         val ALBUM_ART_CACHE_LIMIT_MB = intPreferencesKey("album_art_cache_limit_mb")
@@ -795,6 +796,21 @@ constructor(
     suspend fun setExternalArtistImagesEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] = enabled
+        }
+    }
+
+    val telegramPreferredCodecFlow: Flow<com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec> =
+            dataStore.data.map { preferences ->
+                com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec.fromStorageKey(
+                    preferences[PreferencesKeys.TELEGRAM_PREFERRED_CODEC]
+                )
+            }.distinctUntilChanged()
+
+    suspend fun setTelegramPreferredCodec(
+        codec: com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_PREFERRED_CODEC] = codec.storageKey
         }
     }
 
@@ -1828,6 +1844,31 @@ constructor(
     suspend fun setShowLyricsBackgroundVocals(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[SHOW_LYRICS_BACKGROUND_VOCALS_KEY] = enabled
+        }
+    }
+
+    val showLyricsTranslationFlow: Flow<Boolean> = dataStore.data
+        .map { preferences ->
+            preferences[booleanPreferencesKey("show_lyrics_translation")] ?: true
+        }
+        .distinctUntilChanged()
+
+    suspend fun setShowLyricsTranslation(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[booleanPreferencesKey("show_lyrics_translation")] = enabled
+        }
+    }
+
+    val lyricsTranslationTargetLanguageFlow: Flow<String> = dataStore.data
+        .map { preferences ->
+            preferences[LYRICS_TRANSLATION_TARGET_LANG_KEY]
+                ?: com.hitarashi.multibox.lyrics.LyricsTranslationLanguages.defaultTargetCode()
+        }
+        .distinctUntilChanged()
+
+    suspend fun setLyricsTranslationTargetLanguage(languageCode: String) {
+        dataStore.edit { preferences ->
+            preferences[LYRICS_TRANSLATION_TARGET_LANG_KEY] = languageCode
         }
     }
 

@@ -27,7 +27,9 @@ class YouLyPlusRemoteProvider(
         if (cleanTitle.isBlank() || cleanArtist.isBlank()) return emptyList()
         val cleanAlbum = query.album?.trim().orEmpty()
 
-        val ttmlHit = fetchFromMirrors(TTML_PATH, cleanTitle, cleanArtist, cleanAlbum, query.durationSeconds) { body ->
+        val cleanIsrc = query.isrc?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+
+        val ttmlHit = fetchFromMirrors(TTML_PATH, cleanTitle, cleanArtist, cleanAlbum, query.durationSeconds, cleanIsrc) { body ->
             val trimmed = body.trim()
             val candidate = when {
                 trimmed.startsWith("<") -> trimmed
@@ -54,7 +56,7 @@ class YouLyPlusRemoteProvider(
             )
         }
 
-        val lrcHit = fetchFromMirrors(LYRICS_PATH, cleanTitle, cleanArtist, cleanAlbum, query.durationSeconds) { body ->
+        val lrcHit = fetchFromMirrors(LYRICS_PATH, cleanTitle, cleanArtist, cleanAlbum, query.durationSeconds, cleanIsrc) { body ->
             val decoded = runCatching {
                 LyricsHttpSupport.json.decodeFromString<YouLyPlusLyricsResponse>(body)
             }.getOrNull() ?: return@fetchFromMirrors null
@@ -88,6 +90,7 @@ class YouLyPlusRemoteProvider(
         artist: String,
         album: String,
         durationSeconds: Int,
+        isrc: String? = null,
         decode: (String) -> Pair<String, LyricsTimingTier>?
     ): Triple<String, LyricsTimingTier, String>? {
         var lastError: IOException? = null
@@ -100,6 +103,7 @@ class YouLyPlusRemoteProvider(
                 .addQueryParameter("artist", artist)
             if (album.isNotBlank()) urlBuilder.addQueryParameter("album", album)
             if (durationSeconds > 0) urlBuilder.addQueryParameter("duration", durationSeconds.toString())
+            if (!isrc.isNullOrBlank()) urlBuilder.addQueryParameter("isrc", isrc)
 
             val response = try {
                 httpClient.getText(

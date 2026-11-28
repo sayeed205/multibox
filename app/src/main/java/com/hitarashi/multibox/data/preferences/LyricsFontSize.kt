@@ -1,13 +1,17 @@
 package com.hitarashi.multibox.data.preferences
 
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 
 const val MIN_LYRICS_FONT_SIZE_SP = 16f
 const val MAX_LYRICS_FONT_SIZE_SP = 42f
-const val DEFAULT_LYRICS_FONT_SIZE_SP = 22f
+const val DEFAULT_LYRICS_FONT_SIZE_SP = 26f
 
 /** Base lyrics text size in sp, shared by the settings repository and the lyrics sheet. */
 val LYRICS_FONT_SIZE_SP_KEY = floatPreferencesKey("lyrics_font_size_sp")
+
+/** Preferred ISO/BCP-47 target language code used by on-demand lyrics translation. */
+val LYRICS_TRANSLATION_TARGET_LANG_KEY = stringPreferencesKey("lyrics_translation_target_lang")
 
 fun sanitizeLyricsFontSize(fontSizeSp: Float): Float =
     if (fontSizeSp.isNaN()) {

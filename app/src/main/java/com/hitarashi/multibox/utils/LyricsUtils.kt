@@ -1,36 +1,47 @@
 package com.hitarashi.multibox.utils
 
+import android.animation.ValueAnimator
 import android.os.Build
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.PathNode
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
@@ -43,18 +54,19 @@ import net.sourceforge.pinyin4j.PinyinHelper
 import net.sourceforge.pinyin4j.format.HanyuPinyinCaseType
 import net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat
 import net.sourceforge.pinyin4j.format.HanyuPinyinToneType
+import com.hitarashi.multibox.data.equalizer.LiveAudioSpectrumTap
 import com.hitarashi.multibox.data.model.BackgroundVocals
 import com.hitarashi.multibox.data.model.Lyrics
 import com.hitarashi.multibox.data.model.SyncedLine
 import com.hitarashi.multibox.data.model.SyncedWord
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import timber.log.Timber
 
 import java.text.Normalizer
 import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.PI
-import kotlin.math.max
 import kotlin.math.sin
 
 object MultiLangRomanizer {
@@ -1359,15 +1371,25 @@ fun ProviderText(
     )
 }
 
+private const val INTERLUDE_PILLAR_COUNT = LiveAudioSpectrumTap.BAND_COUNT
+
 /**
- * A composable that displays a row of animated bubbles that morph into
- * musical notes as they rise and back into circles as they fall.
+ * Symmetric wave contour matching the twin-swell silhouette across 19 pillars so loud music
+ * preserves expressive rounded outer caps instead of flattening into uniform bars.
+ */
+private val INTERLUDE_SILHOUETTE_WEIGHTS = floatArrayOf(
+    0.40f, 0.56f, 0.74f, 0.88f, 0.76f,
+    0.58f, 0.44f, 0.54f, 0.72f, 0.90f,
+    1.00f, 0.90f, 0.74f, 0.56f, 0.44f,
+    0.54f, 0.66f, 0.50f, 0.36f
+)
+
+/**
+ * Material 3 Expressive 19-pillar live music waveform for instrumental intros and breaks.
  *
- * @param positionFlow A flow emitting the current playback position in ms.
- * @param time The start time at which these bubbles become visible.
- * @param color The base colour for the bubbles and notes.
- * @param nextTime The end time at which these bubbles disappear.
- * @param modifier Modifier applied to this layout.
+ * Sneaks smoothly in (`expandVertically + scaleIn + fadeIn`) only when `[time, nextTime)` is
+ * active, reacts live to the real decoded PCM spectrum via [liveSpectrumFlow], sweeps left-to-right
+ * to indicate remaining instrumental duration, and sneaks smoothly back out when vocals resume.
  */
 @Composable
 fun BubblesLine(
@@ -1376,221 +1398,157 @@ fun BubblesLine(
     color: Color,
     nextTime: Int,
     modifier: Modifier = Modifier,
+    alignment: String = "left",
+    accentColor: Color = color,
+    liveSpectrumFlow: StateFlow<FloatArray>? = null,
+    syncOffsetMs: Int = 0,
+    playbackSpeed: Float = 1f,
+    isPlaying: Boolean = true,
+    onClick: (() -> Unit)? = null
 ) {
-    val position by positionFlow.collectAsStateWithLifecycle(initialValue = 0L)
-    val isCurrent = position in time until nextTime
-    val transition = rememberInfiniteTransition(label = "bubbles_transition")
+    val rawPosition by positionFlow.collectAsStateWithLifecycle(initialValue = 0L)
+    val effectivePosition = (rawPosition + syncOffsetMs.toLong()).coerceAtLeast(0L)
+    val isCurrent = effectivePosition in time until nextTime
 
-    val animatedValue by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "bubble_animation_progress"
-    )
-
-    var show by remember { mutableStateOf(false) }
-    LaunchedEffect(isCurrent) {
-        show = isCurrent
+    val animatorsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    val boxAlignment = when (alignment) {
+        "center" -> Alignment.Center
+        "right" -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
     }
 
-    if (show) {
-        val density = LocalDensity.current
-        val bubbleRadius = remember(density) { with(density) { 4.dp.toPx() } }
+    AnimatedVisibility(
+        visible = isCurrent,
+        modifier = modifier,
+        enter = if (animatorsEnabled) {
+            fadeIn(animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)) +
+                expandVertically(
+                    expandFrom = Alignment.CenterVertically,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                ) +
+                scaleIn(
+                    initialScale = 0.86f,
+                    animationSpec = spring(
+                        dampingRatio = 0.76f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        } else {
+            fadeIn(animationSpec = tween(durationMillis = 120)) + expandVertically()
+        },
+        exit = if (animatorsEnabled) {
+            fadeOut(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)) +
+                shrinkVertically(
+                    shrinkTowards = Alignment.CenterVertically,
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                ) +
+                scaleOut(
+                    targetScale = 0.86f,
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                )
+        } else {
+            fadeOut(animationSpec = tween(durationMillis = 100)) + shrinkVertically()
+        }
+    ) {
+        val spectrumSnapshot by (liveSpectrumFlow?.collectAsStateWithLifecycle()
+            ?: remember { androidx.compose.runtime.mutableStateOf(FloatArray(INTERLUDE_PILLAR_COUNT) { LiveAudioSpectrumTap.RESTING_LEVEL }) })
+        val latestSpectrum by rememberUpdatedState(spectrumSnapshot)
+        val latestEffectivePosition by rememberUpdatedState(effectivePosition)
+        val displayBands = remember {
+            FloatArray(INTERLUDE_PILLAR_COUNT) { LiveAudioSpectrumTap.RESTING_LEVEL }
+        }
+        val framePositionMs = remember { mutableLongStateOf(effectivePosition) }
 
-        val (morphableCircle, morphableNote) = remember(bubbleRadius) {
-            val circleNodes = createCirclePathNodes(radius = bubbleRadius)
-            val noteNodes = createVectorNotePathNodes(targetSize = bubbleRadius * 2.5f)
-
-            makePathsCompatible(circleNodes, noteNodes)
-            circleNodes to noteNodes
+        LaunchedEffect(effectivePosition) {
+            framePositionMs.longValue = effectivePosition
         }
 
-        Canvas(modifier = modifier.size(64.dp, 48.dp)) {
-            val bubbleCount = 3
-            val bubbleColor = color.copy(alpha = 0.7f)
+        LaunchedEffect(isCurrent, isPlaying, playbackSpeed, animatorsEnabled) {
+            if (!isCurrent) return@LaunchedEffect
+            val safeSpeed = playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f
+            var lastAnchorPos = latestEffectivePosition
+            var lastFrameNanos = withFrameNanos { it }
+            var clockOffsetMs = 0f
 
-            for (i in 0 until bubbleCount) {
-                val progress = (animatedValue + i * (1f / bubbleCount)) % 1f
-                val yOffset = sin(progress * 2 * PI).toFloat() * 8.dp.toPx()
+            while (true) {
+                val frameNanos = withFrameNanos { it }
+                val dtMs = ((frameNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 64f)
+                lastFrameNanos = frameNanos
 
-                val morphProgress = when {
-                    progress in 0f..0.25f -> progress / 0.25f
-                    progress in 0.25f..0.5f -> 1.0f - (progress - 0.25f) / 0.25f
-                    else -> 0f
-                }.coerceIn(0f, 1f)
+                val sampled = latestEffectivePosition
+                if (sampled != lastAnchorPos) {
+                    lastAnchorPos = sampled
+                    clockOffsetMs = 0f
+                } else if (isPlaying) {
+                    clockOffsetMs = (clockOffsetMs + dtMs * safeSpeed).coerceAtMost(250f)
+                }
+                framePositionMs.longValue = (lastAnchorPos + clockOffsetMs.toLong()).coerceAtLeast(0L)
 
-                val scale = lerpFloat(1.0f, 1.4f, morphProgress)
+                val targetBands = latestSpectrum
+                val smoothRate = if (animatorsEnabled) (dtMs / 48f).coerceIn(0.18f, 0.72f) else 1f
+                for (i in 0 until INTERLUDE_PILLAR_COUNT) {
+                    val target = if (isPlaying) {
+                        targetBands.getOrElse(i) { LiveAudioSpectrumTap.RESTING_LEVEL }
+                    } else {
+                        LiveAudioSpectrumTap.RESTING_LEVEL
+                    }
+                    displayBands[i] = displayBands[i] + (target - displayBands[i]) * smoothRate
+                }
+            }
+        }
 
-                val xOffsetCorrection = lerpFloat(0f, bubbleRadius * 1.8f, morphProgress)
+        val density = LocalDensity.current
+        val pillarWidthPx = remember(density) { with(density) { 4.2.dp.toPx() } }
+        val gapPx = remember(density) { with(density) { 4.2.dp.toPx() } }
+        val totalWaveWidthDp = remember { (INTERLUDE_PILLAR_COUNT * 4.2f + (INTERLUDE_PILLAR_COUNT - 1) * 4.2f).dp }
 
-                val morphedPath = lerpPath(
-                    start = morphableCircle,
-                    stop = morphableNote,
-                    fraction = morphProgress
-                ).toPath()
+        val playedColor = accentColor
+        val unplayedColor = color.copy(alpha = 0.26f)
 
-                translate(left = (size.width / (bubbleCount + 1)) * (i + 1)) {
-                    val drawOffset = Offset(x = xOffsetCorrection, y = size.height / 2 + yOffset)
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = boxAlignment
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(
+                    modifier = Modifier.size(width = totalWaveWidthDp, height = 38.dp)
+                ) {
+                    val durationMs = (nextTime - time).coerceAtLeast(1)
+                    val progress = ((framePositionMs.longValue - time).toFloat() / durationMs.toFloat())
+                        .coerceIn(0f, 1f)
+                    val litCursor = progress * INTERLUDE_PILLAR_COUNT
+                    val centerY = size.height / 2f
+                    val minHeightPx = pillarWidthPx
+                    val maxHeightPx = size.height
+                    val stepPx = pillarWidthPx + gapPx
 
-                    translate(left = drawOffset.x, top = drawOffset.y) {
-                        scale(scale = scale, pivot = Offset.Zero) {
-                            drawPath(
-                                path = morphedPath,
-                                color = bubbleColor
-                            )
-                        }
+                    for (i in 0 until INTERLUDE_PILLAR_COUNT) {
+                        val fillFraction = (litCursor - i).coerceIn(0f, 1f)
+                        val pillarColor = lerpColor(unplayedColor, playedColor, fillFraction)
+                        val spectrumLevel = displayBands[i].coerceIn(0f, 1f)
+                        val shapedAmplitude = (
+                            (0.28f + 0.72f * spectrumLevel) *
+                                INTERLUDE_SILHOUETTE_WEIGHTS[i] *
+                                (0.94f + 0.08f * fillFraction)
+                            ).coerceIn(0.08f, 1f)
+                        val barHeight = (minHeightPx + shapedAmplitude * (maxHeightPx - minHeightPx))
+                            .coerceIn(minHeightPx, maxHeightPx)
+                        val corner = pillarWidthPx / 2f
+                        drawRoundRect(
+                            color = pillarColor,
+                            topLeft = Offset(x = i * stepPx, y = centerY - barHeight / 2f),
+                            size = Size(width = pillarWidthPx, height = barHeight),
+                            cornerRadius = CornerRadius(corner, corner)
+                        )
                     }
                 }
             }
         }
     }
-}
-
-private fun lerpPath(start: List<PathNode>, stop: List<PathNode>, fraction: Float): List<PathNode> {
-    return start.mapIndexed { index, startNode ->
-        val stopNode = stop[index]
-        when (startNode) {
-            is PathNode.MoveTo -> {
-                val stopMoveTo = stopNode as PathNode.MoveTo
-                PathNode.MoveTo(
-                    lerpFloat(startNode.x, stopMoveTo.x, fraction),
-                    lerpFloat(startNode.y, stopMoveTo.y, fraction)
-                )
-            }
-            is PathNode.CurveTo -> {
-                val stopCurveTo = stopNode as PathNode.CurveTo
-                PathNode.CurveTo(
-                    lerpFloat(startNode.x1, stopCurveTo.x1, fraction),
-                    lerpFloat(startNode.y1, stopCurveTo.y1, fraction),
-                    lerpFloat(startNode.x2, stopCurveTo.x2, fraction),
-                    lerpFloat(startNode.y2, stopCurveTo.y2, fraction),
-                    lerpFloat(startNode.x3, stopCurveTo.x3, fraction),
-                    lerpFloat(startNode.y3, stopCurveTo.y3, fraction)
-                )
-            }
-            else -> startNode
-        }
-    }
-}
-
-private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float {
-    return start + (stop - start) * fraction
-}
-
-private fun List<PathNode>.toPath(): Path = Path().apply {
-    this@toPath.forEach { node ->
-        when (node) {
-            is PathNode.MoveTo -> moveTo(node.x, node.y)
-            is PathNode.LineTo -> lineTo(node.x, node.y)
-            is PathNode.CurveTo -> cubicTo(node.x1, node.y1, node.x2, node.y2, node.x3, node.y3)
-            is PathNode.Close -> close()
-            else -> {}
-        }
-    }
-}
-
-private fun makePathsCompatible(nodes1: MutableList<PathNode>, nodes2: MutableList<PathNode>): Pair<MutableList<PathNode>, MutableList<PathNode>> {
-    while (nodes1.size < nodes2.size) {
-        nodes1.add(nodes1.size - 1, nodes1[nodes1.size - 2])
-    }
-    while (nodes2.size < nodes1.size) {
-        nodes2.add(nodes2.size - 1, nodes2[nodes2.size - 2])
-    }
-    return nodes1 to nodes2
-}
-
-private fun createVectorNotePathNodes(targetSize: Float): MutableList<PathNode> {
-    val pathData = "M239.5,1.9c-4.6,1.1 -8.7,3.6 -12.2,7.3 -6.7,6.9 -6.3,-2.5 -6.3,151.9 0,76.9 -0.3,140 -0.7,140.2 -0.5,0.3 -4.2,-0.9 -8.3,-2.5 -48.1,-19.3 -102.8,-8.3 -138.6,27.7 -35.8,36.1 -41.4,85.7 -13.6,120.7 18.6,23.4 52.8,37.4 86.2,35.3 34.8,-2.1 65.8,-16 89.5,-39.9 14.5,-14.6 24.9,-31.9 30.7,-50.6l2.3,-7.5 0.2,-133c0.2,-73.2 0.5,-133.6 0.8,-134.2 0.8,-2.4 62,28.5 84.3,42.4 22.4,14.1 34.1,30.4 37.2,51.9 2.4,16.5 -2.2,34.5 -13,50.9 -6,9.1 -7,12.1 -4.8,14.3 2.2,2.2 5.3,1.2 13.8,-4.5 26.4,-17.9 45.6,-48 50,-78.2 1.9,-12.9 0.8,-34.3 -2.4,-46.1 -8.7,-31.7 -30.4,-58 -64.1,-77.8 -64.3,-37.9 -116,-67.3 -119.6,-68.1 -5,-1.2 -7.1,-1.2 -11.4,-0.2z"
-    val parser = PathParser().parsePathString(pathData)
-
-    val groupScale = 0.253f
-    val bounds = Path().apply { parser.toPath(this) }.getBounds()
-    val maxDimension = max(bounds.width, bounds.height)
-    val scale = if (maxDimension > 0f) targetSize / (maxDimension * groupScale) else 1f
-
-    val matrix = Matrix()
-    matrix.translate(x = -bounds.left, y = -bounds.top)
-    matrix.scale(x = groupScale * scale, y = groupScale * scale)
-    val finalWidth = bounds.width * groupScale * scale
-    val finalHeight = bounds.height * groupScale * scale
-
-    matrix.translate(x = -finalWidth / 2f, y = -finalHeight / 2f)
-
-    return parser.toNodes().toAbsolute().transform(matrix).toCurvesOnly()
-}
-
-private fun createCirclePathNodes(radius: Float): MutableList<PathNode> {
-    val kappa = 0.552284749831f
-    val rk = radius * kappa
-    return mutableListOf(
-        PathNode.MoveTo(0f, -radius),
-        PathNode.CurveTo(rk, -radius, radius, -rk, radius, 0f),
-        PathNode.CurveTo(radius, rk, rk, radius, 0f, radius),
-        PathNode.CurveTo(-rk, radius, -radius, rk, -radius, 0f),
-        PathNode.CurveTo(-radius, -rk, -rk, -radius, 0f, -radius),
-        PathNode.Close
-    )
-}
-
-private fun List<PathNode>.toAbsolute(): MutableList<PathNode> {
-    val absoluteNodes = mutableListOf<PathNode>()
-    var currentX = 0f
-    var currentY = 0f
-    this.forEach { node ->
-        when (node) {
-            is PathNode.MoveTo -> { currentX = node.x; currentY = node.y; absoluteNodes.add(node) }
-            is PathNode.RelativeMoveTo -> { currentX += node.dx; currentY += node.dy; absoluteNodes.add(PathNode.MoveTo(currentX, currentY)) }
-            is PathNode.LineTo -> { currentX = node.x; currentY = node.y; absoluteNodes.add(node) }
-            is PathNode.RelativeLineTo -> { currentX += node.dx; currentY += node.dy; absoluteNodes.add(PathNode.LineTo(currentX, currentY)) }
-            is PathNode.CurveTo -> { currentX = node.x3; currentY = node.y3; absoluteNodes.add(node) }
-            is PathNode.RelativeCurveTo -> {
-                absoluteNodes.add(PathNode.CurveTo(currentX + node.dx1, currentY + node.dy1, currentX + node.dx2, currentY + node.dy2, currentX + node.dx3, currentY + node.dy3))
-                currentX += node.dx3; currentY += node.dy3
-            }
-            is PathNode.Close -> absoluteNodes.add(node)
-            else -> {}
-        }
-    }
-    return absoluteNodes
-}
-
-private fun MutableList<PathNode>.toCurvesOnly(): MutableList<PathNode> {
-    val curveNodes = mutableListOf<PathNode>()
-    var lastX = 0f
-    var lastY = 0f
-
-    this.forEach { node ->
-        when(node) {
-            is PathNode.MoveTo -> { curveNodes.add(node); lastX = node.x; lastY = node.y }
-            is PathNode.LineTo -> { curveNodes.add(PathNode.CurveTo(lastX, lastY, node.x, node.y, node.x, node.y)); lastX = node.x; lastY = node.y }
-            is PathNode.CurveTo -> { curveNodes.add(node); lastX = node.x3; lastY = node.y3 }
-            is PathNode.Close -> curveNodes.add(node)
-            else -> {}
-        }
-    }
-    return curveNodes
-}
-
-private fun List<PathNode>.transform(matrix: Matrix): MutableList<PathNode> {
-    return this.map { node ->
-        when (node) {
-            is PathNode.MoveTo -> {
-                val p = matrix.map(Offset(node.x, node.y))
-                PathNode.MoveTo(p.x, p.y)
-            }
-            is PathNode.LineTo -> {
-                val p = matrix.map(Offset(node.x, node.y))
-                PathNode.LineTo(p.x, p.y)
-            }
-            is PathNode.CurveTo -> {
-                val p1 = matrix.map(Offset(node.x1, node.y1))
-                val p2 = matrix.map(Offset(node.x2, node.y2))
-                val p3 = matrix.map(Offset(node.x3, node.y3))
-                PathNode.CurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
-            }
-            else -> node
-        }
-    }.toMutableList()
 }

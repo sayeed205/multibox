@@ -10,6 +10,7 @@ import com.hitarashi.multibox.data.repository.LyricsSearchResult
 import com.hitarashi.multibox.data.repository.LyricsSearchStreamEvent
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.repository.NoLyricsFoundException
+import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.utils.ValidatedLyricsImport
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,7 @@ class LyricsStateHolder @Inject constructor(
 ) {
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
+    private var prefetchJob: Job? = null
     private var loadingScope: CoroutineScope? = null
     private var pendingLoad: Pair<Song, LyricsSourcePreference>? = null
     private var loadCallback: LyricsLoadCallback? = null
@@ -58,6 +60,9 @@ class LyricsStateHolder @Inject constructor(
 
     private val _searchUiState = MutableStateFlow<LyricsSearchUiState>(LyricsSearchUiState.Idle)
     val searchUiState: StateFlow<LyricsSearchUiState> = _searchUiState.asStateFlow()
+
+    private val _isTranslatingLyrics = MutableStateFlow(false)
+    val isTranslatingLyrics: StateFlow<Boolean> = _isTranslatingLyrics.asStateFlow()
 
     private val _songUpdates = MutableSharedFlow<Pair<Song, Lyrics?>>(
         extraBufferCapacity = 1,
@@ -125,7 +130,28 @@ class LyricsStateHolder @Inject constructor(
 
     fun cancelLoading() {
         loadingJob?.cancel()
+        prefetchJob?.cancel()
         pendingLoad = null
+    }
+
+    /**
+     * Warm-fetches and caches lyrics for the upcoming queue track in the background without
+     * mutating current-track UI state. Waits briefly so active playback lookup goes first.
+     */
+    fun prefetchLyricsForSong(song: Song, delayMs: Long = 1_500L) {
+        prefetchJob?.cancel()
+        prefetchJob = scope?.launch {
+            if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    musicRepository.getLyrics(
+                        song = song,
+                        sourcePreference = LyricsSourcePreference.API_FIRST,
+                        forceRefresh = false
+                    )
+                }
+            }
+        }
     }
 
     fun setSyncOffset(songId: String, offsetMs: Int) {
@@ -329,6 +355,32 @@ class LyricsStateHolder @Inject constructor(
         resetSearchState()
         scope?.launch {
             musicRepository.resetAllLyrics()
+        }
+    }
+
+    fun translateLyricsForSong(
+        song: Song,
+        lyrics: Lyrics,
+        targetLanguageCode: String
+    ) {
+        if (_isTranslatingLyrics.value) return
+        val targetName = LyricsTranslationLanguages.displayNameFor(targetLanguageCode)
+        scope?.launch {
+            _isTranslatingLyrics.value = true
+            try {
+                musicRepository.translateLyrics(song, lyrics, targetLanguageCode)
+                    .onSuccess { translated ->
+                        userPreferencesRepository.setShowLyricsTranslation(true)
+                        userPreferencesRepository.setLyricsTranslationTargetLanguage(targetLanguageCode)
+                        _songUpdates.emit(song to translated)
+                        _messageEvents.emit("Lyrics translated to $targetName")
+                    }
+                    .onFailure {
+                        _messageEvents.emit("Could not translate lyrics. Check connection and try again.")
+                    }
+            } finally {
+                _isTranslatingLyrics.value = false
+            }
         }
     }
 

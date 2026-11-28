@@ -313,4 +313,54 @@ class LyricsSheetLogicTest {
 
         assertEquals(0L, seekPosition)
     }
+
+    @Test
+    fun insertInstrumentalInterludes_prependsIntroWhenFirstVocalStartsAfterFiveSeconds() {
+        val lines = listOf(
+            SyncedLine(time = 8_500, line = "First vocal"),
+            SyncedLine(time = 12_000, line = "Second vocal")
+        )
+
+        val displayLines = insertInstrumentalInterludes(lines)
+
+        assertEquals(listOf(0, 8_500, 12_000), displayLines.map { it.time })
+        assertEquals(listOf("", "First vocal", "Second vocal"), displayLines.map { it.line })
+    }
+
+    @Test
+    fun insertInstrumentalInterludes_insertsGapAfterEndedLineWithFiveSecondBreak() {
+        val lines = listOf(
+            SyncedLine(
+                time = 1_000,
+                line = "Chorus",
+                words = listOf(
+                    SyncedWord(time = 1_000, word = "Cho", endTime = 2_000),
+                    SyncedWord(time = 2_000, word = "rus", endTime = 4_000)
+                )
+            ),
+            SyncedLine(time = 11_000, line = "Verse two")
+        )
+
+        val displayLines = insertInstrumentalInterludes(lines)
+
+        assertEquals(listOf(1_000, 4_000, 11_000), displayLines.map { it.time })
+        assertEquals(listOf("Chorus", "", "Verse two"), displayLines.map { it.line })
+    }
+
+    @Test
+    fun insertInstrumentalInterludes_skipsShortBreaksAndAvoidsDuplicateBlankLines() {
+        val lines = listOf(
+            SyncedLine(time = 1_000, line = ""),
+            SyncedLine(
+                time = 6_500,
+                line = "Line",
+                words = listOf(SyncedWord(time = 6_500, word = "Line", endTime = 8_500))
+            ),
+            SyncedLine(time = 11_000, line = "Soon after")
+        )
+
+        val displayLines = insertInstrumentalInterludes(lines)
+
+        assertEquals(lines, displayLines)
+    }
 }

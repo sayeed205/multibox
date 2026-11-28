@@ -325,6 +325,12 @@ interface MusicRepository {
 
     suspend fun savePickedLyrics(song: Song, result: LyricsSearchResult)
 
+    suspend fun translateLyrics(
+        song: Song,
+        lyrics: com.hitarashi.multibox.data.model.Lyrics,
+        targetLanguageCode: String
+    ): Result<com.hitarashi.multibox.data.model.Lyrics>
+
     suspend fun updateLyrics(songId: Long, lyrics: String)
 
     suspend fun resetLyrics(songId: Long)

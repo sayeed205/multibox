@@ -805,4 +805,46 @@ class PlaybackStateHolderTest {
             verify(exactly = 0) { queue.controller.setMediaItems(any(), any(), any()) }
         }
     }
+
+    @Test
+    fun `updating currentSong without replacement lyrics clears previous track lyrics`() {
+        val holder = createHolder()
+        val firstSong = Song.emptySong().copy(id = "song-1", title = "34+35")
+        val secondSong = Song.emptySong().copy(id = "song-2", title = "Nadaan Parinde")
+        val firstLyrics = com.hitarashi.multibox.data.model.Lyrics(
+            plain = listOf("Old song line"),
+            areFromRemote = true
+        )
+
+        holder.updateStablePlayerState {
+            it.copy(currentSong = firstSong, lyrics = firstLyrics)
+        }
+        assertSame(firstLyrics, holder.stablePlayerState.value.lyrics)
+
+        holder.updateStablePlayerState {
+            it.copy(currentSong = secondSong)
+        }
+
+        assertEquals(secondSong, holder.stablePlayerState.value.currentSong)
+        assertEquals(null, holder.stablePlayerState.value.lyrics)
+    }
+
+    @Test
+    fun `updating same currentSong preserves existing lyrics`() {
+        val holder = createHolder()
+        val song = Song.emptySong().copy(id = "song-1", title = "Nadaan Parinde")
+        val loadedLyrics = com.hitarashi.multibox.data.model.Lyrics(
+            plain = listOf("O nadaan parinde ghar aaja"),
+            areFromRemote = true
+        )
+
+        holder.updateStablePlayerState {
+            it.copy(currentSong = song, lyrics = loadedLyrics)
+        }
+        holder.updateStablePlayerState {
+            it.copy(currentSong = song.copy(album = "Rockstar"), totalDuration = 384_000L)
+        }
+
+        assertSame(loadedLyrics, holder.stablePlayerState.value.lyrics)
+    }
 }

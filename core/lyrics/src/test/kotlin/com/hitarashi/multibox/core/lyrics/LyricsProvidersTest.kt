@@ -197,4 +197,26 @@ class LyricsProvidersTest {
         assertThat(results.first().authorUrl).isEqualTo("https://unison.test/u/alice")
         assertThat(results.first().providerUrl).isEqualTo("https://unison.test/lyrics/42")
     }
+
+    @Test
+    fun lrcRed_queriesDirectIsrcFirstWhenProvided() = runTest {
+        val seenPaths = mutableListOf<String>()
+        val client = fakeClient { req ->
+            seenPaths += req.url.encodedPath
+            when (req.url.encodedPath) {
+                "/s/GBAHS1600463.ttml" -> textResponse(req, 200, "<tt><body><div><p>Shape</p></div></body></tt>")
+                else -> textResponse(req, 404, "")
+            }
+        }
+        val provider = LrcRedRemoteProvider(client, baseUrl = "https://lrcred.test/", userAgent = "Multibox/Test")
+
+        val results = provider.fetchCandidates(
+            LyricsTrackQuery("Shape of You", "Ed Sheeran", durationSeconds = 233, isrc = "gbahs1600463")
+        )
+
+        assertThat(seenPaths).containsExactly("/s/GBAHS1600463.ttml")
+        assertThat(results).hasSize(1)
+        assertThat(results.first().rawLyrics).contains("Shape")
+        assertThat(results.first().timingHint).isEqualTo(LyricsTimingTier.WORD_SYNCED)
+    }
 }

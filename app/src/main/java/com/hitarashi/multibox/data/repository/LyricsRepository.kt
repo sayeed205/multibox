@@ -80,6 +80,15 @@ interface LyricsRepository {
     suspend fun updateLyrics(songId: Long, lyricsContent: String)
 
     /**
+     * Translate [lyrics] into [targetLanguageCode] and persist the translated lyrics cleanly.
+     */
+    suspend fun translateLyrics(
+        song: Song,
+        lyrics: Lyrics,
+        targetLanguageCode: String
+    ): Result<Lyrics>
+
+    /**
      * Reset cached lyrics for a song.
      */
     suspend fun resetLyrics(songId: Long)

@@ -28,6 +28,26 @@ class LrcRedRemoteProvider(
         val queryArtist = query.artist.trim()
         if (queryTitle.isBlank() || queryArtist.isBlank()) return emptyList()
 
+        val cleanIsrc = query.isrc?.trim()?.uppercase()
+        if (cleanIsrc != null && isrcRegex.matches(cleanIsrc)) {
+            fetchTtmlByIsrc(cleanIsrc)?.let { ttml ->
+                return listOf(
+                    RemoteLyricsCandidate(
+                        providerId = id,
+                        providerDisplayName = id.displayName,
+                        rawLyrics = ttml,
+                        title = queryTitle,
+                        artist = queryArtist,
+                        album = query.album,
+                        durationSeconds = query.durationSeconds.takeIf { it > 0 },
+                        providerUrl = "https://lrc.red",
+                        timingHint = LyricsTimingTier.WORD_SYNCED,
+                        matchScore = 110
+                    )
+                )
+            }
+        }
+
         val cleanedTitle = cleanTitle(queryTitle)
         val searchUrl = "${baseUrl}search.json".toHttpUrl().newBuilder()
             .addQueryParameter("q", "$cleanedTitle ${primaryArtist(queryArtist)}".trim())
@@ -83,20 +103,7 @@ class LrcRedRemoteProvider(
 
         val candidates = mutableListOf<RemoteLyricsCandidate>()
         for (hit in ranked) {
-            val ttmlRes = try {
-                httpClient.getText(
-                    url = "${baseUrl}s/${hit.isrc}.ttml".toHttpUrl(),
-                    headers = mapOf(
-                        "User-Agent" to userAgent,
-                        "Accept" to "application/ttml+xml, application/xml, text/xml"
-                    )
-                )
-            } catch (_: IOException) {
-                continue
-            }
-            if (!ttmlRes.isSuccessful) continue
-            val ttml = ttmlRes.body.trim()
-            if (!LyricsHttpSupport.looksLikeTtml(ttml)) continue
+            val ttml = fetchTtmlByIsrc(hit.isrc) ?: continue
 
             candidates += RemoteLyricsCandidate(
                 providerId = id,
@@ -111,6 +118,23 @@ class LrcRedRemoteProvider(
             )
         }
         return candidates
+    }
+
+    private suspend fun fetchTtmlByIsrc(isrc: String): String? {
+        val ttmlRes = try {
+            httpClient.getText(
+                url = "${baseUrl}s/$isrc.ttml".toHttpUrl(),
+                headers = mapOf(
+                    "User-Agent" to userAgent,
+                    "Accept" to "application/ttml+xml, application/xml, text/xml"
+                )
+            )
+        } catch (_: IOException) {
+            return null
+        }
+        if (!ttmlRes.isSuccessful) return null
+        val ttml = ttmlRes.body.trim()
+        return ttml.takeIf { LyricsHttpSupport.looksLikeTtml(it) }
     }
 
     private fun titleScore(wanted: String, candidate: String): Int = when {

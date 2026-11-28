@@ -255,12 +255,6 @@ private data class PendingBatchMetadataEdit(
     val onSelectionFinished: () -> Unit
 )
 
-private data class PendingLyricsSave(
-    val song: Song,
-    val lyrics: Lyrics,
-    val preferSynced: Boolean
-)
-
 private data class ResolvedAlbumSelection(
     val albums: List<Album>,
     val songs: List<Song>,
@@ -311,6 +305,8 @@ class PlayerViewModel @Inject constructor(
         .map { it.anyEnabled }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val liveAudioSpectrumFlow: StateFlow<FloatArray> = equalizerManager.liveSpectrumFlow
 
     val bitPerfectUsbStatus: StateFlow<com.hitarashi.multibox.data.service.player.BitPerfectUsbStatus?> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -585,6 +581,8 @@ class PlayerViewModel @Inject constructor(
 
     val lyricsSearchUiState: StateFlow<LyricsSearchUiState> = lyricsStateHolder.searchUiState
 
+    val isTranslatingLyrics: StateFlow<Boolean> = lyricsStateHolder.isTranslatingLyrics
+
     private var bufferingDebounceJob: Job? = null
 
 
@@ -594,6 +592,17 @@ class PlayerViewModel @Inject constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val toastEvents = _toastEvents.asSharedFlow()
+
+    data class LyricsExportRequest(
+        val suggestedFileName: String,
+        val content: String
+    )
+
+    private val _lyricsExportRequest = MutableSharedFlow<LyricsExportRequest>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val lyricsExportRequest: SharedFlow<LyricsExportRequest> = _lyricsExportRequest.asSharedFlow()
 
     private val _writePermissionRequest = MutableSharedFlow<android.content.IntentSender>(
         extraBufferCapacity = 1,
@@ -609,7 +618,6 @@ class PlayerViewModel @Inject constructor(
 
     private var pendingMetadataEdit: PendingMetadataEdit? = null
     private var pendingBatchMetadataEdit: PendingBatchMetadataEdit? = null
-    private var pendingLyricsSave: PendingLyricsSave? = null
     /** A write request for songs left cut off by an interrupted save is waiting for its result. */
     private var pendingInterruptedSaveRestore = false
     /** Cut-off songs already asked about, so a denied request is not repeated while this ViewModel lives. */
@@ -2732,13 +2740,8 @@ class PlayerViewModel @Inject constructor(
         } else {
             player.currentMediaItemIndex
         }
-        if (currentSongId == mediaItem.mediaId && currentIndex == expectedIndex) return
-
-        playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem.mediaId)
-        preparePlaybackAudioMetadataForMedia(mediaItem.mediaId)
-        transitionSchedulerJob?.cancel()
-        lyricsStateHolder.cancelLoading()
-        resetLyricsSearchState()
+        val songChanged = currentSongId != mediaItem.mediaId
+        if (!songChanged && currentIndex == expectedIndex) return
 
         val song = resolveSongFromMediaItem(mediaItem)
         val currentPosition = player.currentPosition.coerceAtLeast(0L)
@@ -2751,6 +2754,25 @@ class PlayerViewModel @Inject constructor(
         } else {
             0L
         }
+
+        if (!songChanged) {
+            playbackStateHolder.updateStablePlayerState {
+                it.copy(
+                    currentSong = song ?: it.currentSong,
+                    currentMediaItemIndex = expectedIndex,
+                    totalDuration = resolvedDuration,
+                    isPlaying = player.isPlaying,
+                    playWhenReady = player.playWhenReady
+                )
+            }
+            return
+        }
+
+        playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem.mediaId)
+        preparePlaybackAudioMetadataForMedia(mediaItem.mediaId)
+        transitionSchedulerJob?.cancel()
+        lyricsStateHolder.cancelLoading()
+        resetLyricsSearchState()
 
         playbackStateHolder.updateStablePlayerState {
             it.copy(
@@ -2804,10 +2826,14 @@ class PlayerViewModel @Inject constructor(
                     songDurationHintMs = song.duration.coerceAtLeast(0L),
                     currentPositionMs = initialPosition
                 )
+                val songChanged = prepareLyricsResetIfSongChanged(song.id)
                 playbackStateHolder.updateStablePlayerState {
+                    val targetSongChanged = it.currentSong?.id != song.id
                     it.copy(
                         currentSong = song,
-                        totalDuration = resolvedDuration
+                        totalDuration = resolvedDuration,
+                        lyrics = if (targetSongChanged) null else it.lyrics,
+                        isLoadingLyrics = if (targetSongChanged) true else it.isLoadingLyrics
                     )
                 }
                 syncPlaybackPositionFromPlayer(mediaItem.mediaId, initialPosition)
@@ -2902,63 +2928,74 @@ class PlayerViewModel @Inject constructor(
                 }
                 preparePlaybackAudioMetadataForMedia(mediaItem?.mediaId)
                 transitionSchedulerJob?.cancel()
-                lyricsStateHolder.cancelLoading()
-                transitionSchedulerJob = viewModelScope.launch {
-                    mediaItem?.let { transitionedItem ->
-                        val song = resolveSongFromMediaItem(transitionedItem)
-                        
-                        val resolvedDuration = if (song != null) {
-                            playbackStateHolder.resolveDurationForPlaybackState(
-                                reportedDurationMs = playerCtrl.duration,
-                                songDurationHintMs = song.duration.coerceAtLeast(0L),
-                                currentPositionMs = playerCtrl.currentPosition.coerceAtLeast(0L)
-                            )
-                        } else {
-                            0L
-                        }
-                        resetLyricsSearchState()
-                        playbackStateHolder.updateStablePlayerState {
-                            it.copy(
-                                currentSong = song,
-                                currentMediaItemIndex = if (dualPlayerEngine.isUsingWindowedQueue()) {
-                                    dualPlayerEngine.getCurrentAbsoluteIndex()
-                                } else {
-                                    playerCtrl.currentMediaItemIndex
-                                },
-                                totalDuration = resolvedDuration,
-                                lyrics = null,
-                                isLoadingLyrics = song != null,
-                                playWhenReady = playerCtrl.playWhenReady
-                            )
-                        }
-                        val transitionPosition = syncPlaybackPositionFromPlayer(
-                            transitionedItem.mediaId,
-                            playerCtrl.currentPosition.coerceAtLeast(0L)
+                mediaItem?.let { transitionedItem ->
+                    val song = resolveSongFromMediaItem(transitionedItem)
+                    val resolvedDuration = if (song != null) {
+                        playbackStateHolder.resolveDurationForPlaybackState(
+                            reportedDurationMs = playerCtrl.duration,
+                            songDurationHintMs = song.duration.coerceAtLeast(0L),
+                            currentPositionMs = playerCtrl.currentPosition.coerceAtLeast(0L)
                         )
+                    } else {
+                        0L
+                    }
+                    val previousState = playbackStateHolder.stablePlayerState.value
+                    val alreadyLoadingOrLoadedSameSong = song != null &&
+                        previousState.currentSong?.id == song.id &&
+                        (previousState.lyrics != null || previousState.isLoadingLyrics)
+                    if (!alreadyLoadingOrLoadedSameSong) {
+                        lyricsStateHolder.cancelLoading()
+                        resetLyricsSearchState()
+                    }
+                    val targetIndex = if (dualPlayerEngine.isUsingWindowedQueue()) {
+                        dualPlayerEngine.getCurrentAbsoluteIndex()
+                    } else {
+                        playerCtrl.currentMediaItemIndex
+                    }
+                    playbackStateHolder.updateStablePlayerState {
+                        val songChanged = it.currentSong?.id != song?.id
+                        it.copy(
+                            currentSong = song,
+                            currentMediaItemIndex = targetIndex,
+                            totalDuration = resolvedDuration,
+                            lyrics = if (songChanged) null else it.lyrics,
+                            isLoadingLyrics = when {
+                                song == null -> false
+                                songChanged -> true
+                                else -> it.isLoadingLyrics
+                            },
+                            playWhenReady = playerCtrl.playWhenReady
+                        )
+                    }
+                    syncPlaybackPositionFromPlayer(
+                        transitionedItem.mediaId,
+                        playerCtrl.currentPosition.coerceAtLeast(0L)
+                    )
 
-                        song?.let { currentSongValue ->
-                            launch {
-                                val uri = currentSongValue.albumArtUriString?.toUri()
-                                val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
-                                themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
-                            }
+                    if (song != null) {
+                        transitionSchedulerJob = viewModelScope.launch {
+                            val uri = song.albumArtUriString?.toUri()
+                            val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
+                            themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
+                        }
+                        if (!alreadyLoadingOrLoadedSameSong) {
                             loadLyricsForCurrentSong()
                         }
-                    } ?: run {
-                        lyricsStateHolder.cancelLoading()
-                        playbackStateHolder.updateStablePlayerState {
-                            it.copy(
-                                currentSong = null,
-                                isPlaying = false,
-                                playWhenReady = false,
-                                lyrics = null,
-                                isLoadingLyrics = false,
-                                totalDuration = 0L
-                            )
-                        }
-                        playbackStateHolder.clearCurrentPositionHints()
-                        resetPlaybackAudioMetadata()
                     }
+                } ?: run {
+                    lyricsStateHolder.cancelLoading()
+                    playbackStateHolder.updateStablePlayerState {
+                        it.copy(
+                            currentSong = null,
+                            isPlaying = false,
+                            playWhenReady = false,
+                            lyrics = null,
+                            isLoadingLyrics = false,
+                            totalDuration = 0L
+                        )
+                    }
+                    playbackStateHolder.clearCurrentPositionHints()
+                    resetPlaybackAudioMetadata()
                 }
             }
 
@@ -3046,8 +3083,6 @@ class PlayerViewModel @Inject constructor(
                 syncDisplayedMediaItemIfChanged(playerCtrl)
                 if (dualPlayerEngine.isTransitionRunning()) return
 
-                transitionSchedulerJob?.cancel()
-                
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED ||
                     reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE) {
                     updateCurrentPlaybackQueueFromPlayer(mediaController)
@@ -3316,14 +3351,21 @@ class PlayerViewModel @Inject constructor(
                 currentQueueSourceName = queueName
             )
         }
+        val songChanged = prepareLyricsResetIfSongChanged(effectiveStartSong.id)
         playbackStateHolder.updateStablePlayerState {
+            val targetSongChanged = it.currentSong?.id != effectiveStartSong.id
             it.copy(
                 currentSong = effectiveStartSong,
                 currentMediaItemIndex = 0,
                 isPlaying = true,
                 playWhenReady = true,
-                totalDuration = effectiveStartSong.duration.coerceAtLeast(0L)
+                totalDuration = effectiveStartSong.duration.coerceAtLeast(0L),
+                lyrics = if (targetSongChanged) null else it.lyrics,
+                isLoadingLyrics = if (targetSongChanged) true else it.isLoadingLyrics
             )
+        }
+        if (songChanged || playbackStateHolder.stablePlayerState.value.lyrics == null) {
+            loadLyricsForCurrentSong()
         }
         _isSheetVisible.value = true
 
@@ -3379,12 +3421,19 @@ class PlayerViewModel @Inject constructor(
     private fun loadAndPlaySong(song: Song) {
         cancelPendingFullQueuePlayback()
         beginPreparingSong(song)
+        val songChanged = prepareLyricsResetIfSongChanged(song.id)
         playbackStateHolder.updateStablePlayerState {
+            val targetSongChanged = it.currentSong?.id != song.id
             it.copy(
                 currentSong = song,
                 isPlaying = true,
-                playWhenReady = true
+                playWhenReady = true,
+                lyrics = if (targetSongChanged) null else it.lyrics,
+                isLoadingLyrics = if (targetSongChanged) true else it.isLoadingLyrics
             )
+        }
+        if (songChanged || playbackStateHolder.stablePlayerState.value.lyrics == null) {
+            loadLyricsForCurrentSong()
         }
         _isSheetVisible.value = true
 
@@ -4680,9 +4729,32 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun prepareLyricsResetIfSongChanged(targetSongId: String?): Boolean {
+        val songChanged = playbackStateHolder.stablePlayerState.value.currentSong?.id != targetSongId
+        if (songChanged) {
+            lyricsStateHolder.cancelLoading()
+            resetLyricsSearchState()
+        }
+        return songChanged
+    }
+
     private fun loadLyricsForCurrentSong() {
         val currentSong = playbackStateHolder.stablePlayerState.value.currentSong ?: return
         lyricsStateHolder.loadLyricsForSong(currentSong, lyricsSourcePreference.value)
+        prefetchNextQueueSongLyrics(currentSong.id)
+    }
+
+    private fun prefetchNextQueueSongLyrics(currentSongId: String) {
+        val queue = _playerUiState.value.currentPlaybackQueue
+        if (queue.size <= 1) return
+        val currentIndex = playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
+            .takeIf { it in queue.indices && queue[it].id == currentSongId }
+            ?: queue.indexOfFirst { it.id == currentSongId }
+        if (currentIndex < 0) return
+        val nextSong = queue.getOrNull(currentIndex + 1) ?: return
+        if (nextSong.id != currentSongId) {
+            lyricsStateHolder.prefetchLyricsForSong(nextSong)
+        }
     }
 
     fun saveBatchMetadata(
@@ -4975,19 +5047,6 @@ class PlayerViewModel @Inject constructor(
             return
         }
 
-        val pendingLyrics = pendingLyricsSave
-        if (pendingLyrics != null) {
-            pendingLyricsSave = null
-            if (!granted) {
-                viewModelScope.launch {
-                    _toastEvents.emit(context.getString(R.string.player_permission_denied_save_lyrics))
-                }
-                return
-            }
-            performLyricsSave(pendingLyrics.song, pendingLyrics.lyrics, pendingLyrics.preferSynced)
-            return
-        }
-
         val pending = pendingMetadataEdit
         if (pending == null) {
             if (pendingInterruptedSaveRestore) onInterruptedSaveRestorePermissionResult(granted)
@@ -5039,7 +5098,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun otherWriteRequestPending(): Boolean =
         pendingMetadataEdit != null || pendingBatchMetadataEdit != null ||
-            pendingBatchGenreEdit != null || pendingLyricsSave != null
+            pendingBatchGenreEdit != null
 
     private fun onInterruptedSaveRestorePermissionResult(granted: Boolean) {
         pendingInterruptedSaveRestore = false
@@ -5056,48 +5115,62 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun saveLyricsToFile(song: Song, lyrics: Lyrics, preferSynced: Boolean) {
-        val lrcContent = LyricsUtils.toLrcString(lyrics, preferSynced)
-        if (lrcContent.isEmpty()) {
-            viewModelScope.launch { _toastEvents.emit(context.getString(R.string.no_lyrics_to_save)) }
-            return
-        }
+        viewModelScope.launch(dispatchers.io) {
+            val storedRaw = musicRepository.getStoredLyrics(song)?.second?.trim()
+            val hasRawTtml = preferSynced &&
+                !storedRaw.isNullOrBlank() &&
+                (storedRaw.startsWith("<tt", ignoreCase = true) ||
+                    (storedRaw.startsWith("<?xml", ignoreCase = true) && storedRaw.contains("<tt", ignoreCase = true)))
 
-        val songFile = java.io.File(song.path)
-        val lrcFile = java.io.File(songFile.parentFile, "${songFile.nameWithoutExtension}.lrc")
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && lrcFile.exists() && !lrcFile.canWrite()) {
-            val uri = com.hitarashi.multibox.utils.MediaStorePermissionHelper.getMediaStoreUri(context, lrcFile.absolutePath)
-            if (uri != null) {
-                val intentSender = com.hitarashi.multibox.utils.MediaStorePermissionHelper.createWriteRequestIntentSender(context, listOf(uri))
-                if (intentSender != null) {
-                    pendingLyricsSave = PendingLyricsSave(song, lyrics, preferSynced)
-                    viewModelScope.launch { _writePermissionRequest.emit(intentSender) }
-                    return
+            val (extension, exportContent) = if (hasRawTtml) {
+                "ttml" to storedRaw!!
+            } else {
+                val hasWordTimings = preferSynced &&
+                    lyrics.synced?.any { !it.words.isNullOrEmpty() } == true
+                val lrcBody = if (hasWordTimings) {
+                    LyricsUtils.toEnhancedLrc(lyrics.synced.orEmpty(), includeWordTimings = true)
+                } else {
+                    LyricsUtils.toLrcString(lyrics, preferSynced)
                 }
+                "lrc" to lrcBody
             }
-        }
 
-        performLyricsSave(song, lyrics, preferSynced)
+            if (exportContent.isBlank()) {
+                _toastEvents.emit(context.getString(R.string.no_lyrics_to_save))
+                return@launch
+            }
+
+            val baseName = buildSafeLyricsFileStem(song)
+            _lyricsExportRequest.emit(
+                LyricsExportRequest(
+                    suggestedFileName = "$baseName.$extension",
+                    content = exportContent
+                )
+            )
+        }
     }
 
-    private fun performLyricsSave(song: Song, lyrics: Lyrics, preferSynced: Boolean) {
+    fun writeLyricsExportToUri(uri: Uri, content: String) {
         viewModelScope.launch(dispatchers.io) {
-            try {
-                val songFile = java.io.File(song.path)
-                val lrcFile = java.io.File(songFile.parentFile, "${songFile.nameWithoutExtension}.lrc")
-                val lrcContent = LyricsUtils.toLrcString(lyrics, preferSynced)
-
-                lrcFile.writeText(lrcContent, Charsets.UTF_8)
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                } ?: error("Unable to open destination file.")
+            }.onSuccess {
                 _toastEvents.emit(context.getString(R.string.lyrics_saved_successfully))
-                
-                if (playbackStateHolder.stablePlayerState.value.currentSong?.id == song.id) {
-                    loadLyricsForCurrentSong()
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to save lyrics to file")
+            }.onFailure { err ->
+                Timber.e(err, "Failed to export lyrics via SAF")
                 _toastEvents.emit(context.getString(R.string.lyrics_save_failed))
             }
         }
+    }
+
+    private fun buildSafeLyricsFileStem(song: Song): String {
+        val raw = listOf(song.title.trim(), song.displayArtist.trim())
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            .joinToString(" - ")
+            .ifBlank { "lyrics" }
+        return raw.replace(Regex("""[\\/:*?"<>|]"""), "_").take(120)
     }
 
     private suspend fun performMetadataEdit(
@@ -5238,11 +5311,12 @@ class PlayerViewModel @Inject constructor(
         }
 
         playbackStateHolder.updateStablePlayerState { state ->
-            val finalLyrics = newLyrics ?: state.lyrics
+            val isSameSong = state.currentSong?.id == updatedSong.id
+            val finalLyrics = newLyrics ?: if (isSameSong) state.lyrics else null
             state.copy(
                 currentSong = updatedSong,
-                lyrics = if (state.currentSong?.id == updatedSong.id) finalLyrics else state.lyrics,
-                isLoadingLyrics = isLoadingLyrics ?: state.isLoadingLyrics
+                lyrics = finalLyrics,
+                isLoadingLyrics = isLoadingLyrics ?: if (isSameSong) state.isLoadingLyrics else false
             )
         }
     }
@@ -5300,6 +5374,17 @@ class PlayerViewModel @Inject constructor(
      */
     fun resetLyricsSearchState() {
         lyricsStateHolder.resetSearchState()
+    }
+
+    fun translateCurrentSongLyrics(targetLanguageCode: String) {
+        val state = playbackStateHolder.stablePlayerState.value
+        val currentSong = state.currentSong ?: return
+        val currentLyrics = state.lyrics ?: return
+        lyricsStateHolder.translateLyricsForSong(
+            song = currentSong,
+            lyrics = currentLyrics,
+            targetLanguageCode = targetLanguageCode
+        )
     }
 
     private fun onBlockedDirectoriesChanged() {
