@@ -101,7 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.hitarashi.multibox.R
-import com.hitarashi.multibox.data.listenbrainz.ListenBrainzProfileStats
+import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.TelegramBotPickerContent

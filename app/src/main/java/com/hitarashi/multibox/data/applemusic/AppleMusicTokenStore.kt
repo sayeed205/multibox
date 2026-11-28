@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import kotlinx.coroutines.flow.Flow
@@ -29,7 +30,7 @@ data class TelegramBotBinding(
 @Singleton
 class AppleMusicTokenStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
-) {
+) : AppleMusicDeveloperTokenStore {
     private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
@@ -40,21 +41,21 @@ class AppleMusicTokenStore @Inject constructor(
         val TELEGRAM_BOT_BINDING_JSON = stringPreferencesKey("telegram_bot_binding_json")
     }
 
-    suspend fun getValidToken(nowMs: Long = System.currentTimeMillis()): String? {
+    override suspend fun getValidToken(nowMs: Long): String? {
         val prefs = dataStore.data.first()
         val token = prefs[Keys.DEVELOPER_TOKEN]?.takeIf { it.isNotBlank() } ?: return null
         val expiresAt = prefs[Keys.DEVELOPER_TOKEN_EXPIRES_AT] ?: 0L
         return if (expiresAt > nowMs) token else null
     }
 
-    suspend fun saveToken(token: String, expiresAtMs: Long) {
+    override suspend fun saveToken(token: String, expiresAtMs: Long) {
         dataStore.edit { prefs ->
             prefs[Keys.DEVELOPER_TOKEN] = token
             prefs[Keys.DEVELOPER_TOKEN_EXPIRES_AT] = expiresAtMs
         }
     }
 
-    suspend fun invalidateToken(token: String? = null) {
+    override suspend fun invalidateToken(token: String?) {
         dataStore.edit { prefs ->
             val current = prefs[Keys.DEVELOPER_TOKEN]
             if (token == null || current == token) {

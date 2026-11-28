@@ -34,7 +34,7 @@ import javax.inject.Inject
 /**
  * Holds the full UI state for ArtistDetailScreen.
  *
- * [effectiveImageUrl] is the resolved image to display (custom takes priority over Deezer).
+ * [effectiveImageUrl] is the resolved image to display (custom takes priority over fallback).
  * It is updated after artist data loads and again whenever the user changes the custom image.
  *
  * [albumsCollapsedByDefault] is the "start with albums collapsed" preference, read once per load
@@ -243,7 +243,7 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     /**
-     * Called when the user wants to revert to the Deezer-sourced image.
+     * Called when the user wants to revert to the folder/cached artist image.
      */
     fun clearCustomImage() {
         val artist = _uiState.value.artist ?: return
@@ -252,8 +252,8 @@ class ArtistDetailViewModel @Inject constructor(
                 val oldEffectiveUrl = _uiState.value.effectiveImageUrl
                 artistImageRepository.clearCustomArtistImage(context, artist.id)
 
-                val deezerUrl = artistImageRepository.getArtistImageUrl(artist.name, artist.id)
-                val newEffectiveUrl = deezerUrl.takeIf { !it.isNullOrBlank() }
+                val fallbackUrl = artistImageRepository.getArtistImageUrl(artist.name, artist.id)
+                val newEffectiveUrl = fallbackUrl.takeIf { !it.isNullOrBlank() }
 
                 if (!oldEffectiveUrl.isNullOrBlank()) {
                     themeStateHolder.forceRegenerateColorScheme(oldEffectiveUrl)
@@ -272,7 +272,7 @@ class ArtistDetailViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(
                         effectiveImageUrl = newEffectiveUrl,
-                        artist = state.artist?.copy(customImageUri = null, imageUrl = deezerUrl)
+                        artist = state.artist?.copy(customImageUri = null, imageUrl = fallbackUrl)
                     )
                 }
 

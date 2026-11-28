@@ -1,9 +1,9 @@
-package com.hitarashi.multibox.data.applemusic
+package com.hitarashi.multibox.core.clients.music
 
-import android.content.Context
-import android.telephony.TelephonyManager
+import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
+import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
+import com.hitarashi.multibox.core.clients.AppleMusicStorefrontProvider
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,27 +19,40 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import timber.log.Timber
+import okhttp3.Response
 import java.io.IOException
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * On-device Apple Music MusicKit developer token scraper and catalog batch client, ported from
- * `lyricsporn/src/lib/apple-music/catalog.ts`. Fetches up to 300 song IDs per request with
- * dynamic storefront detection and automatic fallback across major Apple Music storefronts.
+ * On-device Apple Music MusicKit developer token scraper and catalog batch client. Fetches up to
+ * [SONGS_BATCH_LIMIT] song IDs per request with dynamic storefront cascade and 401/403 token
+ * invalidation + retry.
  */
 @Singleton
-class AppleMusicScraperService @Inject constructor(
-    @ApplicationContext private val context: Context,
+class AppleMusicClientAdapter internal constructor(
     private val okHttpClient: OkHttpClient,
-    private val tokenStore: AppleMusicTokenStore,
-    private val json: Json
-) {
+    private val tokenStore: AppleMusicDeveloperTokenStore,
+    private val storefrontProvider: AppleMusicStorefrontProvider,
+    private val json: Json = DEFAULT_JSON
+) : AppleMusicCatalogClient {
+
+    @Inject
+    constructor(
+        okHttpClient: OkHttpClient,
+        tokenStore: AppleMusicDeveloperTokenStore,
+        storefrontProvider: AppleMusicStorefrontProvider
+    ) : this(
+        okHttpClient = okHttpClient,
+        tokenStore = tokenStore,
+        storefrontProvider = storefrontProvider,
+        json = DEFAULT_JSON
+    )
+
     private val tokenMutex = Mutex()
 
-    suspend fun getDeveloperToken(forceRefresh: Boolean = false): String {
+    override suspend fun getDeveloperToken(forceRefresh: Boolean): String {
         if (!forceRefresh) {
             tokenStore.getValidToken()?.let { return it }
         }
@@ -53,52 +66,42 @@ class AppleMusicScraperService @Inject constructor(
         }
     }
 
-    suspend fun fetchSongsByIds(trackIds: List<String>): Map<String, AppleMusicTrackMetadata> =
-        withContext(Dispatchers.IO) {
-            val normalizedIds = trackIds
-                .map { it.trim() }
-                .filter { catalogIdRegex.matches(it) }
-                .distinct()
-            if (normalizedIds.isEmpty()) return@withContext emptyMap()
+    override suspend fun fetchSongsByIds(
+        trackIds: List<String>
+    ): Map<String, AppleMusicTrackMetadata> = withContext(Dispatchers.IO) {
+        val normalizedIds = trackIds
+            .map { it.trim() }
+            .filter { catalogIdRegex.matches(it) }
+            .distinct()
+        if (normalizedIds.isEmpty()) return@withContext emptyMap()
 
-            val resolved = LinkedHashMap<String, AppleMusicTrackMetadata>(normalizedIds.size)
-            val remaining = normalizedIds.toMutableSet()
-            val storefronts = resolveStorefrontCascade()
+        val resolved = LinkedHashMap<String, AppleMusicTrackMetadata>(normalizedIds.size)
+        val remaining = normalizedIds.toMutableSet()
+        val storefronts = resolveStorefrontCascade()
 
-            for (storefront in storefronts) {
-                if (remaining.isEmpty()) break
-                val chunks = remaining.toList().chunked(SONGS_BATCH_LIMIT)
-                for (chunk in chunks) {
-                    val fetched = fetchChunkFromStorefront(storefront, chunk)
-                    fetched.forEach { meta ->
-                        resolved[meta.trackId] = meta
-                        remaining.remove(meta.trackId)
-                    }
+        for (storefront in storefronts) {
+            if (remaining.isEmpty()) break
+            val chunks = remaining.toList().chunked(SONGS_BATCH_LIMIT)
+            for (chunk in chunks) {
+                val fetched = fetchChunkFromStorefront(storefront, chunk)
+                fetched.forEach { meta ->
+                    resolved[meta.trackId] = meta
+                    remaining.remove(meta.trackId)
                 }
             }
-            resolved
         }
+        resolved
+    }
 
-    fun resolveStorefrontCascade(): List<String> {
-        val detected = detectDeviceStorefront()
+    override fun resolveStorefrontCascade(): List<String> {
+        val detected = storefrontProvider.detectStorefront()
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { storefrontRegex.matches(it) }
         val ordered = LinkedHashSet<String>()
         if (detected != null) ordered.add(detected)
         ordered.addAll(FALLBACK_STOREFRONTS)
         return ordered.toList()
-    }
-
-    private fun detectDeviceStorefront(): String? {
-        val tm = runCatching {
-            context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        }.getOrNull()
-        val isoCandidates = listOfNotNull(
-            tm?.simCountryIso,
-            tm?.networkCountryIso,
-            Locale.getDefault().country
-        )
-        return isoCandidates
-            .map { it.trim().lowercase(Locale.ROOT) }
-            .firstOrNull { storefrontRegex.matches(it) }
     }
 
     private suspend fun fetchChunkFromStorefront(
@@ -118,10 +121,9 @@ class AppleMusicScraperService @Inject constructor(
         response.use { res ->
             if (res.code == 404) return emptyList()
             if (!res.isSuccessful) {
-                Timber.w("Apple Music catalog HTTP %d on sf=%s", res.code, storefront)
-                throw IOException("Apple Music API returned HTTP ${res.code}")
+                throw IOException("Apple Music API returned HTTP ${res.code} on storefront=$storefront")
             }
-            val body = res.body?.string().orEmpty()
+            val body = res.body.string()
             return parseCatalogSongsPayload(body, storefront, System.currentTimeMillis(), json)
         }
     }
@@ -130,7 +132,7 @@ class AppleMusicScraperService @Inject constructor(
         storefront: String,
         ids: List<String>,
         token: String
-    ): okhttp3.Response {
+    ): Response {
         val url = "https://amp-api.music.apple.com/v1/catalog/$storefront"
             .toHttpUrl()
             .newBuilder()
@@ -176,11 +178,12 @@ class AppleMusicScraperService @Inject constructor(
             if (!res.isSuccessful) {
                 throw IOException("Apple Music token source HTTP ${res.code} for $url")
             }
-            return res.body?.string().orEmpty()
+            return res.body.string()
         }
     }
 
     companion object {
+        private val DEFAULT_JSON = Json { ignoreUnknownKeys = true; isLenient = true }
         private const val APPLE_MUSIC_ORIGIN = "https://music.apple.com"
         private const val APPLE_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -240,7 +243,7 @@ class AppleMusicScraperService @Inject constructor(
             rawJson: String,
             storefront: String,
             fetchedAtMs: Long,
-            json: Json
+            json: Json = DEFAULT_JSON
         ): List<AppleMusicTrackMetadata> {
             val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
                 ?: return emptyList()

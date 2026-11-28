@@ -7,6 +7,13 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
+import com.hitarashi.multibox.core.clients.ListenBrainzAccountState
+import com.hitarashi.multibox.core.clients.ListenBrainzClient
+import com.hitarashi.multibox.core.clients.ListenBrainzEndpoints
+import com.hitarashi.multibox.core.clients.ListenBrainzListenPayload
+import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
+import com.hitarashi.multibox.core.clients.ListenBrainzSubmitResult
+import com.hitarashi.multibox.core.clients.ListenBrainzTrackMetadata
 import com.hitarashi.multibox.data.database.ListenBrainzDao
 import com.hitarashi.multibox.data.database.ListenBrainzPendingListenEntity
 import com.hitarashi.multibox.data.worker.ScrobbleFlushWorker
@@ -16,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import retrofit2.Response
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,17 +31,17 @@ import javax.inject.Singleton
 class InvalidServerUrlException : IllegalArgumentException("Invalid ListenBrainz server URL")
 
 /**
- * Owns the ListenBrainz account (user token in EncryptedSharedPreferences, mirroring the
- * Shared credential pattern and all API submission paths.
+ * Owns the ListenBrainz account (user token in EncryptedSharedPreferences), offline queue
+ * management in [ListenBrainzDao], WorkManager flush scheduling, and delegates HTTP requests to
+ * [ListenBrainzClient].
  *
  * Scrobbling is opt-in: with no stored token, every path here is a no-op.
  */
 @Singleton
 class ListenBrainzRepository @Inject constructor(
-    private val api: ListenBrainzApiService,
+    private val client: ListenBrainzClient,
     private val listenBrainzDao: ListenBrainzDao,
     private val workManager: WorkManager,
-    private val endpoint: ListenBrainzEndpoint,
     @ApplicationContext private val context: Context
 ) {
     companion object {
@@ -67,12 +73,6 @@ class ListenBrainzRepository @Inject constructor(
         )
     )
     val accountState: StateFlow<ListenBrainzAccountState> = _accountState.asStateFlow()
-
-    init {
-        endpoint.setCustom(
-            prefs.getString(KEY_SERVER_URL, null)?.let(ListenBrainzEndpoint::parseBaseUrl)
-        )
-    }
 
     val pendingListenCount = listenBrainzDao.countFlow()
 
@@ -131,57 +131,42 @@ class ListenBrainzRepository @Inject constructor(
      * Validates [token] against the chosen server and stores both on success.
      * A blank [serverUrl] means the official listenbrainz.org endpoint; anything else
      * must parse into an http(s) URL and may point at any ListenBrainz-compatible
-     * server (self-hosted ListenBrainz, Maloja, …). Returns the user name on success.
+     * server (self-hosted ListenBrainz, Maloja, ...). Returns the user name on success.
      */
     suspend fun connect(token: String, serverUrl: String? = null): Result<String> {
         val trimmed = token.trim()
         if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Empty token"))
 
         val trimmedUrl = serverUrl?.trim().orEmpty()
-        val customBase = if (trimmedUrl.isEmpty()) {
+        val storedUrl = if (trimmedUrl.isEmpty()) {
             null
         } else {
-            ListenBrainzEndpoint.parseBaseUrl(trimmedUrl)
+            ListenBrainzEndpoints.parseBaseUrl(trimmedUrl)?.toString()
                 ?: return Result.failure(InvalidServerUrlException())
         }
 
-        val previousBase = endpoint.customBaseUrl
-        endpoint.setCustom(customBase)
-        return try {
-            val response = api.validateToken(authHeader(trimmed))
-            val body = response.body()
-            if (response.isSuccessful && body?.valid == true) {
-                // Maloja's validate-token replies without a user name; fall back to
-                // an empty name rather than treating the account as invalid.
-                val userName = body.userName.orEmpty()
-                val storedUrl = customBase?.toString()
-                prefs.edit {
-                    putString(KEY_TOKEN, trimmed)
-                    putString(KEY_USER_NAME, userName)
-                    putBoolean(KEY_AUTH_INVALID, false)
-                    if (storedUrl != null) {
-                        putString(KEY_SERVER_URL, storedUrl)
-                    } else {
-                        remove(KEY_SERVER_URL)
-                    }
+        val validationResult = client.validateToken(trimmed, storedUrl)
+        return validationResult.onSuccess { userName ->
+            prefs.edit {
+                putString(KEY_TOKEN, trimmed)
+                putString(KEY_USER_NAME, userName)
+                putBoolean(KEY_AUTH_INVALID, false)
+                if (storedUrl != null) {
+                    putString(KEY_SERVER_URL, storedUrl)
+                } else {
+                    remove(KEY_SERVER_URL)
                 }
-                cachedToken = trimmed
-                _accountState.value = ListenBrainzAccountState(
-                    isConnected = true,
-                    userName = userName,
-                    needsReauth = false,
-                    serverUrl = storedUrl
-                )
-                scheduleFlush()
-                Result.success(userName)
-            } else {
-                endpoint.setCustom(previousBase)
-                Result.failure(IllegalStateException("Token rejected by ListenBrainz"))
             }
-        } catch (e: Exception) {
+            cachedToken = trimmed
+            _accountState.value = ListenBrainzAccountState(
+                isConnected = true,
+                userName = userName,
+                needsReauth = false,
+                serverUrl = storedUrl
+            )
+            scheduleFlush()
+        }.onFailure { e ->
             Timber.e(e, "$TAG: Token validation failed")
-            endpoint.setCustom(previousBase)
-            Result.failure(e)
         }
     }
 
@@ -195,7 +180,6 @@ class ListenBrainzRepository @Inject constructor(
                 remove(KEY_SERVER_URL)
             }
             cachedToken = null
-            endpoint.setCustom(null)
             _accountState.value = ListenBrainzAccountState()
             listenBrainzDao.clear()
         }
@@ -203,32 +187,31 @@ class ListenBrainzRepository @Inject constructor(
 
     /**
      * Reads the connected account's public profile numbers. Returns null when the account has no
-     * user name (Maloja replies without one) or the server exposes neither endpoint, so the UI
-     * hides the stats instead of surfacing an error.
+     * user name (Maloja replies without one) or the server exposes neither endpoint.
      */
     suspend fun fetchProfileStats(): ListenBrainzProfileStats? {
         val token = cachedToken ?: return null
         val userName = _accountState.value.userName?.takeIf { it.isNotBlank() } ?: return null
-        val auth = authHeader(token)
-        val listenCount = runCatching {
-            api.getListenCount(auth, userName).takeIf { it.isSuccessful }?.body()?.payload?.count
-        }.getOrNull()
-        val playingNowResponse = runCatching { api.getPlayingNow(auth, userName) }.getOrNull()
-        return buildProfileStats(
-            listenCount = listenCount,
-            playingNowAvailable = playingNowResponse?.isSuccessful == true,
-            nowPlaying = playingNowResponse?.takeIf { it.isSuccessful }
-                ?.body()?.payload?.listens?.firstOrNull()?.trackMetadata
-        )
+        return client.fetchProfileStats(token, userName, _accountState.value.serverUrl)
     }
 
     suspend fun submitListens(listens: List<ListenBrainzPendingListenEntity>): ListenBrainzSubmitResult {
         val token = cachedToken ?: return ListenBrainzSubmitResult.AuthFailed
-        val submission = ListenBrainzSubmission(
-            listenType = ListenBrainzSubmission.TYPE_IMPORT,
-            payload = listens.map { it.toListen() }
-        )
-        return submit(token, submission)
+        val payloads = listens.map { entity ->
+            ListenBrainzListenPayload(
+                listenedAtSec = entity.listenedAtMs / 1000L,
+                trackMetadata = trackMetadata(
+                    trackName = entity.trackName,
+                    artistName = entity.artistName,
+                    releaseName = entity.releaseName,
+                    durationMs = entity.durationMs,
+                    recordingMbid = entity.recordingMbid
+                )
+            )
+        }
+        return client.submitListens(token, payloads, _accountState.value.serverUrl).also { result ->
+            if (result is ListenBrainzSubmitResult.AuthFailed) markAuthInvalid()
+        }
     }
 
     suspend fun submitPlayingNow(
@@ -239,41 +222,13 @@ class ListenBrainzRepository @Inject constructor(
         recordingMbid: String?
     ): ListenBrainzSubmitResult {
         val token = cachedToken ?: return ListenBrainzSubmitResult.AuthFailed
-        val submission = ListenBrainzSubmission(
-            listenType = ListenBrainzSubmission.TYPE_PLAYING_NOW,
-            payload = listOf(
-                ListenBrainzListen(
-                    trackMetadata = trackMetadata(trackName, artistName, releaseName, durationMs, recordingMbid)
-                )
-            )
+        val result = client.submitPlayingNow(
+            token = token,
+            track = trackMetadata(trackName, artistName, releaseName, durationMs, recordingMbid),
+            serverUrl = _accountState.value.serverUrl
         )
-        return submit(token, submission)
-    }
-
-    private suspend fun submit(token: String, submission: ListenBrainzSubmission): ListenBrainzSubmitResult {
-        return try {
-            val response = api.submitListens(authHeader(token), submission)
-            when {
-                response.isSuccessful -> ListenBrainzSubmitResult.Success
-                response.code() == 401 -> {
-                    markAuthInvalid()
-                    ListenBrainzSubmitResult.AuthFailed
-                }
-                response.code() == 400 -> ListenBrainzSubmitResult.InvalidPayload
-                response.code() == 429 -> ListenBrainzSubmitResult.TransientError(
-                    retryAfterSeconds = response.retryAfterSeconds()
-                )
-                else -> ListenBrainzSubmitResult.TransientError()
-            }
-        } catch (e: Exception) {
-            Timber.d(e, "$TAG: Submission failed, will retry")
-            ListenBrainzSubmitResult.TransientError()
-        }
-    }
-
-    private fun Response<*>.retryAfterSeconds(): Long? {
-        return headers()["Retry-After"]?.toLongOrNull()
-            ?: headers()["X-RateLimit-Reset-In"]?.toLongOrNull()
+        if (result is ListenBrainzSubmitResult.AuthFailed) markAuthInvalid()
+        return result
     }
 
     private fun markAuthInvalid() {
@@ -298,32 +253,19 @@ class ListenBrainzRepository @Inject constructor(
         )
     }
 
-    private fun authHeader(token: String) = "Token $token"
-
-    private fun ListenBrainzPendingListenEntity.toListen(): ListenBrainzListen {
-        return ListenBrainzListen(
-            listenedAt = listenedAtMs / 1000,
-            trackMetadata = trackMetadata(trackName, artistName, releaseName, durationMs, recordingMbid)
-        )
-    }
-
     private fun trackMetadata(
         trackName: String,
         artistName: String,
         releaseName: String?,
         durationMs: Long?,
         recordingMbid: String?
-    ): ListenBrainzTrackMetadata {
-        return ListenBrainzTrackMetadata(
-            artistName = artistName,
-            trackName = trackName,
-            releaseName = releaseName,
-            additionalInfo = ListenBrainzAdditionalInfo(
-                mediaPlayer = SUBMISSION_CLIENT,
-                submissionClient = SUBMISSION_CLIENT,
-                durationMs = durationMs,
-                recordingMbid = recordingMbid
-            )
-        )
-    }
+    ): ListenBrainzTrackMetadata = ListenBrainzTrackMetadata(
+        artistName = artistName,
+        trackName = trackName,
+        releaseName = releaseName,
+        durationMs = durationMs,
+        recordingMbid = recordingMbid,
+        mediaPlayer = SUBMISSION_CLIENT,
+        submissionClient = SUBMISSION_CLIENT
+    )
 }

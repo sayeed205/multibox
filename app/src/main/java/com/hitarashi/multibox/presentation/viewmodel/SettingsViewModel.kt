@@ -105,7 +105,6 @@ data class SettingsUiState(
     val lyricsEnabledProviders: Set<com.hitarashi.multibox.core.lyrics.LyricsProviderId> =
         com.hitarashi.multibox.core.lyrics.LyricsProviderId.defaultEnabledSet(),
     val lyricsPreferWordSynced: Boolean = true,
-    val externalArtistImagesEnabled: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val appRebrandDialogShown: Boolean = false,
     val fullPlayerLoadingTweaks: FullPlayerLoadingTweaks = FullPlayerLoadingTweaks(),
@@ -543,12 +542,6 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userPreferencesRepository.externalArtistImagesEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(externalArtistImagesEnabled = enabled) }
-            }
-        }
-
-        viewModelScope.launch {
             userPreferencesRepository.backupInfoDismissedFlow.collect { dismissed ->
                 _uiState.update { it.copy(backupInfoDismissed = dismissed) }
             }
@@ -963,12 +956,6 @@ class SettingsViewModel @Inject constructor(
             order.removeAt(index)
             order.add(target, providerId)
             userPreferencesRepository.setLyricsProviderOrder(order)
-        }
-    }
-
-    fun setExternalArtistImagesEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setExternalArtistImagesEnabled(enabled)
         }
     }
 

@@ -1,5 +1,6 @@
 package com.hitarashi.multibox.data.applemusic
 
+import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
@@ -56,7 +57,7 @@ data class CatalogSyncReport(
 @Singleton
 class AppleCatalogRepository internal constructor(
     private val telegramCatalogGateway: TelegramMediaCatalogGateway,
-    private val appleMusicScraper: AppleMusicScraperService,
+    private val appleMusicScraper: AppleMusicCatalogClient,
     private val appleCatalogDao: AppleCatalogDao,
     private val musicDao: MusicDao,
     private val tokenStore: AppleMusicTokenStore,
@@ -68,7 +69,7 @@ class AppleCatalogRepository internal constructor(
     @Inject
     constructor(
         telegramCatalogGateway: TelegramMediaCatalogGateway,
-        appleMusicScraper: AppleMusicScraperService,
+        appleMusicScraper: AppleMusicCatalogClient,
         appleCatalogDao: AppleCatalogDao,
         musicDao: MusicDao,
         tokenStore: AppleMusicTokenStore,

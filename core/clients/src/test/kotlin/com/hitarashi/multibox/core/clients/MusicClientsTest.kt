@@ -1,0 +1,252 @@
+package com.hitarashi.multibox.core.clients
+
+import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.clients.music.AppleMusicClientAdapter
+import com.hitarashi.multibox.core.clients.music.ListenBrainzClientAdapter
+import com.hitarashi.multibox.core.clients.music.MusicBrainzClientAdapter
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.Test
+import java.io.IOException
+
+class MusicClientsTest {
+
+    private fun fakeClient(handler: (Request) -> Triple<Int, String, Map<String, String>>): OkHttpClient {
+        val interceptor = Interceptor { chain ->
+            val req = chain.request()
+            val (code, body, headers) = handler(req)
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("HTTP $code")
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+        return OkHttpClient.Builder().addInterceptor(interceptor).build()
+    }
+
+    private fun simpleClient(handler: (Request) -> Pair<Int, String>): OkHttpClient =
+        fakeClient { req ->
+            val (code, body) = handler(req)
+            Triple(code, body, emptyMap())
+        }
+
+    private fun Request.readBodyText(): String {
+        val sink = Buffer()
+        body?.writeTo(sink)
+        return sink.readUtf8()
+    }
+
+    // region Apple Music
+
+    @Test
+    fun appleMusic_extractsTokenAndHandles401RefreshAndStorefrontCascade() = runBlocking {
+        val html = """<html><head><script src="/assets/index~abc123_def.js"></script></head></html>"""
+        assertThat(AppleMusicClientAdapter.findAssetPath(html)).isEqualTo("/assets/index~abc123_def.js")
+
+        val jwt1 = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxIn0.sig1"
+        val jwt2 = "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIyIn0.sig2"
+        assertThat(
+            AppleMusicClientAdapter.extractTokenFromBundle("""var t="$jwt1";const c={developerToken:t};""")
+        ).isEqualTo(jwt1)
+
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            var token: String? = null
+            var expiresAt: Long = 0L
+            override suspend fun getValidToken(nowMs: Long): String? =
+                token?.takeIf { expiresAt > nowMs }
+            override suspend fun saveToken(token: String, expiresAtMs: Long) {
+                this.token = token
+                this.expiresAt = expiresAtMs
+            }
+            override suspend fun invalidateToken(token: String?) {
+                if (token == null || this.token == token) {
+                    this.token = null
+                    this.expiresAt = 0L
+                }
+            }
+        }
+
+        var browseHits = 0
+        val client = simpleClient { req ->
+            val url = req.url.toString()
+            when {
+                url == "https://music.apple.com/us/browse" -> {
+                    browseHits++
+                    200 to """<script src="/assets/index~v$browseHits.js"></script>"""
+                }
+                url.endsWith("index~v1.js") -> 200 to """const t="$jwt1";developerToken:t"""
+                url.endsWith("index~v2.js") -> 200 to """const t="$jwt2";developerToken:t"""
+                url.contains("/v1/catalog/in") && req.header("Authorization") == "Bearer $jwt1" ->
+                    401 to """{"error":"expired"}"""
+                url.contains("/v1/catalog/in") ->
+                    200 to """{"data":[{"id":"101","type":"songs","attributes":{"name":"Song In"}}]}"""
+                url.contains("/v1/catalog/us") ->
+                    200 to """{"data":[{"id":"102","type":"songs","attributes":{"name":"Song Us"}}]}"""
+                else -> 404 to "{}"
+            }
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "IN" })
+        val result = adapter.fetchSongsByIds(listOf(" 101 ", "102", "bad id!"))
+        assertThat(browseHits).isEqualTo(2)
+        assertThat(result.keys).containsExactly("101", "102")
+        assertThat(result["101"]?.storefront).isEqualTo("in")
+        assertThat(result["102"]?.storefront).isEqualTo("us")
+        assertThat(adapter.getDeveloperToken()).isEqualTo(jwt2)
+        assertThat(adapter.resolveStorefrontCascade().first()).isEqualTo("in")
+    }
+
+    @Test(expected = IOException::class)
+    fun appleMusic_throwsIOExceptionOnServerError() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val adapter = AppleMusicClientAdapter(simpleClient { 500 to "err" }, memStore, { "us" })
+        adapter.fetchSongsByIds(listOf("123"))
+        Unit
+    }
+
+    // endregion
+
+    // region MusicBrainz
+
+    @Test
+    fun musicBrainz_escapesLuceneAndScoresOfficialMatchingRelease() = runBlocking {
+        val query = MusicBrainzClientAdapter.buildRecordingQuery(
+            title = "Love (Live): Part II",
+            artist = "AC/DC",
+            album = "Hits + More"
+        )
+        assertThat(query).contains("recording:\"Love \\(Live\\)\\: Part II\"")
+        assertThat(query).contains("artist:\"AC\\/DC\"")
+        assertThat(query).contains("release:\"Hits \\+ More\"")
+
+        var seenUa: String? = null
+        val jsonPayload = """
+            {
+              "recordings": [{
+                "id": "recording-id",
+                "score": 82,
+                "title": "Track Name",
+                "length": 201000,
+                "first-release-date": "2020-04-03",
+                "artist-credit": [{
+                  "name": "Main Artist",
+                  "artist": {"id": "artist-id", "name": "Main Artist"}
+                }],
+                "releases": [
+                  {"id": "bootleg-id", "title": "Other Album", "status": "Bootleg"},
+                  {"id": "release-id", "title": "Target Album", "status": "Official", "date": "2020-04-03"}
+                ]
+              }]
+            }
+        """.trimIndent()
+
+        val client = simpleClient { req ->
+            seenUa = req.header("User-Agent")
+            200 to jsonPayload
+        }
+        val mb = MusicBrainzClientAdapter(client, { "Multibox/1.0-test" })
+        val matches = mb.searchRecording("Track Name", "Main Artist", "Target Album", 200500L)
+
+        assertThat(seenUa).isEqualTo("Multibox/1.0-test")
+        assertThat(matches).hasSize(1)
+        val hit = matches.first()
+        assertThat(hit.recordingId).isEqualTo("recording-id")
+        assertThat(hit.releaseId).isEqualTo("release-id")
+        assertThat(hit.artistId).isEqualTo("artist-id")
+        assertThat(hit.year).isEqualTo(2020)
+        assertThat(hit.score).isEqualTo(100)
+    }
+
+    // endregion
+
+    // region ListenBrainz
+
+    @Test
+    fun listenBrainz_rewritesCustomAndMalojaUrlsWithQueryParams() {
+        val malojaBase = ListenBrainzEndpoints.parseBaseUrl("https://maloja.example.com/apis/listenbrainz")
+        assertThat(malojaBase.toString()).isEqualTo("https://maloja.example.com/apis/listenbrainz/")
+        assertThat(ListenBrainzEndpoints.parseBaseUrl("ftp://example.com")).isNull()
+
+        val rewritten = ListenBrainzEndpoints.rewrite(
+            "https://api.listenbrainz.org/1/validate-token?token=abc".toHttpUrl(),
+            malojaBase
+        )
+        assertThat(rewritten.toString())
+            .isEqualTo("https://maloja.example.com/apis/listenbrainz/1/validate-token?token=abc")
+    }
+
+    @Test
+    fun listenBrainz_validatesTokenSubmitsPlayingNowAndHandlesRateLimit() = runBlocking {
+        val postedBodies = mutableListOf<String>()
+        val client = fakeClient { req ->
+            val path = req.url.encodedPath
+            when {
+                path.endsWith("/1/validate-token") ->
+                    Triple(200, """{"valid":true,"user_name":"sayeed"}""", emptyMap())
+                path.endsWith("/1/submit-listens") -> {
+                    val body = req.readBodyText()
+                    postedBodies += body
+                    if (body.contains("RateLimitTrack")) {
+                        Triple(429, "{}", mapOf("Retry-After" to "12"))
+                    } else {
+                        Triple(200, """{"status":"ok"}""", emptyMap())
+                    }
+                }
+                path.endsWith("/listen-count") ->
+                    Triple(200, """{"payload":{"count":42}}""", emptyMap())
+                path.endsWith("/playing-now") ->
+                    Triple(404, "{}", emptyMap())
+                else -> Triple(404, "{}", emptyMap())
+            }
+        }
+
+        val lb = ListenBrainzClientAdapter(client)
+        assertThat(lb.validateToken("tok", "https://maloja.example.com/apis/listenbrainz").getOrThrow())
+            .isEqualTo("sayeed")
+
+        val npResult = lb.submitPlayingNow(
+            token = "tok",
+            track = ListenBrainzTrackMetadata("Artist", "Track", "Album", 180_000L, "mbid-1")
+        )
+        assertThat(npResult).isEqualTo(ListenBrainzSubmitResult.Success)
+        assertThat(postedBodies.last()).doesNotContain("listened_at")
+
+        val importResult = lb.submitListens(
+            token = "tok",
+            listens = listOf(
+                ListenBrainzListenPayload(
+                    listenedAtSec = 1_700_000_000L,
+                    trackMetadata = ListenBrainzTrackMetadata("Artist", "RateLimitTrack")
+                )
+            )
+        )
+        assertThat(importResult).isEqualTo(ListenBrainzSubmitResult.TransientError(retryAfterSeconds = 12L))
+
+        val stats = lb.fetchProfileStats("tok", "sayeed")
+        assertThat(stats?.listenCount).isEqualTo(42L)
+        assertThat(stats?.playingNowAvailable).isFalse()
+
+        assertThat(
+            buildListenBrainzProfileStats(listenCount = null, playingNowAvailable = false, nowPlaying = null)
+        ).isNull()
+    }
+
+    // endregion
+}

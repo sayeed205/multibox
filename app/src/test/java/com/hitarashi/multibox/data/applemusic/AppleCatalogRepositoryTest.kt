@@ -1,6 +1,7 @@
 package com.hitarashi.multibox.data.applemusic
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
@@ -36,7 +37,7 @@ import org.junit.jupiter.api.Test
 class AppleCatalogRepositoryTest {
 
     private val gateway = mockk<TelegramMediaCatalogGateway>()
-    private val scraper = mockk<AppleMusicScraperService>()
+    private val scraper = mockk<AppleMusicCatalogClient>()
     private val dao = mockk<AppleCatalogDao>(relaxUnitFun = true) {
         coEvery { getAllVariants() } returns emptyList()
         coEvery { getVariantsForChat(any()) } returns emptyList()

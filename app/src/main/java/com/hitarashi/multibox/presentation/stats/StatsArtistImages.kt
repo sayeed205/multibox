@@ -12,8 +12,7 @@ private const val UNKNOWN_ARTIST_ID = -1L
 
 /**
  * The artist pictures the rest of the app shows for stats artist names: the user's custom image
- * or a local folder portrait, otherwise the Deezer picture when external artist images are
- * enabled. Names with no picture are absent. Callers choose the dispatcher.
+ * or a local folder portrait/cached image. Names with no picture are absent. Callers choose the dispatcher.
  */
 internal suspend fun resolveStatsArtistImages(
     names: Collection<String>,

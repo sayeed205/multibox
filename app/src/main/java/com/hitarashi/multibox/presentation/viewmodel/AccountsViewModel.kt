@@ -9,8 +9,8 @@ import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
+import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
 import com.hitarashi.multibox.data.listenbrainz.InvalidServerUrlException
-import com.hitarashi.multibox.data.listenbrainz.ListenBrainzProfileStats
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.preferences.ListenBrainzPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel

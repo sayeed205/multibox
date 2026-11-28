@@ -3,13 +3,6 @@ package com.hitarashi.multibox.di
 import javax.inject.Qualifier
 
 /**
- * Qualifier for Deezer Retrofit instance.
- */
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class DeezerRetrofit
-
-/**
  * Qualifier for Fast OkHttpClient (Short timeouts).
  */
 @Qualifier
@@ -29,10 +22,3 @@ annotation class BackupGson
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class AppScope
-
-/**
- * Qualifier for ListenBrainz Retrofit instance.
- */
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class ListenBrainzRetrofit

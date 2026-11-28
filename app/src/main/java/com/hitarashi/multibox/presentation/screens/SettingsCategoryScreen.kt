@@ -690,14 +690,6 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_library_external_lyrics", highlightKey)
                                 )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_external_artist_images_title),
-                                    subtitle = stringResource(R.string.setcat_external_artist_images_subtitle),
-                                    checked = uiState.externalArtistImagesEnabled,
-                                    onCheckedChange = { settingsViewModel.setExternalArtistImagesEnabled(it) },
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_artist_24), null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_library_external_artist_images", highlightKey)
-                                )
                             }
 
                         }

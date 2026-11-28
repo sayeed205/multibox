@@ -247,7 +247,6 @@ constructor(
         val LYRICS_PREFER_WORD_SYNCED = booleanPreferencesKey("lyrics_prefer_word_synced")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
-        val EXTERNAL_ARTIST_IMAGES_ENABLED = booleanPreferencesKey("external_artist_images_enabled")
         val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
         val TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED = booleanPreferencesKey("telegram_live_profile_music_enabled")
         val OFFLINE_MODE_ENABLED = booleanPreferencesKey("offline_mode_enabled")
@@ -791,17 +790,6 @@ constructor(
     suspend fun setExternalLyricsEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] = enabled
-        }
-    }
-
-    val externalArtistImagesEnabledFlow: Flow<Boolean> =
-            dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] ?: false
-            }.distinctUntilChanged()
-
-    suspend fun setExternalArtistImagesEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] = enabled
         }
     }
 

@@ -23,7 +23,7 @@ import com.hitarashi.multibox.data.database.toArtist
 import com.hitarashi.multibox.data.media.AudioMetadataReader
 import com.hitarashi.multibox.data.model.Artist
 import com.hitarashi.multibox.data.model.Song
-import com.hitarashi.multibox.data.musicbrainz.MusicBrainzMatch
+import com.hitarashi.multibox.core.clients.MusicBrainzMatch
 import com.hitarashi.multibox.data.musicbrainz.MusicBrainzRepository
 import com.hitarashi.multibox.utils.AudioMeta
 import com.hitarashi.multibox.utils.AudioMetaUtils

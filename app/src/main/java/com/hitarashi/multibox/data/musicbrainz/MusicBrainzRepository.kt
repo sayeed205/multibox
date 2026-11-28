@@ -1,5 +1,7 @@
 package com.hitarashi.multibox.data.musicbrainz
 
+import com.hitarashi.multibox.core.clients.MusicBrainzClient
+import com.hitarashi.multibox.core.clients.MusicBrainzMatch
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.model.Song
 import javax.inject.Inject
@@ -9,11 +11,11 @@ import kotlinx.coroutines.withContext
 
 @Singleton
 class MusicBrainzRepository @Inject constructor(
-    private val api: MusicBrainzApiService,
+    private val client: MusicBrainzClient,
     private val musicDao: MusicDao
 ) {
     suspend fun search(song: Song): List<MusicBrainzMatch> = withContext(Dispatchers.IO) {
-        api.searchRecording(
+        client.searchRecording(
             title = song.title,
             artist = song.displayArtist,
             album = song.album,

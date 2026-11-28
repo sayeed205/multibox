@@ -51,7 +51,6 @@ data class SetupUiState(
     val navBarStyle: String = "default",
     val navBarCornerRadius: Int = 28,
     val externalLyricsEnabled: Boolean = false,
-    val externalArtistImagesEnabled: Boolean = false,
     val alarmsPermissionGranted: Boolean = false,
     val appThemeMode: String = AppThemeMode.DARK,
     val isInspectingBackup: Boolean = false,
@@ -155,7 +154,6 @@ class SetupViewModel @Inject constructor(
                 userPreferencesRepository.navBarStyleFlow,
                 userPreferencesRepository.navBarCornerRadiusFlow,
                 userPreferencesRepository.externalLyricsEnabledFlow,
-                userPreferencesRepository.externalArtistImagesEnabledFlow,
                 themePreferencesRepository.appThemeModeFlow
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
@@ -166,8 +164,7 @@ class SetupViewModel @Inject constructor(
                     style = values[2] as String,
                     radius = values[3] as Int,
                     externalLyricsEnabled = values[4] as Boolean,
-                    externalArtistImagesEnabled = values[5] as Boolean,
-                    appThemeMode = values[6] as String
+                    appThemeMode = values[5] as String
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -177,7 +174,6 @@ class SetupViewModel @Inject constructor(
                         navBarStyle = update.style,
                         navBarCornerRadius = update.radius,
                         externalLyricsEnabled = update.externalLyricsEnabled,
-                        externalArtistImagesEnabled = update.externalArtistImagesEnabled,
                         appThemeMode = update.appThemeMode
                     )
                 }
@@ -261,7 +257,6 @@ class SetupViewModel @Inject constructor(
         val style: String,
         val radius: Int,
         val externalLyricsEnabled: Boolean,
-        val externalArtistImagesEnabled: Boolean,
         val appThemeMode: String
     )
 
@@ -376,12 +371,6 @@ class SetupViewModel @Inject constructor(
     fun setExternalLyricsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExternalLyricsEnabled(enabled)
-        }
-    }
-
-    fun setExternalArtistImagesEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setExternalArtistImagesEnabled(enabled)
         }
     }
 

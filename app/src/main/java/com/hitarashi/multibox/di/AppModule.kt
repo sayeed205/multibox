@@ -24,7 +24,6 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.preferences.PlaylistPreferencesRepository
 import com.hitarashi.multibox.data.preferences.dataStore
 import com.hitarashi.multibox.data.media.SongMetadataEditor
-import com.hitarashi.multibox.data.network.deezer.DeezerApiService
 import com.hitarashi.multibox.data.network.lyrics.LrcLibApiService
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.data.repository.AudioBookmarkRepository
@@ -356,39 +355,15 @@ object AppModule {
     }
 
     /**
-     * Provides a Retrofit instance for the Deezer API.
-     */
-    @Provides
-    @Singleton
-    @DeezerRetrofit
-    fun provideDeezerRetrofit(okHttpClient: OkHttpClient): Retrofit {
-        return Retrofit.Builder()
-            .baseUrl("https://api.deezer.com/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-    }
-
-    /**
-     * Provides the Deezer API service.
-     */
-    @Provides
-    @Singleton
-    fun provideDeezerApiService(@DeezerRetrofit retrofit: Retrofit): DeezerApiService {
-        return retrofit.create(DeezerApiService::class.java)
-    }
-
-    /**
      * Provides the artist image repository.
      */
     @Provides
     @Singleton
     fun provideArtistImageRepository(
-        deezerApiService: DeezerApiService,
         musicDao: MusicDao,
         userPreferencesRepository: UserPreferencesRepository,
         @ApplicationContext context: Context
     ): ArtistImageRepository {
-        return ArtistImageRepository(deezerApiService, musicDao, userPreferencesRepository, context)
+        return ArtistImageRepository(musicDao, userPreferencesRepository, context)
     }
 }

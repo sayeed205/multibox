@@ -11,8 +11,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
 import com.hitarashi.multibox.data.database.ListenBrainzDao
 import com.hitarashi.multibox.data.database.ListenBrainzPendingListenEntity
+import com.hitarashi.multibox.core.clients.ListenBrainzSubmitResult
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
-import com.hitarashi.multibox.data.listenbrainz.ListenBrainzSubmitResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
