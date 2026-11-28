@@ -1,6 +1,7 @@
 
 package com.hitarashi.multibox.presentation.screens
 
+import com.hitarashi.multibox.presentation.components.SetupTelegramBotPage
 import com.hitarashi.multibox.ui.theme.rememberDisplayFont
 
 import android.Manifest
@@ -318,10 +319,10 @@ fun SetupScreen(
                 setupViewModel.checkPermissions(context)
                 pagerState.scrollToPage(blockedPageIndex)
                 previousPageIndex = blockedPageIndex
-                val messageRes = if (pages[blockedPageIndex] == SetupPage.TelegramAuth) {
-                    R.string.toast_connect_telegram_first
-                } else {
-                    R.string.toast_grant_permission_first
+                val messageRes = when (pages[blockedPageIndex]) {
+                    SetupPage.TelegramAuth -> R.string.toast_connect_telegram_first
+                    SetupPage.TelegramBot -> R.string.toast_connect_telegram_bot_first
+                    else -> R.string.toast_grant_permission_first
                 }
                 Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
                 return@LaunchedEffect
@@ -329,6 +330,9 @@ fun SetupScreen(
         }
         previousPageIndex = pagerState.currentPage
 
+        if (pages[pagerState.currentPage] == SetupPage.TelegramBot) {
+            setupViewModel.loadKnownTelegramBots()
+        }
         if (pagerState.currentPage == directorySelectionPageIndex) {
             setupViewModel.loadMusicDirectories()
         }
@@ -395,6 +399,19 @@ fun SetupScreen(
                         onRetryInit = setupViewModel::retryTelegramInitialization,
                         onDismissError = setupViewModel::clearTelegramError
                     )
+                    SetupPage.TelegramBot -> SetupTelegramBotPage(
+                        botState = uiState.telegramBot,
+                        currentUser = uiState.telegramUser,
+                        bottomBarPadding = bottomBarPadding,
+                        onSearchQueryChanged = setupViewModel::onBotSearchQueryChanged,
+                        onSearchAndConnect = setupViewModel::searchAndConnectTelegramBot,
+                        onConnectBot = setupViewModel::connectTelegramBot,
+                        onRetryConnect = setupViewModel::retryLastTelegramBot,
+                        onRefreshKnownBots = setupViewModel::loadKnownTelegramBots,
+                        onStartSwitchBot = setupViewModel::startSwitchTelegramBot,
+                        onCancelSwitchBot = setupViewModel::cancelSwitchTelegramBot,
+                        onDisconnectBot = setupViewModel::disconnectTelegramBot
+                    )
                     SetupPage.BackupRestore -> BackupRestorePage(
                         uiState = uiState,
                         bottomBarPadding = bottomBarPadding,
@@ -438,6 +455,7 @@ fun SetupScreen(
                                 SetupPage.MediaPermission,
                                 SetupPage.NotificationsPermission,
                                 SetupPage.TelegramAuth,
+                                SetupPage.TelegramBot,
                                 SetupPage.BackupRestore,
                                 SetupPage.AlarmsPermission,
                                 SetupPage.BatteryOptimization,
@@ -512,10 +530,10 @@ fun SetupScreen(
                     navigateToPage(pagerState.currentPage + 1)
                 } else {
                     setupViewModel.checkPermissions(context)
-                    val messageRes = if (page == SetupPage.TelegramAuth) {
-                        R.string.toast_connect_telegram_first
-                    } else {
-                        R.string.toast_grant_permission_first
+                    val messageRes = when (page) {
+                        SetupPage.TelegramAuth -> R.string.toast_connect_telegram_first
+                        SetupPage.TelegramBot -> R.string.toast_connect_telegram_bot_first
+                        else -> R.string.toast_grant_permission_first
                     }
                     Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
                 }
@@ -528,6 +546,9 @@ fun SetupScreen(
                     }
                     !uiState.telegramAuthenticated -> {
                         Toast.makeText(context, context.getString(R.string.toast_connect_telegram_first), Toast.LENGTH_SHORT).show()
+                    }
+                    !uiState.telegramBotConfigured -> {
+                        Toast.makeText(context, context.getString(R.string.toast_connect_telegram_bot_first), Toast.LENGTH_SHORT).show()
                     }
                     else -> {
                         setupViewModel.setSetupComplete()
@@ -676,6 +697,7 @@ sealed class SetupPage {
     object ThemeSelection : SetupPage()
     object NotificationsPermission : SetupPage()
     object TelegramAuth : SetupPage()
+    object TelegramBot : SetupPage()
     object AlarmsPermission : SetupPage()
     object LibraryLayout : SetupPage()
     object NavBarLayout : SetupPage()
@@ -694,6 +716,7 @@ private fun buildSetupPages(sdkInt: Int): List<SetupPage> {
     }
 
     pages += SetupPage.TelegramAuth
+    pages += SetupPage.TelegramBot
     pages += SetupPage.BackupRestore
     // Temporarily excluded from onboarding; keep DirectorySelectionPage, LibraryLayoutPage, and NavBarLayoutPage in codebase.
     // pages += SetupPage.DirectorySelection
@@ -741,6 +764,7 @@ private fun isPermissionGateSatisfied(
                 ) == PackageManager.PERMISSION_GRANTED
         }
         SetupPage.TelegramAuth -> uiState.telegramAuthenticated
+        SetupPage.TelegramBot -> uiState.telegramBotConfigured
         else -> true
     }
 }

@@ -107,6 +107,7 @@
     <string name="setup_telegram_sign_out">Switch account</string>
     <string name="setup_telegram_retry">Retry Connection</string>
     <string name="toast_connect_telegram_first">Please connect your Telegram account first.</string>
+    <string name="toast_connect_telegram_bot_first">Please connect your Multibox bot first.</string>
     <string name="setup_library_layout_title">Library Layout</string>
     <string name="setup_library_layout_subtitle">Choose your preferred way to navigate your library.</string>
     <string name="setup_compact_mode">Compact Mode</string>

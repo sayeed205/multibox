@@ -88,22 +88,8 @@ import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
 import com.hitarashi.multibox.presentation.viewmodel.CatalogCodecFilter
 import com.hitarashi.multibox.presentation.viewmodel.TelegramCatalogViewModel
 import com.hitarashi.multibox.ui.theme.RoundedSans
+import com.hitarashi.multibox.utils.tactilePressScale
 import java.util.Locale
-
-private fun Modifier.tactilePressScale(): Modifier = composed {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "TactileScale"
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-}
 
 @Composable
 fun TelegramCatalogScreen(
@@ -131,13 +117,14 @@ fun TelegramCatalogScreen(
             title = {
                 Column {
                     Text(
-                        text = "Telegram Catalog",
+                        text = "Telegram Music",
                         style = MaterialTheme.typography.titleLarge,
                         fontFamily = RoundedSans,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Apple Music scraper & local cache",
+                        text = uiState.botHandle?.let { "Synced via $it" }
+                            ?: "Private channel library",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -164,19 +151,21 @@ fun TelegramCatalogScreen(
         ) {
             item {
                 CatalogControlCard(
+                    botHandle = uiState.botHandle,
                     selectedChatTitle = uiState.selectedChatTitle,
+                    canSwitchAssignedChannel = uiState.assignedMusicChannels.size > 1,
                     isTelegramConnected = uiState.isTelegramConnected,
                     isSyncing = uiState.isSyncingCatalog,
                     dolbySupported = uiState.dolbyEac3Supported,
                     cachedMetadataCount = uiState.cachedMetadataCount,
                     variantCount = uiState.variantCount,
-                    storageRootLabel = uiState.storageRootLabel,
                     reportText = uiState.lastSyncReport?.let { r ->
-                        "Scanned ${r.scannedMessages} msgs • ${r.cachedHits} cached • ${r.fetchedFromApple} scraped"
+                        "Checked ${r.scannedMessages} posts • ${r.parsedVariants} audio files indexed"
                     },
                     onPickChannel = {
-                        viewModel.loadAccessibleChats()
-                        showChannelPicker = true
+                        if (uiState.assignedMusicChannels.size > 1) {
+                            showChannelPicker = true
+                        }
                     },
                     onSyncNow = viewModel::resyncSelectedChat,
                     onRetryPending = viewModel::retryMissingMetadata,
@@ -270,10 +259,7 @@ fun TelegramCatalogScreen(
                     CatalogEmptyStateCard(
                         selectedChatTitle = uiState.selectedChatTitle,
                         isSyncing = uiState.isSyncingCatalog,
-                        onPickChannel = {
-                            viewModel.loadAccessibleChats()
-                            showChannelPicker = true
-                        }
+                        onSyncNow = viewModel::resyncSelectedChat
                     )
                 }
             } else {
@@ -287,7 +273,7 @@ fun TelegramCatalogScreen(
         }
     }
 
-    if (showChannelPicker) {
+    if (showChannelPicker && uiState.assignedMusicChannels.size > 1) {
         ModalBottomSheet(
             onDismissRequest = { showChannelPicker = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -296,95 +282,85 @@ fun TelegramCatalogScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 460.dp)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Select Telegram Source",
+                    text = "Music Channels",
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Pick the channel or chat containing {\"codec\", \"track_id\"} audio posts.",
+                    text = "Switch among music channels assigned by ${uiState.botHandle ?: "your Multibox bot"}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (uiState.isLoadingChats) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        LoadingIndicator()
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(uiState.accessibleChats, key = { it.chatId }) { chat ->
-                            val isSelected = chat.chatId == uiState.selectedChatId
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                },
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(
+                        items = uiState.assignedMusicChannels,
+                        key = { it.chatId }
+                    ) { chat ->
+                        val isSelected = chat.chatId == uiState.selectedChatId
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    showChannelPicker = false
+                                    viewModel.selectAndSyncAssignedChannel(chat)
+                                }
+                        ) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        showChannelPicker = false
-                                        viewModel.selectAndSyncChat(chat)
-                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .background(MaterialTheme.colorScheme.secondaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = chat.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (chat.isChannel) "Channel • ${chat.chatId}" else "Chat • ${chat.chatId}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Icon(
-                                            Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = chat.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Assigned Music Channel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
                         }
@@ -398,18 +374,19 @@ fun TelegramCatalogScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogControlCard(
+    botHandle: String?,
     selectedChatTitle: String?,
+    canSwitchAssignedChannel: Boolean,
     isTelegramConnected: Boolean,
     isSyncing: Boolean,
     dolbySupported: Boolean,
     cachedMetadataCount: Int,
     variantCount: Int,
-    storageRootLabel: String,
     reportText: String?,
-    hasPendingMetadata: Boolean,
     onPickChannel: () -> Unit,
     onSyncNow: () -> Unit,
-    onRetryPending: () -> Unit
+    onRetryPending: () -> Unit,
+    hasPendingMetadata: Boolean
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -433,7 +410,7 @@ private fun CatalogControlCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "Cached Tracks",
+                            text = "Songs",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -455,7 +432,7 @@ private fun CatalogControlCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "Audio Variants",
+                            text = "Audio Files",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -472,10 +449,7 @@ private fun CatalogControlCard(
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (dolbySupported) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
@@ -486,37 +460,15 @@ private fun CatalogControlCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Folder,
+                            imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
                             tint = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                         Text(
-                            text = storageRootLabel,
+                            text = "Dolby Atmos supported",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = if (dolbySupported) "Dolby EC-3 Ready" else "ALAC / AAC Priority",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -527,9 +479,16 @@ private fun CatalogControlCard(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tactilePressScale()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = isTelegramConnected && !isSyncing, onClick = onPickChannel)
+                    .then(
+                        if (canSwitchAssignedChannel && isTelegramConnected && !isSyncing) {
+                            Modifier
+                                .tactilePressScale()
+                                .clickable(onClick = onPickChannel)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -540,13 +499,13 @@ private fun CatalogControlCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Source Channel",
+                            text = botHandle?.let { "Music Channel ($it)" } ?: "Music Channel",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = selectedChatTitle ?: if (isTelegramConnected) {
-                                "Choose a Telegram chat or channel"
+                                "Connect your Multibox bot in Accounts"
                             } else {
                                 "Connect Telegram first"
                             },
@@ -556,11 +515,13 @@ private fun CatalogControlCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (canSwitchAssignedChannel) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Switch music channel",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -583,8 +544,8 @@ private fun CatalogControlCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = if (selectedChatTitle != null) onSyncNow else onPickChannel,
-                    enabled = isTelegramConnected && !isSyncing,
+                    onClick = onSyncNow,
+                    enabled = isTelegramConnected && selectedChatTitle != null && !isSyncing,
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
@@ -594,7 +555,7 @@ private fun CatalogControlCard(
                     Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (selectedChatTitle != null) "Sync & Scrape" else "Pick Channel",
+                        text = if (selectedChatTitle != null) "Sync Music" else "No Channel Assigned",
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -610,7 +571,7 @@ private fun CatalogControlCard(
                     ) {
                         Icon(
                             Icons.Rounded.CloudSync,
-                            contentDescription = "Retry missing metadata",
+                            contentDescription = "Refresh missing details",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -671,33 +632,16 @@ private fun CatalogTrackCard(track: AppleMusicTrackWithVariants) {
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = meta?.title ?: "Track #${track.appleTrackId}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = RoundedSans,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (meta != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = meta.storefront.uppercase(Locale.ROOT),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = meta?.title
+                        ?: track.variants.firstOrNull()?.fileName?.substringBeforeLast('.')
+                        ?: "Untitled track",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 Text(
                     text = if (meta != null) {
@@ -705,7 +649,7 @@ private fun CatalogTrackCard(track: AppleMusicTrackWithVariants) {
                             .filter { it.isNotBlank() }
                             .joinToString(" • ")
                     } else {
-                        "ID ${track.appleTrackId} • Metadata pending"
+                        "Fetching track details…"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFeatureSettings = "tnum"
@@ -768,7 +712,7 @@ private fun CodecVariantPill(
 private fun CatalogEmptyStateCard(
     selectedChatTitle: String?,
     isSyncing: Boolean,
-    onPickChannel: () -> Unit
+    onSyncNow: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -790,26 +734,30 @@ private fun CatalogEmptyStateCard(
             )
             Text(
                 text = if (selectedChatTitle == null) {
-                    "No catalog synced yet"
+                    "No music channel linked"
                 } else {
-                    "No matching tracks found"
+                    "No music synced yet"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = RoundedSans,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Pick a Telegram channel containing {\"codec\", \"track_id\"} audio posts to batch-scrape Apple Music metadata and cache it offline.",
+                text = if (selectedChatTitle != null) {
+                    "Tap Sync Music above to load songs from $selectedChatTitle."
+                } else {
+                    "Connect your Multibox bot in Accounts to link a music channel."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            AnimatedVisibility(visible = selectedChatTitle == null && !isSyncing) {
+            AnimatedVisibility(visible = selectedChatTitle != null && !isSyncing) {
                 FilledTonalButton(
-                    onClick = onPickChannel,
+                    onClick = onSyncNow,
                     shape = CircleShape,
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
-                    Text("Choose Telegram Channel")
+                    Text("Sync Music")
                 }
             }
         }

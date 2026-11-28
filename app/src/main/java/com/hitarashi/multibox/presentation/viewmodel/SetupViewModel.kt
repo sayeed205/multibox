@@ -12,7 +12,11 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.core.model.telegram.TelegramApiCredentials
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import com.hitarashi.multibox.data.backup.BackupManager
 import com.hitarashi.multibox.data.backup.model.BackupTransferProgressUpdate
 import com.hitarashi.multibox.data.backup.model.BackupOperationType
@@ -64,7 +68,8 @@ data class SetupUiState(
     val telegramEditingPhone: Boolean = false,
     val telegramHasBuildCredentials: Boolean = false,
     val telegramIsBusy: Boolean = false,
-    val telegramInlineError: String? = null
+    val telegramInlineError: String? = null,
+    val telegramBot: TelegramBotSetupUiState = TelegramBotSetupUiState()
 ) {
     val allPermissionsGranted: Boolean
         get() {
@@ -76,8 +81,11 @@ data class SetupUiState(
     val telegramAuthenticated: Boolean
         get() = telegramAuthState is TelegramAuthState.Ready
 
+    val telegramBotConfigured: Boolean
+        get() = telegramBot.isConfigured
+
     val allSetupGatesSatisfied: Boolean
-        get() = allPermissionsGranted && telegramAuthenticated
+        get() = allPermissionsGranted && telegramAuthenticated && telegramBotConfigured
 }
 
 sealed interface SetupEvent {
@@ -93,8 +101,14 @@ class SetupViewModel @Inject constructor(
     private val backupManager: BackupManager,
     private val musicRepository: MusicRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
+    private val appleCatalogRepository: AppleCatalogRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private val botSetupStateHolder = TelegramBotSetupStateHolder(
+        appleCatalogRepository = appleCatalogRepository,
+        scope = viewModelScope
+    )
 
     private val _uiState = MutableStateFlow(SetupUiState())
     val uiState = _uiState.asStateFlow()
@@ -220,6 +234,12 @@ class SetupViewModel @Inject constructor(
         viewModelScope.launch {
             telegramAuthGateway.currentUser.collect { user ->
                 _uiState.update { it.copy(telegramUser = user) }
+            }
+        }
+
+        viewModelScope.launch {
+            botSetupStateHolder.state.collect { botState ->
+                _uiState.update { it.copy(telegramBot = botState) }
             }
         }
 
@@ -618,9 +638,26 @@ class SetupViewModel @Inject constructor(
 
     fun logoutTelegram() {
         runTelegramAction {
+            appleCatalogRepository.clearBotBinding()
             telegramAuthGateway.logout()
         }
     }
+
+    fun loadKnownTelegramBots() = botSetupStateHolder.loadKnownBots()
+
+    fun onBotSearchQueryChanged(query: String) = botSetupStateHolder.onSearchQueryChanged(query)
+
+    fun searchAndConnectTelegramBot() = botSetupStateHolder.searchAndConnectBot()
+
+    fun connectTelegramBot(bot: TelegramBotSummary) = botSetupStateHolder.connectBot(bot)
+
+    fun retryLastTelegramBot() = botSetupStateHolder.retryLastBot()
+
+    fun startSwitchTelegramBot() = botSetupStateHolder.startSwitchBot()
+
+    fun cancelSwitchTelegramBot() = botSetupStateHolder.cancelSwitchBot()
+
+    fun disconnectTelegramBot() = botSetupStateHolder.disconnectBot()
 
     private fun runTelegramAction(action: suspend () -> Result<Unit>) {
         if (_uiState.value.telegramIsBusy) return

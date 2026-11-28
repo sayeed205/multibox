@@ -5,12 +5,16 @@ import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
 import com.hitarashi.multibox.data.applemusic.PlatformAudioCodecSupport
+import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -30,6 +34,7 @@ class TelegramCatalogViewModelTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private val authState = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Ready)
+    private val bindingFlow = MutableStateFlow<TelegramBotBinding?>(null)
     private val tracksFlow = MutableStateFlow<List<AppleMusicTrackWithVariants>>(emptyList())
     private val cachedCountFlow = MutableStateFlow(0)
     private val variantCountFlow = MutableStateFlow(0)
@@ -38,6 +43,7 @@ class TelegramCatalogViewModelTest {
         every { authState } returns this@TelegramCatalogViewModelTest.authState
     }
     private val catalogRepository = mockk<AppleCatalogRepository> {
+        every { observeBotBinding() } returns bindingFlow
         every { observeCatalogTracks() } returns tracksFlow
         every { observeCachedTrackCount() } returns cachedCountFlow
         every { observeVariantCount() } returns variantCountFlow
@@ -67,10 +73,16 @@ class TelegramCatalogViewModelTest {
     }
 
     @Test
-    fun `restores selected chat, loads chats, syncs, retries missing metadata, and filters codecs`() = runTest {
+    fun `binds to bot assigned music channels, syncs, retries missing metadata, and filters codecs`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        bindingFlow.value = TelegramBotBinding(
+            bot = bot,
+            channels = listOf(
+                TelegramAssignedChannel(-1002L, TelegramChannelPurpose.MUSIC, "New Music"),
+                TelegramAssignedChannel(-1003L, TelegramChannelPurpose.MOVIES, "Cinema")
+            )
+        )
         coEvery { catalogRepository.getSelectedChat() } returns (-1001L to "Saved Music")
-        val chat = TelegramChatSummary(-1002L, "New Music", isChannel = true)
-        coEvery { catalogRepository.listAccessibleChats(60) } returns Result.success(listOf(chat))
         val syncReport = CatalogSyncReport(10, 8, 2, 5, 1)
         coEvery { catalogRepository.syncTelegramChat(-1002L, "New Music") } returns Result.success(syncReport)
         coEvery { catalogRepository.fetchMissingMetadata() } returns Triple(1, 0, 7)
@@ -88,22 +100,20 @@ class TelegramCatalogViewModelTest {
         vm.uiState.test {
             val initial = awaitItem()
             assertThat(initial.isTelegramConnected).isTrue()
-            assertThat(initial.dolbyEac3Supported).isTrue()
-            assertThat(initial.selectedChatId).isEqualTo(-1001L)
-            assertThat(initial.selectedChatTitle).isEqualTo("Saved Music")
+            assertThat(initial.botHandle).isEqualTo("@multibox_bot")
+            assertThat(initial.assignedMusicChannels).hasSize(1)
+            assertThat(initial.selectedChatId).isEqualTo(-1002L)
+            assertThat(initial.selectedChatTitle).isEqualTo("New Music")
             assertThat(initial.filteredTracks).hasSize(3)
 
-            vm.loadAccessibleChats()
-            assertThat(awaitItem().accessibleChats).containsExactly(chat)
-
-            vm.selectAndSyncChat(chat)
-            val synced = awaitItem()
+            vm.selectAndSyncAssignedChannel(TelegramChatSummary(-1002L, "New Music", isChannel = true))
+            val synced = expectMostRecentItem()
             assertThat(synced.selectedChatId).isEqualTo(-1002L)
             assertThat(synced.lastSyncReport).isEqualTo(syncReport)
             assertThat(synced.isSyncingCatalog).isFalse()
 
             vm.retryMissingMetadata()
-            val retried = awaitItem()
+            val retried = expectMostRecentItem()
             assertThat(retried.lastSyncReport?.fetchedFromApple).isEqualTo(1)
             assertThat(retried.lastSyncReport?.cachedHits).isEqualTo(7)
 
@@ -128,7 +138,6 @@ class TelegramCatalogViewModelTest {
     @Test
     fun `resync and failures surface and clear errorMessage`() = runTest {
         coEvery { catalogRepository.getSelectedChat() } returns null
-        coEvery { catalogRepository.listAccessibleChats(60) } returns Result.failure(IllegalStateException("offline"))
         coEvery { catalogRepository.syncTelegramChat(any(), any()) } returns Result.failure(IllegalStateException("sync failed"))
         coEvery { catalogRepository.fetchMissingMetadata() } throws RuntimeException("rate limited")
 
@@ -137,27 +146,17 @@ class TelegramCatalogViewModelTest {
         vm.uiState.test {
             awaitItem()
 
-            // No-op resync when selectedChatId is null
             vm.resyncSelectedChat()
             expectNoEvents()
 
-            vm.loadAccessibleChats()
-            assertThat(awaitItem().errorMessage).isEqualTo("offline")
-
-            vm.dismissError()
-            assertThat(awaitItem().errorMessage).isNull()
-
-            vm.selectAndSyncChat(TelegramChatSummary(-5L, "Broken", true))
-            assertThat(awaitItem().errorMessage).isEqualTo("sync failed")
-
-            vm.resyncSelectedChat()
-            expectNoEvents() // still "sync failed" error text or re-emitted with same state
+            vm.selectAndSyncAssignedChannel(TelegramChatSummary(-5L, "Broken", true))
+            assertThat(expectMostRecentItem().errorMessage).isEqualTo("sync failed")
 
             vm.dismissError()
             assertThat(awaitItem().errorMessage).isNull()
 
             vm.retryMissingMetadata()
-            assertThat(awaitItem().errorMessage).isEqualTo("rate limited")
+            assertThat(expectMostRecentItem().errorMessage).isEqualTo("rate limited")
             cancelAndIgnoreRemainingEvents()
         }
     }

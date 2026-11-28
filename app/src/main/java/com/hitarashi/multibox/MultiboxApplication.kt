@@ -77,6 +77,9 @@ class MultiboxApplication : Application(), ImageLoaderFactory, Configuration.Pro
     @Inject
     lateinit var songMetadataEditor: dagger.Lazy<SongMetadataEditor>
 
+    @Inject
+    lateinit var telegramChannelNotificationCoordinator: dagger.Lazy<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator>
+
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
@@ -140,6 +143,8 @@ class MultiboxApplication : Application(), ImageLoaderFactory, Configuration.Pro
         m3uSyncCoordinator.get().start()
 
         updateCheckScheduler.get().start()
+
+        telegramChannelNotificationCoordinator.get().start(startupScope)
 
         advancedPerformanceDiagnosticsController.get().start(startupScope)
 

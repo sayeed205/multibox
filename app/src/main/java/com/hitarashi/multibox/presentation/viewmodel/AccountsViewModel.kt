@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import com.hitarashi.multibox.data.listenbrainz.InvalidServerUrlException
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzProfileStats
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
@@ -76,6 +80,7 @@ data class AccountsUiState(
     val listenBrainz: ListenBrainzUiModel? = null,
     val isTelegramConnected: Boolean = false,
     val telegramAccountLabel: String? = null,
+    val telegramUser: TelegramSessionUser? = null,
     val cachedAppleTracksCount: Int = 0,
     val cachedTelegramVariantsCount: Int = 0
 )
@@ -87,6 +92,12 @@ class AccountsViewModel @Inject constructor(
     private val telegramAuthGateway: TelegramAuthGateway,
     private val appleCatalogRepository: AppleCatalogRepository
 ) : ViewModel() {
+
+    private val botSetupStateHolder = TelegramBotSetupStateHolder(
+        appleCatalogRepository = appleCatalogRepository,
+        scope = viewModelScope
+    )
+    val botSetupState: StateFlow<TelegramBotSetupUiState> = botSetupStateHolder.state
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
 
@@ -190,10 +201,27 @@ class AccountsViewModel @Inject constructor(
             listenBrainz = listenBrainz,
             isTelegramConnected = tgAuthState is TelegramAuthState.Ready,
             telegramAccountLabel = tgUser?.displayName,
+            telegramUser = tgUser,
             cachedAppleTracksCount = counts.first,
             cachedTelegramVariantsCount = counts.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    fun loadKnownBots() = botSetupStateHolder.loadKnownBots()
+
+    fun onBotSearchQueryChanged(query: String) = botSetupStateHolder.onSearchQueryChanged(query)
+
+    fun searchAndConnectBot() = botSetupStateHolder.searchAndConnectBot()
+
+    fun connectBot(bot: TelegramBotSummary) = botSetupStateHolder.connectBot(bot)
+
+    fun retryLastBot() = botSetupStateHolder.retryLastBot()
+
+    fun startSwitchBot() = botSetupStateHolder.startSwitchBot()
+
+    fun cancelSwitchBot() = botSetupStateHolder.cancelSwitchBot()
+
+    fun disconnectBot() = botSetupStateHolder.disconnectBot()
 
     fun logout(service: ExternalServiceAccount) {
         if (service in loggingOutServices.value) return

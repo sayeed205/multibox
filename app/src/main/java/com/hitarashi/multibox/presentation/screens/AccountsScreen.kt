@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -52,6 +53,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,6 +104,8 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzProfileStats
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.TelegramBotPickerContent
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import com.hitarashi.multibox.presentation.viewmodel.AccountsViewModel
 import com.hitarashi.multibox.presentation.viewmodel.ExternalAccountUiModel
 import com.hitarashi.multibox.presentation.viewmodel.ExternalServiceAccount
@@ -109,6 +118,7 @@ import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlinx.collections.immutable.ImmutableList
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
     onBackClick: () -> Unit,
@@ -117,8 +127,10 @@ fun AccountsScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val botSetupState by viewModel.botSetupState.collectAsStateWithLifecycle()
     val listenBrainzConnectState by viewModel.listenBrainzConnectState.collectAsStateWithLifecycle()
     var showListenBrainzDialog by remember { mutableStateOf(false) }
+    var showBotManagerSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(listenBrainzConnectState) {
         if (listenBrainzConnectState == ListenBrainzConnectState.Success) {
@@ -215,8 +227,13 @@ fun AccountsScreen(
                 TelegramCatalogSummaryCard(
                     isConnected = uiState.isTelegramConnected,
                     accountLabel = uiState.telegramAccountLabel,
+                    botSetupState = botSetupState,
                     cachedTracksCount = uiState.cachedAppleTracksCount,
                     cachedVariantsCount = uiState.cachedTelegramVariantsCount,
+                    onManageBot = {
+                        viewModel.loadKnownBots()
+                        showBotManagerSheet = true
+                    },
                     onOpenCatalog = onOpenTelegramCatalog
                 )
             }
@@ -307,6 +324,42 @@ fun AccountsScreen(
                 }
             )
         }
+
+        if (showBotManagerSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showBotManagerSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 620.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Multibox Telegram Bot",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TelegramBotPickerContent(
+                        botState = botSetupState,
+                        currentUser = uiState.telegramUser,
+                        onSearchQueryChanged = viewModel::onBotSearchQueryChanged,
+                        onSearchAndConnect = viewModel::searchAndConnectBot,
+                        onConnectBot = viewModel::connectBot,
+                        onRetryConnect = viewModel::retryLastBot,
+                        onRefreshKnownBots = viewModel::loadKnownBots,
+                        onStartSwitchBot = viewModel::startSwitchBot,
+                        onCancelSwitchBot = viewModel::cancelSwitchBot,
+                        onDisconnectBot = viewModel::disconnectBot
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -314,8 +367,10 @@ fun AccountsScreen(
 private fun TelegramCatalogSummaryCard(
     isConnected: Boolean,
     accountLabel: String?,
+    botSetupState: TelegramBotSetupUiState,
     cachedTracksCount: Int,
     cachedVariantsCount: Int,
+    onManageBot: () -> Unit,
     onOpenCatalog: () -> Unit
 ) {
     Card(
@@ -350,15 +405,20 @@ private fun TelegramCatalogSummaryCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Telegram & Apple Music",
+                        text = "Multibox Bot & Channels",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    val botSubtitle = botSetupState.binding?.let { b ->
+                        val handle = b.bot.username?.let { "@$it" } ?: b.bot.title
+                        val types = b.channels.map { it.purpose.displayLabel }.distinct().joinToString(" • ")
+                        "$handle • $types"
+                    }
                     Text(
-                        text = if (isConnected) {
-                            accountLabel?.let { "Connected as $it" } ?: "Telegram active"
-                        } else {
-                            "Sign in to sync channel tracks & metadata"
+                        text = when {
+                            botSubtitle != null -> botSubtitle
+                            isConnected -> accountLabel?.let { "Connected as $it • Bot pending" } ?: "Telegram active • Bot pending"
+                            else -> "Sign in to link Music, Movies & Comics channels"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -373,28 +433,47 @@ private fun TelegramCatalogSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatTile(
-                    title = "Apple Tracks",
-                    value = cachedTracksCount.toString(),
+                    title = "Channels",
+                    value = (botSetupState.binding?.channels?.size ?: 0).toString(),
                     modifier = Modifier.weight(1f)
                 )
                 StatTile(
-                    title = "Codec Variants",
-                    value = cachedVariantsCount.toString(),
+                    title = "Synced Songs",
+                    value = cachedTracksCount.toString(),
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            FilledTonalButton(
-                onClick = onOpenCatalog,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Open Catalog & Sync")
+                OutlinedButton(
+                    onClick = onManageBot,
+                    enabled = isConnected,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SmartToy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (botSetupState.binding != null) "Manage Bot" else "Connect Bot")
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenCatalog,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Music Sync")
+                }
             }
         }
     }

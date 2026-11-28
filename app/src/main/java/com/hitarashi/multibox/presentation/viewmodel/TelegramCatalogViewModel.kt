@@ -6,6 +6,7 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
@@ -31,10 +32,10 @@ enum class CatalogCodecFilter(val label: String) {
 
 data class TelegramCatalogUiState(
     val isTelegramConnected: Boolean = false,
+    val botHandle: String? = null,
     val selectedChatId: Long? = null,
     val selectedChatTitle: String? = null,
-    val accessibleChats: List<TelegramChatSummary> = emptyList(),
-    val isLoadingChats: Boolean = false,
+    val assignedMusicChannels: List<TelegramChatSummary> = emptyList(),
     val isSyncingCatalog: Boolean = false,
     val dolbyEac3Supported: Boolean = false,
     val codecFilter: CatalogCodecFilter = CatalogCodecFilter.ALL,
@@ -50,8 +51,6 @@ data class TelegramCatalogUiState(
 private data class CatalogControlState(
     val selectedChatId: Long? = null,
     val selectedChatTitle: String? = null,
-    val accessibleChats: List<TelegramChatSummary> = emptyList(),
-    val isLoadingChats: Boolean = false,
     val isSyncingCatalog: Boolean = false,
     val codecFilter: CatalogCodecFilter = CatalogCodecFilter.ALL,
     val lastSyncReport: CatalogSyncReport? = null,
@@ -69,12 +68,25 @@ class TelegramCatalogViewModel @Inject constructor(
     private val controlState = MutableStateFlow(CatalogControlState())
 
     val uiState: StateFlow<TelegramCatalogUiState> = combine(
-        telegramAuthGateway.authState,
-        catalogRepository.observeCatalogTracks(),
+        combine(
+            telegramAuthGateway.authState,
+            catalogRepository.observeBotBinding(),
+            catalogRepository.observeCatalogTracks()
+        ) { authState, binding, tracks -> Triple(authState, binding, tracks) },
         catalogRepository.observeCachedTrackCount(),
         catalogRepository.observeVariantCount(),
         controlState
-    ) { authState, tracks, cachedCount, variantCount, ctrl ->
+    ) { (authState, binding, tracks), cachedCount, variantCount, ctrl ->
+        val assignedMusic = binding?.channels
+            .orEmpty()
+            .filter { it.purpose == TelegramChannelPurpose.MUSIC }
+            .map { TelegramChatSummary(chatId = it.chatId, title = it.title, isChannel = true) }
+
+        val resolvedChat = assignedMusic.firstOrNull { it.chatId == ctrl.selectedChatId }
+            ?: assignedMusic.firstOrNull()
+        val effectiveChatId = resolvedChat?.chatId ?: ctrl.selectedChatId
+        val effectiveChatTitle = resolvedChat?.title ?: ctrl.selectedChatTitle
+
         val filtered = when (ctrl.codecFilter) {
             CatalogCodecFilter.ALL -> tracks
             CatalogCodecFilter.ATMOS -> tracks.filter { track ->
@@ -91,10 +103,10 @@ class TelegramCatalogViewModel @Inject constructor(
 
         TelegramCatalogUiState(
             isTelegramConnected = authState is TelegramAuthState.Ready,
-            selectedChatId = ctrl.selectedChatId,
-            selectedChatTitle = ctrl.selectedChatTitle,
-            accessibleChats = ctrl.accessibleChats,
-            isLoadingChats = ctrl.isLoadingChats,
+            botHandle = binding?.bot?.username?.let { "@$it" } ?: binding?.bot?.title,
+            selectedChatId = effectiveChatId,
+            selectedChatTitle = effectiveChatTitle,
+            assignedMusicChannels = assignedMusic,
             isSyncingCatalog = ctrl.isSyncingCatalog,
             dolbyEac3Supported = dolbySupported,
             codecFilter = ctrl.codecFilter,
@@ -119,27 +131,7 @@ class TelegramCatalogViewModel @Inject constructor(
         }
     }
 
-    fun loadAccessibleChats() {
-        if (controlState.value.isLoadingChats) return
-        viewModelScope.launch {
-            controlState.update { it.copy(isLoadingChats = true, errorMessage = null) }
-            catalogRepository.listAccessibleChats(limit = 60).fold(
-                onSuccess = { chats ->
-                    controlState.update { it.copy(isLoadingChats = false, accessibleChats = chats) }
-                },
-                onFailure = { err ->
-                    controlState.update {
-                        it.copy(
-                            isLoadingChats = false,
-                            errorMessage = err.localizedMessage ?: "Unable to load Telegram chats."
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun selectAndSyncChat(chat: TelegramChatSummary) {
+    fun selectAndSyncAssignedChannel(chat: TelegramChatSummary) {
         viewModelScope.launch {
             controlState.update {
                 it.copy(
@@ -168,9 +160,10 @@ class TelegramCatalogViewModel @Inject constructor(
     }
 
     fun resyncSelectedChat() {
-        val chatId = controlState.value.selectedChatId ?: return
-        val title = controlState.value.selectedChatTitle ?: "Telegram Channel"
-        selectAndSyncChat(TelegramChatSummary(chatId = chatId, title = title, isChannel = true))
+        val current = uiState.value
+        val chatId = current.selectedChatId ?: return
+        val title = current.selectedChatTitle ?: "Music Channel"
+        selectAndSyncAssignedChannel(TelegramChatSummary(chatId = chatId, title = title, isChannel = true))
     }
 
     fun retryMissingMetadata() {
