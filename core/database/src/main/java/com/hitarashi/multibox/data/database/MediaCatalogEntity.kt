@@ -196,3 +196,42 @@ data class MediaTitleWithEpisodesRelation(
     )
     val progress: List<MediaWatchProgressEntity>
 )
+
+@Entity(
+    tableName = "pending_media_scrobbles",
+    indices = [
+        Index(value = ["provider", "created_at_ms"])
+    ]
+)
+data class PendingMediaScrobbleEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    @ColumnInfo(name = "provider")
+    val provider: String,
+    @ColumnInfo(name = "media_type")
+    val mediaType: String,
+    @ColumnInfo(name = "tmdb_id")
+    val tmdbId: String? = null,
+    @ColumnInfo(name = "imdb_id")
+    val imdbId: String? = null,
+    @ColumnInfo(name = "anilist_id")
+    val anilistId: String? = null,
+    @ColumnInfo(name = "mal_id")
+    val malId: String? = null,
+    @ColumnInfo(name = "tvdb_id")
+    val tvdbId: String? = null,
+    @ColumnInfo(name = "season_number")
+    val seasonNumber: Int = 0,
+    @ColumnInfo(name = "episode_number")
+    val episodeNumber: Int = 0,
+    @ColumnInfo(name = "progress_percent")
+    val progressPercent: Float = 100f,
+    @ColumnInfo(name = "watched_at_epoch_sec")
+    val watchedAtEpochSec: Long,
+    @ColumnInfo(name = "is_completed")
+    val isCompleted: Boolean = true,
+    @ColumnInfo(name = "attempts", defaultValue = "0")
+    val attempts: Int = 0,
+    @ColumnInfo(name = "created_at_ms")
+    val createdAtMs: Long
+)

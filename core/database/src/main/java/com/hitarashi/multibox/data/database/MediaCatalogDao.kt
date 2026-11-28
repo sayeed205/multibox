@@ -68,4 +68,16 @@ interface MediaCatalogDao {
 
     @Query("SELECT * FROM telegram_media_streams WHERE title_key = :titleKey AND kind = 'font'")
     suspend fun getFontStreamsForTitle(titleKey: String): List<TelegramMediaStreamEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun enqueuePendingScrobble(item: PendingMediaScrobbleEntity): Long
+
+    @Query("SELECT * FROM pending_media_scrobbles ORDER BY created_at_ms ASC LIMIT :limit")
+    suspend fun getPendingScrobbles(limit: Int = 50): List<PendingMediaScrobbleEntity>
+
+    @Query("DELETE FROM pending_media_scrobbles WHERE id = :id")
+    suspend fun deletePendingScrobble(id: Long)
+
+    @Query("UPDATE pending_media_scrobbles SET attempts = attempts + 1 WHERE id = :id")
+    suspend fun incrementPendingScrobbleAttempts(id: Long)
 }

@@ -192,6 +192,7 @@ dependencies {
     implementation(project(":core:dsp"))
     implementation(project(":core:lyrics"))
     implementation(project(":core:telegram"))
+    implementation(project(":core:clients"))
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.profileinstaller)
     "baselineProfile"(project(":baselineprofile"))

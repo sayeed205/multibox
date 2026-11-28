@@ -1,6 +1,8 @@
 package com.hitarashi.multibox.data.video
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.clients.MediaMetadataClient
+import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
@@ -32,7 +34,7 @@ class VideoCatalogRepositoryTest {
         val gateway = mockk<TelegramMediaCatalogGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
         val tokenStore = mockk<AppleMusicTokenStore>()
-        val resolver = mockk<MediaMetadataResolver>()
+        val resolver = mockk<MediaMetadataClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
         }
@@ -119,13 +121,15 @@ class VideoCatalogRepositoryTest {
             MediaEpisodeEntity("anilist:16498|s1e1", "anilist:16498", 1, 1)
         )
         coEvery {
-            resolver.resolveMetadata(VideoMediaType.ANIME, MediaExternalIds(tmdb = "1429", anilist = "16498"), setOf(1))
-        } returns ResolvedMediaMetadata(
-            title = "Attack on Titan",
-            posterUrl = "https://cdn.anilist.co/poster.jpg"
+            resolver.resolveMedia(VideoMediaType.ANIME, MediaExternalIds(tmdb = "1429", anilist = "16498"), setOf(1))
+        } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "Attack on Titan",
+                posterUrl = "https://cdn.anilist.co/poster.jpg"
+            )
         )
 
-        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs)
+        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
         val report = repo.syncAssignedVideoChannels().getOrThrow()
 
         assertThat(report.scannedChannels).isEqualTo(3)

@@ -1,5 +1,7 @@
 package com.hitarashi.multibox.data.video
 
+import com.hitarashi.multibox.core.clients.MediaMetadataClient
+import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
@@ -96,8 +98,9 @@ class VideoCatalogRepository @Inject constructor(
     private val telegramGateway: TelegramMediaCatalogGateway,
     private val mediaCatalogDao: MediaCatalogDao,
     private val tokenStore: AppleMusicTokenStore,
-    private val metadataResolver: MediaMetadataResolver,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val metadataClient: MediaMetadataClient,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val scrobbleCoordinator: MediaScrobbleCoordinator
 ) {
     private val syncMutex = Mutex()
 
@@ -224,7 +227,7 @@ class VideoCatalogRepository @Inject constructor(
                 .ifEmpty { listOf(1) }
                 .toSet()
 
-            val meta = metadataResolver.resolveMetadata(type, ids, seasonsNeeded) ?: continue
+            val meta = metadataClient.resolveMedia(type, ids, seasonsNeeded).getOrNull() ?: continue
             val mergedIds = MediaExternalIds(
                 tmdb = meta.tmdbId ?: entity.tmdbId,
                 imdb = meta.imdbId ?: entity.imdbId,
@@ -305,6 +308,33 @@ class VideoCatalogRepository @Inject constructor(
                 preferredSubLang = preferredSubLang ?: existing?.preferredSubLang
             )
         )
+        if (watched && scrobbleCoordinator != null) {
+            val title = mediaCatalogDao.getTitleByKey(titleKey)
+            val mediaType = title?.let { VideoMediaType.fromWire(it.mediaType) }
+            if (title != null && mediaType != null) {
+                scrobbleCoordinator.enqueueScrobble(
+                    MediaScrobbleEvent(
+                        type = mediaType,
+                        ids = MediaExternalIds(
+                            tmdb = title.tmdbId,
+                            imdb = title.imdbId,
+                            anilist = title.anilistId,
+                            mal = title.malId,
+                            tvdb = title.tvdbId
+                        ),
+                        seasonNumber = seasonNumber,
+                        episodeNumber = episodeNumber,
+                        progressPercent = if (durationMs > 0L) {
+                            (positionMs.toFloat() / durationMs.toFloat() * 100f).coerceIn(0f, 100f)
+                        } else {
+                            100f
+                        },
+                        watchedAtEpochSec = System.currentTimeMillis() / 1000L,
+                        isCompleted = true
+                    )
+                )
+            }
+        }
     }
 
     suspend fun resolvePlaybackBundle(
