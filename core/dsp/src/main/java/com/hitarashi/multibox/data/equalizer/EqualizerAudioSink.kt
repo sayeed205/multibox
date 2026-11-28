@@ -26,11 +26,13 @@ import kotlin.math.roundToLong
 class EqualizerAudioSink(
     sink: AudioSink,
     private val settings: StateFlow<AudioEffectsSettings>,
+    private val spectrumTap: LiveAudioSpectrumTap? = null,
 ) : ForwardingAudioSink(sink) {
 
     private val dsp = EqualizerDsp()
     private var encoding = C.ENCODING_INVALID // ENCODING_INVALID: pass input through
     private var channelCount = 0
+    private var sampleRate = 0
     private var samples = DoubleArray(0)
     private var processed: ByteBuffer = ByteBuffer.allocateDirect(0)
 
@@ -45,12 +47,22 @@ class EqualizerAudioSink(
             inputFormat.channelCount > 0
         encoding = if (isPcm) inputFormat.pcmEncoding else C.ENCODING_INVALID
         channelCount = inputFormat.channelCount
+        sampleRate = inputFormat.sampleRate
         if (isPcm) dsp.configure(inputFormat.sampleRate, channelCount)
         super.configure(audioSinkConfig)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val forwarded = if (buffer === pendingInput) pendingForwarded!! else prepare(buffer)
+        val isRetry = buffer === pendingInput
+        val forwarded = if (isRetry) pendingForwarded!! else prepare(buffer)
+        if (!isRetry && encoding != C.ENCODING_INVALID) {
+            spectrumTap?.onPcmBuffer(
+                buffer = forwarded,
+                encoding = encoding,
+                channelCount = channelCount,
+                sampleRateHz = sampleRate
+            )
+        }
         pendingInput = buffer
         pendingForwarded = forwarded
         if (!super.handleBuffer(forwarded, presentationTimeUs, encodedAccessUnitCount)) return false
@@ -63,11 +75,13 @@ class EqualizerAudioSink(
     override fun flush() {
         super.flush()
         clearPending()
+        spectrumTap?.reset()
     }
 
     override fun reset() {
         super.reset()
         clearPending()
+        spectrumTap?.reset()
     }
 
     private fun clearPending() {

@@ -25,6 +25,10 @@ class EqualizerManager @Inject constructor(
     private val _settings = MutableStateFlow(AudioEffectsSettings())
     val settings: StateFlow<AudioEffectsSettings> = _settings.asStateFlow()
 
+    /** Real-time 19-band PCM spectrum sampled while playback audio passes through [EqualizerAudioSink]. */
+    val liveSpectrumTap = LiveAudioSpectrumTap()
+    val liveSpectrumFlow: StateFlow<FloatArray> = liveSpectrumTap.spectrumFlow
+
     private val restoreLock = Mutex()
     private var restored = false
 

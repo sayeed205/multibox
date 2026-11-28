@@ -1180,7 +1180,11 @@ class DualPlayerEngine @Inject constructor(
                 // EqualizerAudioSink wraps it so 64-bit software DSP works on all outputs (including
                 // exclusive USB DAC) and passes PCM through bit-exact when effects are neutral/off.
                 val usbAwareSink = DirectUsbAudioSink(sink, usbDirectDacManager)
-                return EqualizerAudioSink(usbAwareSink, equalizerManager.settings)
+                return EqualizerAudioSink(
+                    sink = usbAwareSink,
+                    settings = equalizerManager.settings,
+                    spectrumTap = equalizerManager.liveSpectrumTap
+                )
             }
 
             override fun buildVideoRenderers(
