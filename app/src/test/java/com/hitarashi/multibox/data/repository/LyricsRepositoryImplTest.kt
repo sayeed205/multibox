@@ -2,6 +2,13 @@ package com.hitarashi.multibox.data.repository
 
 import android.content.Context
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.lyrics.LyricsProviderId
+import com.hitarashi.multibox.core.lyrics.LyricsTimingTier
+import com.hitarashi.multibox.core.lyrics.LyricsTrackQuery
+import com.hitarashi.multibox.core.lyrics.RemoteLyricsCandidate
+import com.hitarashi.multibox.core.lyrics.RemoteLyricsProvider
+import com.hitarashi.multibox.data.database.AppleCatalogDao
+import com.hitarashi.multibox.data.database.AppleTrackEntity
 import com.hitarashi.multibox.data.database.LyricsEntity
 import com.hitarashi.multibox.data.database.LyricsDao
 import com.hitarashi.multibox.data.model.Lyrics
@@ -27,11 +34,19 @@ import org.junit.jupiter.api.Test
 class LyricsRepositoryImplTest {
 
     @Test
-    fun getLyrics_returnsSongLyricsBeforeNeedingStorageRead() = runTest {
+    fun getLyrics_ignoresLegacyEmbeddedSongLyricsAndFetchesOnline() = runTest {
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(12L) } returns null
+        coEvery { apiService.searchLyrics(any(), any(), any(), any()) } returns arrayOf(
+            lrcResponse(name = "Track", artistName = "Artist", duration = 180.0).copy(
+                syncedLyrics = "[00:01.00]Online fresh line"
+            )
+        )
         val repository = LyricsRepositoryImpl(
-            context = mockk<Context>(relaxed = true),
-            lrcLibApiService = mockk<LrcLibApiService>(relaxed = true),
-            lyricsDao = mockk<LyricsDao>(relaxed = true),
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = lyricsDao,
             okHttpClient = mockk<OkHttpClient>(relaxed = true),
             userPreferencesRepository = userPreferencesRepository()
         )
@@ -46,27 +61,35 @@ class LyricsRepositoryImplTest {
             contentUriString = "",
             albumArtUriString = null,
             duration = 180_000L,
-            lyrics = "[00:01.00]Hello again",
+            lyrics = "[00:01.00]Embedded tag line",
             mimeType = "audio/mpeg",
             bitrate = 320_000,
             sampleRate = 44_100
         )
 
-        val lyrics = repository.getLyrics(song, LyricsSourcePreference.EMBEDDED_FIRST)
+        val lyrics = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
 
         assertThat(lyrics).isNotNull()
-        assertThat(lyrics!!.areFromRemote).isFalse()
-        assertThat(lyrics.synced).isNotEmpty()
-        assertThat(lyrics.synced!!.first().line).isEqualTo("Hello again")
+        assertThat(lyrics!!.areFromRemote).isTrue()
+        assertThat(lyrics.synced!!.first().line).isEqualTo("Online fresh line")
+        coVerify(atLeast = 1) { apiService.searchLyrics(any(), any(), any(), any()) }
     }
 
     @Test
-    fun getLyrics_apiFirst_usesStoredLyricsBeforeCallingLrcLib() = runTest {
+    fun getLyrics_returnsRoomCachedLyricsBeforeCallingOnlineProviders() = runTest {
         val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(45L) } returns LyricsEntity(
+            songId = 45L,
+            content = "[00:01.00]Cached online line",
+            isSynced = true,
+            source = "betterlyrics",
+            timingTier = LyricsTimingTier.WORD_SYNCED.tierValue
+        )
         val repository = LyricsRepositoryImpl(
-            context = mockk<Context>(relaxed = true),
+            context = testContext(),
             lrcLibApiService = apiService,
-            lyricsDao = mockk<LyricsDao>(relaxed = true),
+            lyricsDao = lyricsDao,
             okHttpClient = mockk<OkHttpClient>(relaxed = true),
             userPreferencesRepository = userPreferencesRepository()
         )
@@ -81,7 +104,7 @@ class LyricsRepositoryImplTest {
             contentUriString = "",
             albumArtUriString = null,
             duration = 180_000L,
-            lyrics = "These lyrics are already saved",
+            lyrics = "Ignored embedded lyrics",
             mimeType = "audio/mpeg",
             bitrate = 320_000,
             sampleRate = 44_100
@@ -90,8 +113,8 @@ class LyricsRepositoryImplTest {
         val lyrics = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
 
         assertThat(lyrics).isNotNull()
-        assertThat(lyrics!!.plain).containsExactly("These lyrics are already saved")
-        assertThat(lyrics.areFromRemote).isFalse()
+        assertThat(lyrics!!.synced!!.single().line).isEqualTo("Cached online line")
+        assertThat(lyrics.providerName).isEqualTo("BetterLyrics")
         coVerify(exactly = 0) { apiService.searchLyrics(any(), any(), any(), any()) }
         coVerify(exactly = 0) { apiService.getLyrics(any(), any(), any(), any()) }
     }
@@ -199,7 +222,8 @@ class LyricsRepositoryImplTest {
         val result = repository.fetchFromRemote(song)
 
         assertThat(result.isFailure).isTrue()
-        coVerify(exactly = 0) { lyricsDao.insert(any()) }
+        coVerify(exactly = 0) { lyricsDao.insert(match { it.content.isNotBlank() }) }
+        coVerify(exactly = 1) { lyricsDao.insert(match { it.source == LyricsEntity.SOURCE_NOT_FOUND }) }
     }
 
     @Test
@@ -233,7 +257,8 @@ class LyricsRepositoryImplTest {
         val result = repository.fetchFromRemote(song)
 
         assertThat(result.isFailure).isTrue()
-        coVerify(exactly = 0) { lyricsDao.insert(any()) }
+        coVerify(exactly = 0) { lyricsDao.insert(match { it.content.isNotBlank() }) }
+        coVerify(exactly = 1) { lyricsDao.insert(match { it.source == LyricsEntity.SOURCE_NOT_FOUND }) }
     }
 
     @Test
@@ -415,9 +440,9 @@ class LyricsRepositoryImplTest {
     }
 
     @Test
-    fun getLyrics_replacesDamagedStoredLyricsWithACleanLrcFileNextToTheSong() = runTest {
+    fun getLyrics_ignoresSidecarLrcFilesInOnlineOnlyMode() = runTest {
         val musicDir = Files.createTempDirectory("multibox-music").toFile()
-        File(musicDir, "Mua Thu.lrc").writeText("[00:01.00]Anh vẫn nhớ thân em")
+        File(musicDir, "Mua Thu.lrc").writeText("[00:01.00]Sidecar file line")
         val apiService = mockk<LrcLibApiService>(relaxed = true)
         val lyricsDao = mockk<LyricsDao>(relaxed = true)
         coEvery { lyricsDao.getLyrics(132L) } returns null
@@ -426,7 +451,7 @@ class LyricsRepositoryImplTest {
             lrcLibApiService = apiService,
             lyricsDao = lyricsDao,
             okHttpClient = mockk<OkHttpClient>(relaxed = true),
-            userPreferencesRepository = userPreferencesRepository()
+            userPreferencesRepository = userPreferencesRepository(externalLyricsEnabled = false)
         )
         val song = testSong(
             id = "132",
@@ -434,12 +459,121 @@ class LyricsRepositoryImplTest {
             artist = "Sài Gòn Echo",
             path = File(musicDir, "Mua Thu.flac").path,
             duration = 180_000L
-        ).copy(lyrics = "[00:01.00]Anh v�n nh? th�n em")
+        ).copy(lyrics = "[00:01.00]Embedded line")
 
         val lyrics = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
 
-        assertThat(lyrics!!.synced!!.single().line).isEqualTo("Anh vẫn nhớ thân em")
+        assertThat(lyrics).isNull()
         coVerify(exactly = 0) { apiService.searchLyrics(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun getLyrics_enrichesTelegramQueryFromAppleCatalogAndSkipsRepeatMissWithinTtl() = runTest {
+        val appleCatalogDao = mockk<AppleCatalogDao>(relaxed = true)
+        coEvery { appleCatalogDao.findTrackByTelegramMessage(-100777L, 55L) } returns AppleTrackEntity(
+            trackId = "am-55",
+            title = "Clean Apple Title",
+            artistName = "Clean Apple Artist",
+            albumName = "Clean Apple Album",
+            durationMs = 215_000L
+        )
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        var savedMiss: LyricsEntity? = null
+        coEvery { lyricsDao.getLyrics(900L) } answers { savedMiss }
+        coEvery { lyricsDao.insert(any()) } answers { savedMiss = firstArg<LyricsEntity>() }
+
+        val capturedQueries = mutableListOf<LyricsTrackQuery>()
+        val emptyProvider = object : RemoteLyricsProvider {
+            override val id = LyricsProviderId.BETTER_LYRICS
+            override suspend fun fetchCandidates(query: LyricsTrackQuery, limit: Int): List<RemoteLyricsCandidate> {
+                capturedQueries += query
+                return emptyList()
+            }
+        }
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = mockk<LrcLibApiService>(relaxed = true),
+            lyricsDao = lyricsDao,
+            appleCatalogDao = appleCatalogDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            userPreferencesRepository = userPreferencesRepository(
+                providerOrder = listOf(LyricsProviderId.BETTER_LYRICS),
+                enabledProviders = setOf(LyricsProviderId.BETTER_LYRICS)
+            ),
+            nowMs = { 10_000L },
+            customRemoteProviders = listOf(emptyProvider)
+        )
+        val tgSong = Song(
+            id = "900",
+            title = "01 - messy_filename.m4a",
+            artist = "Unknown Artist",
+            artistId = 1L,
+            album = "",
+            albumId = 1L,
+            path = "",
+            contentUriString = "tg://chat/-100777/msg/55?file=9",
+            albumArtUriString = null,
+            duration = 215_000L,
+            mimeType = "audio/mp4",
+            bitrate = 1600_000,
+            sampleRate = 48_000
+        )
+
+        assertThat(repository.getLyrics(tgSong)).isNull()
+        assertThat(capturedQueries).hasSize(1)
+        assertThat(capturedQueries.single().title).isEqualTo("Clean Apple Title")
+        assertThat(capturedQueries.single().artist).isEqualTo("Clean Apple Artist")
+        assertThat(savedMiss?.source).isEqualTo(LyricsEntity.SOURCE_NOT_FOUND)
+
+        assertThat(repository.getLyrics(tgSong)).isNull()
+        assertThat(capturedQueries).hasSize(1)
+    }
+
+    @Test
+    fun getLyricsWithUpdates_upgradesFromLineSyncedToWordSyncedAndCachesWinner() = runTest {
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(901L) } returns null
+        val savedRows = mutableListOf<LyricsEntity>()
+        coEvery { lyricsDao.insert(any()) } answers { savedRows += firstArg<LyricsEntity>() }
+
+        val fastLine = object : RemoteLyricsProvider {
+            override val id = LyricsProviderId.LRCLIB
+            override suspend fun fetchCandidates(query: LyricsTrackQuery, limit: Int) = listOf(
+                RemoteLyricsCandidate(id, "LRCLIB", "[00:01.00]Fast line")
+            )
+        }
+        val wordTtml = object : RemoteLyricsProvider {
+            override val id = LyricsProviderId.BETTER_LYRICS
+            override suspend fun fetchCandidates(query: LyricsTrackQuery, limit: Int) = listOf(
+                RemoteLyricsCandidate(
+                    id,
+                    "BetterLyrics",
+                    """<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Word</span> <span begin="00:02.000" end="00:03.000">sync</span></p></div></body></tt>"""
+                )
+            )
+        }
+
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = mockk<LrcLibApiService>(relaxed = true),
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            userPreferencesRepository = userPreferencesRepository(
+                providerOrder = listOf(LyricsProviderId.LRCLIB, LyricsProviderId.BETTER_LYRICS),
+                enabledProviders = setOf(LyricsProviderId.LRCLIB, LyricsProviderId.BETTER_LYRICS)
+            ),
+            customRemoteProviders = listOf(fastLine, wordTtml)
+        )
+
+        val result = repository.getLyricsWithUpdates(
+            testSong(id = "901", title = "Song", artist = "Artist", duration = 180_000L)
+        )
+
+        assertThat(result).isNotNull()
+        assertThat(result!!.providerName).isEqualTo("BetterLyrics")
+        assertThat(result.timingTier).isEqualTo(LyricsTimingTier.WORD_SYNCED.tierValue)
+        assertThat(savedRows.last().source).isEqualTo("betterlyrics")
+        assertThat(savedRows.last().timingTier).isEqualTo(LyricsTimingTier.WORD_SYNCED.tierValue)
     }
 
     @Test
@@ -508,9 +642,7 @@ class LyricsRepositoryImplTest {
     }
 
     @Test
-    fun getLyrics_doesNotTakeALrcFileWithDamagedBackingVocalsAsTheCleanCopy() = runTest {
-        val musicDir = Files.createTempDirectory("multibox-music").toFile()
-        File(musicDir, "Mua Thu.lrc").writeText("[00:01.00]Anh vẫn nhớ thân em\n[bg:(th�n em)]")
+    fun getLyrics_doesNotReturnLegacyEmbeddedLyricsWhenCacheIsEmpty() = runTest {
         val lyricsDao = mockk<LyricsDao>(relaxed = true)
         coEvery { lyricsDao.getLyrics(134L) } returns null
         val repository = LyricsRepositoryImpl(
@@ -524,13 +656,13 @@ class LyricsRepositoryImplTest {
             id = "134",
             title = "Mùa Thu",
             artist = "Sài Gòn Echo",
-            path = File(musicDir, "Mua Thu.flac").path,
+            path = "/music/Mua Thu.flac",
             duration = 180_000L
-        ).copy(lyrics = "[00:01.00]Anh v�n nh� th�n em")
+        ).copy(lyrics = "[00:01.00]Embedded line")
 
         val lyrics = repository.getLyrics(song, LyricsSourcePreference.LOCAL_FIRST)
 
-        assertThat(lyrics!!.synced!!.single().line).isEqualTo("Anh v�n nh� th�n em")
+        assertThat(lyrics).isNull()
     }
 
     @Test
@@ -623,9 +755,17 @@ class LyricsRepositoryImplTest {
         }
     }
 
-    private fun userPreferencesRepository(externalLyricsEnabled: Boolean = true): UserPreferencesRepository {
+    private fun userPreferencesRepository(
+        externalLyricsEnabled: Boolean = true,
+        providerOrder: List<LyricsProviderId> = listOf(LyricsProviderId.LRCLIB),
+        enabledProviders: Set<LyricsProviderId> = setOf(LyricsProviderId.LRCLIB),
+        preferWordSynced: Boolean = true
+    ): UserPreferencesRepository {
         return mockk {
             every { this@mockk.externalLyricsEnabledFlow } returns flowOf(externalLyricsEnabled)
+            every { this@mockk.lyricsProviderOrderFlow } returns flowOf(providerOrder)
+            every { this@mockk.lyricsEnabledProvidersFlow } returns flowOf(enabledProviders)
+            every { this@mockk.lyricsPreferWordSyncedFlow } returns flowOf(preferWordSynced)
         }
     }
 

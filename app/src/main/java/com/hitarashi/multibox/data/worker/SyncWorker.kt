@@ -440,63 +440,7 @@ constructor(
                         )
                     }
 
-                    val autoScanLrc = userPreferencesRepository.autoScanLrcFilesFlow.first()
-                    if (autoScanLrc) {
-                        Timber.tag(TAG)
-                            .i("Auto-scan LRC files enabled. Starting scan phase in chunks...")
-
-                        val mediaStoreSongIds = musicDao.getAllMediaStoreSongIds()
-                        val totalToScan = mediaStoreSongIds.size
-                        var totalScannedCount = 0
-
-                        mediaStoreSongIds.chunked(1000).forEach { idBatch ->
-                            val batchEntities = musicDao.getSongsByIdsForSync(idBatch)
-                            val batchSongs =
-                                    batchEntities.map { entity ->
-                                        Song(
-                                                id = entity.id.toString(),
-                                                title = entity.title,
-                                                artist = entity.artistName,
-                                                artistId = entity.artistId,
-                                                album = entity.albumName,
-                                                albumId = entity.albumId,
-                                                path = entity.filePath,
-                                                contentUriString = entity.contentUriString,
-                                                albumArtUriString = entity.albumArtUriString,
-                                                duration = entity.duration,
-                                                lyrics = entity.lyrics,
-                                                dateAdded = entity.dateAdded,
-                                                trackNumber = entity.trackNumber,
-                                                year = entity.year,
-                                                mimeType = entity.mimeType,
-                                                bitrate = entity.bitrate,
-                                                sampleRate = entity.sampleRate
-                                        )
-                                    }
-
-                            val batchScannedCount =
-                                    lyricsRepository.scanAndAssignLocalLrcFiles(batchSongs) {
-                                            current,
-                                            total ->
-                                        val overallCurrent = totalScannedCount + current
-                                        setProgress(
-                                                workDataOf(
-                                                        PROGRESS_CURRENT to overallCurrent,
-                                                        PROGRESS_TOTAL to totalToScan,
-                                                        PROGRESS_PHASE to
-                                                                SyncProgress.SyncPhase.SCANNING_LRC
-                                                                        .ordinal
-                                                )
-                                        )
-                                    }
-                            totalScannedCount += idBatch.size
-                            Timber.tag(TAG).d(
-                                    "LRC Scan: Processed batch of ${idBatch.size}, total assigned so far: $batchScannedCount"
-                            )
-                        }
-
-                        Timber.tag(TAG).i("LRC Scan finished for $totalToScan songs.")
-                    }
+                    // Online-only lyrics mode: local .lrc scanning is disabled.
 
                     setProgress(
                         workDataOf(
@@ -1225,7 +1169,6 @@ constructor(
                 try {
                     AudioMetadataReader.read(file, readArtwork = false)?.let { meta ->
                         readEmbeddedTags = true
-                        embeddedLyrics = meta.lyrics
                         if (!meta.title.isNullOrBlank()) title = meta.title
                         if (meta.artists.isNotEmpty()) {
                             artist = meta.artists.first()

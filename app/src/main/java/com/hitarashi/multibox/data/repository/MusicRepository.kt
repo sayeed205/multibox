@@ -299,27 +299,31 @@ interface MusicRepository {
 
     suspend fun getLyrics(
         song: Song,
-        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
+        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
         forceRefresh: Boolean = false
+    ): Lyrics?
+
+    suspend fun getLyricsWithUpdates(
+        song: Song,
+        forceRefresh: Boolean = false,
+        onIntermediateLyrics: suspend (Lyrics) -> Unit = {}
     ): Lyrics?
 
     suspend fun getStoredLyrics(song: Song): Pair<Lyrics, String>?
 
     suspend fun getLyricsFromRemote(song: Song): Result<Pair<Lyrics, String>>
 
-    /**
-     * Search for lyrics remotely, less specific than `getLyricsFromRemote` but more lenient
-     * @param song The song to search lyrics for
-     * @return The search query and the results
-     */
     suspend fun searchRemoteLyrics(song: Song): Result<Pair<String, List<LyricsSearchResult>>>
 
-    /**
-     * Search for lyrics remotely using query provided, and not use song metadata
-     * @param query The query for searching, typically song title and artist name
-     * @return The search query and the results
-     */
     suspend fun searchRemoteLyricsByQuery(title: String, artist: String? = null): Result<Pair<String, List<LyricsSearchResult>>>
+
+    fun streamRemoteLyricsSearch(
+        song: Song? = null,
+        titleOverride: String? = null,
+        artistOverride: String? = null
+    ): Flow<LyricsSearchStreamEvent>
+
+    suspend fun savePickedLyrics(song: Song, result: LyricsSearchResult)
 
     suspend fun updateLyrics(songId: Long, lyrics: String)
 

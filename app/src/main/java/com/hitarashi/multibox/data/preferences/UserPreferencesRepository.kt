@@ -242,6 +242,9 @@ constructor(
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
+        val LYRICS_PROVIDER_ORDER = stringPreferencesKey("lyrics_provider_order")
+        val LYRICS_ENABLED_PROVIDERS = stringPreferencesKey("lyrics_enabled_providers")
+        val LYRICS_PREFER_WORD_SYNCED = booleanPreferencesKey("lyrics_prefer_word_synced")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
         val EXTERNAL_ARTIST_IMAGES_ENABLED = booleanPreferencesKey("external_artist_images_enabled")
@@ -724,27 +727,63 @@ constructor(
     }
 
     val lyricsSourcePreferenceFlow: Flow<LyricsSourcePreference> =
-            dataStore.data.map { preferences ->
-                LyricsSourcePreference.fromName(preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE])
+            dataStore.data.map {
+                LyricsSourcePreference.API_FIRST
             }
 
     suspend fun setLyricsSourcePreference(preference: LyricsSourcePreference) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] = preference.name
+            preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] = LyricsSourcePreference.API_FIRST.name
+        }
+    }
+
+    val lyricsProviderOrderFlow: Flow<List<com.hitarashi.multibox.core.lyrics.LyricsProviderId>> =
+            dataStore.data.map { preferences ->
+                com.hitarashi.multibox.core.lyrics.LyricsProviderId.parseOrderCsv(
+                    preferences[PreferencesKeys.LYRICS_PROVIDER_ORDER]
+                )
+            }.distinctUntilChanged()
+
+    suspend fun setLyricsProviderOrder(order: List<com.hitarashi.multibox.core.lyrics.LyricsProviderId>) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LYRICS_PROVIDER_ORDER] =
+                com.hitarashi.multibox.core.lyrics.LyricsProviderId.serializeOrderCsv(order)
+        }
+    }
+
+    val lyricsEnabledProvidersFlow: Flow<Set<com.hitarashi.multibox.core.lyrics.LyricsProviderId>> =
+            dataStore.data.map { preferences ->
+                com.hitarashi.multibox.core.lyrics.LyricsProviderId.parseEnabledCsv(
+                    preferences[PreferencesKeys.LYRICS_ENABLED_PROVIDERS]
+                )
+            }.distinctUntilChanged()
+
+    suspend fun setLyricsEnabledProviders(enabled: Set<com.hitarashi.multibox.core.lyrics.LyricsProviderId>) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LYRICS_ENABLED_PROVIDERS] =
+                com.hitarashi.multibox.core.lyrics.LyricsProviderId.serializeEnabledCsv(enabled)
+        }
+    }
+
+    val lyricsPreferWordSyncedFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.LYRICS_PREFER_WORD_SYNCED] ?: true
+            }.distinctUntilChanged()
+
+    suspend fun setLyricsPreferWordSynced(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LYRICS_PREFER_WORD_SYNCED] = enabled
         }
     }
 
     val externalLyricsEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] ?: false
+                preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] ?: true
             }.distinctUntilChanged()
 
     suspend fun setExternalLyricsEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] = enabled
-            if (!enabled && preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] == LyricsSourcePreference.API_FIRST.name) {
-                preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] = LyricsSourcePreference.EMBEDDED_FIRST.name
-            }
         }
     }
 

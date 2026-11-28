@@ -29,12 +29,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +70,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.hitarashi.multibox.R
-import com.hitarashi.multibox.data.model.LyricsSourcePreference
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.MAX_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.MIN_LYRICS_FONT_SIZE_SP
@@ -291,18 +294,11 @@ fun LyricsSettingsScreen(
                     title = stringResource(R.string.setcat_lyrics_management),
                     addBottomSpace = false
                 ) {
-                    ThemeSelectorItem(
-                        label = stringResource(R.string.setcat_lyrics_source_priority_label),
-                        description = stringResource(R.string.setcat_lyrics_source_priority_desc),
-                        options = mapOf(
-                            LyricsSourcePreference.EMBEDDED_FIRST.name to stringResource(R.string.setcat_lyrics_embedded_first),
-                            LyricsSourcePreference.API_FIRST.name to stringResource(R.string.setcat_lyrics_online_first),
-                            LyricsSourcePreference.LOCAL_FIRST.name to stringResource(R.string.setcat_lyrics_local_first)
-                        ),
-                        selectedKey = uiState.lyricsSourcePreference.name,
-                        onSelectionChanged = { key ->
-                            settingsViewModel.setLyricsSourcePreference(LyricsSourcePreference.fromName(key))
-                        },
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_external_lyrics_title),
+                        subtitle = stringResource(R.string.setcat_external_lyrics_subtitle),
+                        checked = uiState.externalLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setExternalLyricsEnabled,
                         leadingIcon = {
                             Icon(
                                 painterResource(R.drawable.rounded_lyrics_24),
@@ -310,8 +306,73 @@ fun LyricsSettingsScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                         },
+                        modifier = Modifier.settingHighlight("item_library_external_lyrics", highlightKey)
+                    )
+
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_lyrics_source_priority_label),
+                        subtitle = stringResource(R.string.setcat_lyrics_source_priority_desc),
+                        checked = uiState.lyricsPreferWordSynced,
+                        onCheckedChange = settingsViewModel::setLyricsPreferWordSynced,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Mic, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
                         modifier = Modifier.settingHighlight("item_lyrics_source_priority", highlightKey)
                     )
+
+                    uiState.lyricsProviderOrder.forEachIndexed { index, provider ->
+                        val isEnabled = provider in uiState.lyricsEnabledProviders
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${index + 1}. ${provider.displayName}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = provider.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { settingsViewModel.moveLyricsProvider(provider, -1) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up")
+                                }
+                                IconButton(
+                                    onClick = { settingsViewModel.moveLyricsProvider(provider, +1) },
+                                    enabled = index < uiState.lyricsProviderOrder.lastIndex
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down")
+                                }
+                                Switch(
+                                    checked = isEnabled,
+                                    onCheckedChange = { checked ->
+                                        settingsViewModel.toggleLyricsProvider(provider, checked)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     SettingsItem(
                         title = stringResource(R.string.setcat_reset_imported_lyrics_title),
                         subtitle = stringResource(R.string.setcat_reset_imported_lyrics_subtitle),

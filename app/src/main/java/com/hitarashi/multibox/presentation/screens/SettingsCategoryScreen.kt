@@ -575,14 +575,6 @@ fun SettingsCategoryScreen(
                                 )
                                 }
                                 SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_auto_scan_lrc_title),
-                                    subtitle = stringResource(R.string.setcat_auto_scan_lrc_subtitle),
-                                    checked = uiState.autoScanLrcFiles,
-                                    onCheckedChange = { settingsViewModel.setAutoScanLrcFiles(it) },
-                                    leadingIcon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_library_auto_scan_lrc", highlightKey)
-                                )
-                                SwitchSettingItem(
                                     title = stringResource(R.string.setcat_folder_album_art_title),
                                     subtitle = stringResource(R.string.setcat_folder_album_art_subtitle),
                                     checked = useFolderAlbumArt && hasImagesPermission,

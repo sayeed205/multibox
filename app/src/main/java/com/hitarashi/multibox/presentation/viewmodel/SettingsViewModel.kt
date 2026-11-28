@@ -94,9 +94,14 @@ data class SettingsUiState(
     val crossfadeDuration: Int = 2000,
     val persistentShuffleEnabled: Boolean = false,
     val folderBackGestureNavigation: Boolean = true,
-    val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
+    val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
     val autoScanLrcFiles: Boolean = false,
-    val externalLyricsEnabled: Boolean = false,
+    val externalLyricsEnabled: Boolean = true,
+    val lyricsProviderOrder: List<com.hitarashi.multibox.core.lyrics.LyricsProviderId> =
+        com.hitarashi.multibox.core.lyrics.LyricsProviderId.defaultPriorityOrder(),
+    val lyricsEnabledProviders: Set<com.hitarashi.multibox.core.lyrics.LyricsProviderId> =
+        com.hitarashi.multibox.core.lyrics.LyricsProviderId.defaultEnabledSet(),
+    val lyricsPreferWordSynced: Boolean = true,
     val externalArtistImagesEnabled: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val appRebrandDialogShown: Boolean = false,
@@ -445,6 +450,24 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.lyricsFontSizeFlow.collect { fontSizeSp ->
                 _uiState.update { it.copy(lyricsFontSizeSp = fontSizeSp) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.lyricsProviderOrderFlow.collect { order ->
+                _uiState.update { it.copy(lyricsProviderOrder = order) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.lyricsEnabledProvidersFlow.collect { enabled ->
+                _uiState.update { it.copy(lyricsEnabledProviders = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.lyricsPreferWordSyncedFlow.collect { prefer ->
+                _uiState.update { it.copy(lyricsPreferWordSynced = prefer) }
             }
         }
 
@@ -860,6 +883,39 @@ class SettingsViewModel @Inject constructor(
     fun setExternalLyricsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExternalLyricsEnabled(enabled)
+        }
+    }
+
+    fun setLyricsPreferWordSynced(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLyricsPreferWordSynced(enabled)
+        }
+    }
+
+    fun toggleLyricsProvider(
+        providerId: com.hitarashi.multibox.core.lyrics.LyricsProviderId,
+        enabled: Boolean
+    ) {
+        viewModelScope.launch {
+            val current = _uiState.value.lyricsEnabledProviders
+            val updated = if (enabled) current + providerId else current - providerId
+            userPreferencesRepository.setLyricsEnabledProviders(updated)
+        }
+    }
+
+    fun moveLyricsProvider(
+        providerId: com.hitarashi.multibox.core.lyrics.LyricsProviderId,
+        delta: Int
+    ) {
+        viewModelScope.launch {
+            val order = _uiState.value.lyricsProviderOrder.toMutableList()
+            val index = order.indexOf(providerId)
+            if (index < 0) return@launch
+            val target = (index + delta).coerceIn(0, order.lastIndex)
+            if (target == index) return@launch
+            order.removeAt(index)
+            order.add(target, providerId)
+            userPreferencesRepository.setLyricsProviderOrder(order)
         }
     }
 

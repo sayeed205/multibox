@@ -188,18 +188,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("smart mix", "mix", "history", "clear", "recent requests", "historial", "borrar")
             ),
             SettingSpec(
-                id = "library_auto_scan_lrc",
-                itemKey = "item_library_auto_scan_lrc",
-                titleRes = R.string.setcat_auto_scan_lrc_title,
-                subtitleRes = R.string.setcat_auto_scan_lrc_subtitle,
-                category = SettingsCategory.LIBRARY,
-                subscreenRoute = Screen.SettingsCategory.createRoute("library"),
-                type = SettingType.SWITCH,
-                keywordsStatic = listOf("lrc", "lyrics", "file", "scan"),
-                getValue = { it.autoScanLrcFiles },
-                onToggle = { viewModel, checked -> viewModel.setAutoScanLrcFiles(checked) }
-            ),
-            SettingSpec(
                 id = "library_folder_album_art",
                 itemKey = "item_library_folder_album_art",
                 titleRes = R.string.setcat_folder_album_art_title,
@@ -232,7 +220,7 @@ object SettingsRegistry {
                 category = SettingsCategory.LIBRARY,
                 subscreenRoute = Screen.SettingsCategory.createRoute("library"),
                 type = SettingType.SWITCH,
-                keywordsStatic = listOf("lrclib", "online lyrics", "fetch", "internet", "download lyrics"),
+                keywordsStatic = listOf("betterlyrics", "youlyplus", "binimum", "lrcred", "lrclib", "kugou", "online lyrics", "fetch", "internet", "download lyrics"),
                 getValue = { it.externalLyricsEnabled },
                 onToggle = { viewModel, checked -> viewModel.setExternalLyricsEnabled(checked) }
             ),
@@ -324,7 +312,7 @@ object SettingsRegistry {
                 category = SettingsCategory.PLAYBACK,
                 subscreenRoute = Screen.LyricsSettings.createRoute(),
                 type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("lyrics source", "embedded", "online", "priority", "lrc", "lrclib")
+                keywordsStatic = listOf("lyrics source", "word synced", "karaoke", "betterlyrics", "youlyplus", "lrcred", "lrclib", "kugou", "priority")
             ),
             SettingSpec(
                 id = "lyrics_reset_imported",

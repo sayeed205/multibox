@@ -1,27 +1,21 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
 import com.hitarashi.multibox.R
-import com.hitarashi.multibox.data.media.AudioMetadataReader
-import com.hitarashi.multibox.data.media.CoverArtUpdate
 import com.hitarashi.multibox.data.media.SongMetadataEditor
 import com.hitarashi.multibox.data.model.Lyrics
 import com.hitarashi.multibox.data.model.LyricsSourcePreference
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.LyricsSearchResult
+import com.hitarashi.multibox.data.repository.LyricsSearchStreamEvent
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.repository.NoLyricsFoundException
-import com.hitarashi.multibox.utils.LyricsImportSecurity
-import com.hitarashi.multibox.utils.LyricsImportValidationResult
-import com.hitarashi.multibox.utils.LyricsUtils
 import com.hitarashi.multibox.utils.ValidatedLyricsImport
-import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -30,7 +24,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.collections.immutable.toImmutableList
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Callback interface for lyrics loading results.
@@ -42,20 +38,17 @@ interface LyricsLoadCallback {
 }
 
 /**
- * Manages lyrics loading, search state, and sync offset.
- * Extracted from PlayerViewModel to improve modularity.
+ * Manages online-only cached lyrics loading, live multi-provider search state, and sync offset.
  */
 @Singleton
 class LyricsStateHolder @Inject constructor(
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val songMetadataEditor: SongMetadataEditor
+    @Suppress("unused") private val songMetadataEditor: SongMetadataEditor
 ) {
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
-    /** The scope [loadingJob] runs in. */
     private var loadingScope: CoroutineScope? = null
-    /** The automatic load [loadingJob] is running, so a handover can restart it. */
     private var pendingLoad: Pair<Song, LyricsSourcePreference>? = null
     private var loadCallback: LyricsLoadCallback? = null
     private val owners = OwnerStack<Pair<CoroutineScope, LyricsLoadCallback>> { it.first }
@@ -66,25 +59,22 @@ class LyricsStateHolder @Inject constructor(
     private val _searchUiState = MutableStateFlow<LyricsSearchUiState>(LyricsSearchUiState.Idle)
     val searchUiState: StateFlow<LyricsSearchUiState> = _searchUiState.asStateFlow()
 
-    private val _songUpdates = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Song, Lyrics?>>(
+    private val _songUpdates = MutableSharedFlow<Pair<Song, Lyrics?>>(
         extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
     val songUpdates = _songUpdates.asSharedFlow()
 
-    private val _messageEvents = kotlinx.coroutines.flow.MutableSharedFlow<String>(
+    private val _messageEvents = MutableSharedFlow<String>(
         extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
     val messageEvents = _messageEvents.asSharedFlow()
 
-    /**
-     * Initialize with coroutine scope and callback from ViewModel.
-     */
     fun initialize(
         coroutineScope: CoroutineScope,
         callback: LyricsLoadCallback,
-        stablePlayerState: StateFlow<com.hitarashi.multibox.presentation.viewmodel.StablePlayerState>
+        stablePlayerState: StateFlow<StablePlayerState>
     ) {
         owners.push(coroutineScope to callback)
         scope = coroutineScope
@@ -102,12 +92,7 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    /**
-     * Load lyrics for a song.
-     * @param song The song to load lyrics for
-     * @param sourcePreference The preferred source for lyrics
-     */
-    fun loadLyricsForSong(song: Song, sourcePreference: LyricsSourcePreference) {
+    fun loadLyricsForSong(song: Song, sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST) {
         loadingJob?.cancel()
         val targetSongId = song.id
         val request = song to sourcePreference
@@ -119,9 +104,12 @@ class LyricsStateHolder @Inject constructor(
 
             val fetchedLyrics = try {
                 withContext(Dispatchers.IO) {
-                    musicRepository.getLyrics(
+                    musicRepository.getLyricsWithUpdates(
                         song = song,
-                        sourcePreference = sourcePreference
+                        forceRefresh = false,
+                        onIntermediateLyrics = { intermediate ->
+                            loadCallback?.onLyricsLoaded(targetSongId, intermediate)
+                        }
                     )
                 }
             } catch (cancellation: CancellationException) {
@@ -135,17 +123,11 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    /**
-     * Cancel any ongoing lyrics loading.
-     */
     fun cancelLoading() {
         loadingJob?.cancel()
         pendingLoad = null
     }
 
-    /**
-     * Set sync offset for a song.
-     */
     fun setSyncOffset(songId: String, offsetMs: Int) {
         scope?.launch {
             userPreferencesRepository.setLyricsSyncOffset(songId, offsetMs)
@@ -153,28 +135,19 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    /**
-     * Update sync offset from song ID (called when song changes).
-     */
     suspend fun updateSyncOffsetForSong(songId: String) {
         val offset = userPreferencesRepository.getLyricsSyncOffset(songId)
         _currentSongSyncOffset.value = offset
     }
 
-    /**
-     * Reset the lyrics search state to idle.
-     */
     fun resetSearchState() {
         _searchUiState.value = LyricsSearchUiState.Idle
     }
 
-    /**
-     * Fetch lyrics for the given song, respecting the user's source preference.
-     */
     fun fetchLyricsForSong(
         song: Song,
         forcePickResults: Boolean,
-        sourcePreference: LyricsSourcePreference,
+        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
         contextHelper: (Int) -> String
     ) {
         loadingJob?.cancel()
@@ -194,121 +167,149 @@ class LyricsStateHolder @Inject constructor(
                     _messageEvents.emit(contextHelper(R.string.lyrics_already_available))
                     return@launch
                 }
-            }
 
-            val localSourceChecks: List<suspend () -> Pair<String, Int>?> = when (sourcePreference) {
-                LyricsSourcePreference.API_FIRST -> emptyList()
-                LyricsSourcePreference.EMBEDDED_FIRST -> listOf(
-                    { readEmbeddedLyricsFromFile(song)?.let { it to R.string.lyrics_embedded_already_available } },
-                    { readLocalLyricsFile(song)?.let { it to R.string.local_lrc_already_available } }
-                )
-                LyricsSourcePreference.LOCAL_FIRST -> listOf(
-                    { readLocalLyricsFile(song)?.let { it to R.string.local_lrc_already_available } },
-                    { readEmbeddedLyricsFromFile(song)?.let { it to R.string.lyrics_embedded_already_available } }
-                )
-            }
-
-            for (sourceCheck in localSourceChecks) {
-                val result = withContext(Dispatchers.IO) { sourceCheck() }
-                if (result != null) {
-                    val (rawLyrics, messageResId) = result
-                    val parsed = LyricsUtils.parseLyrics(rawLyrics)
-                    if (hasValidLyrics(parsed)) {
-                        val lyrics = parsed.copy(areFromRemote = false)
-                        _searchUiState.value = LyricsSearchUiState.Success(lyrics)
-
-                        val songId = song.id.toLongOrNull()
-                        if (songId != null) {
-                            musicRepository.updateLyrics(songId, rawLyrics)
-                        }
-
-                        _songUpdates.emit(song.copy(lyrics = rawLyrics) to lyrics)
-                        _messageEvents.emit(contextHelper(messageResId))
-                        return@launch
-                    }
-                }
-            }
-
-            if (forcePickResults) {
-                musicRepository.searchRemoteLyrics(song)
-                    .onSuccess { (query, results) ->
-                        _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList())
-                    }
-                    .onFailure { error ->
-                        handleError(error)
-                    }
-            } else {
                 musicRepository.getLyricsFromRemote(song)
                     .onSuccess { (lyrics, rawLyrics) ->
                         _searchUiState.value = LyricsSearchUiState.Success(lyrics)
-                        val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(song, rawLyrics)
-                        val updatedSong = song.withPersistedLyrics(rawLyrics, refreshedAlbumArtUri)
-                        _songUpdates.emit(updatedSong to lyrics)
+                        _songUpdates.emit(song.withPersistedLyrics(rawLyrics, refreshedAlbumArtUri = null) to lyrics)
                     }
                     .onFailure { error ->
                         if (error is NoLyricsFoundException) {
-                            musicRepository.searchRemoteLyrics(song)
-                                .onSuccess { (query, results) ->
-                                    _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList())
-                                }
-                                .onFailure { searchError -> handleError(searchError) }
+                            streamSearchIntoUi(
+                                queryLabel = "${song.title} ${song.displayArtist}".trim(),
+                                song = song,
+                                titleOverride = null,
+                                artistOverride = null
+                            )
                         } else {
                             handleError(error)
                         }
                     }
+            } else {
+                streamSearchIntoUi(
+                    queryLabel = "${song.title} ${song.displayArtist}".trim(),
+                    song = song,
+                    titleOverride = null,
+                    artistOverride = null
+                )
             }
         }
     }
 
-    /**
-     * Manual search by query.
-     */
     fun searchLyricsManually(title: String, artist: String?) {
         if (title.isBlank()) return
         loadingJob?.cancel()
         pendingLoad = null
         loadingScope = scope
+        val queryLabel = listOfNotNull(
+            title.trim().takeIf { it.isNotBlank() },
+            artist?.trim()?.takeIf { it.isNotBlank() }
+        ).joinToString(" ")
         loadingJob = scope?.launch {
             _searchUiState.value = LyricsSearchUiState.Loading
-            musicRepository.searchRemoteLyricsByQuery(title, artist)
-                .onSuccess { (q, results) ->
-                    _searchUiState.value = LyricsSearchUiState.PickResult(q, results.toImmutableList())
-                }
-                .onFailure { error -> handleError(error) }
+            streamSearchIntoUi(
+                queryLabel = queryLabel,
+                song = null,
+                titleOverride = title.trim(),
+                artistOverride = artist?.trim()
+            )
         }
     }
 
-    /**
-     * Accept a search result.
-     */
-    fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song) {
-        scope?.launch {
-            _searchUiState.value = LyricsSearchUiState.Success(result.lyrics)
+    private suspend fun streamSearchIntoUi(
+        queryLabel: String,
+        song: Song?,
+        titleOverride: String?,
+        artistOverride: String?
+    ) {
+        val started = mutableSetOf<String>()
+        val completed = mutableSetOf<String>()
+        val results = mutableListOf<LyricsSearchResult>()
+        val seenKeys = mutableSetOf<String>()
+        var anyFailed = false
 
-            currentSong.id.toLongOrNull()?.let { songId ->
-                musicRepository.updateLyrics(songId, result.rawLyrics)
+        try {
+            musicRepository.streamRemoteLyricsSearch(
+                song = song,
+                titleOverride = titleOverride,
+                artistOverride = artistOverride
+            ).collect { event ->
+                when (event) {
+                    is LyricsSearchStreamEvent.ProviderStarted -> started += event.providerId
+                    is LyricsSearchStreamEvent.CandidateFound -> {
+                        if (seenKeys.add(event.result.uniqueKey)) {
+                            results += event.result
+                        }
+                    }
+                    is LyricsSearchStreamEvent.ProviderCompleted -> {
+                        completed += event.providerId
+                        if (event.failed) anyFailed = true
+                    }
+                }
+
+                if (results.isNotEmpty()) {
+                    val sorted = results.sortedByDescending { it.timingTier }.toImmutableList()
+                    _searchUiState.value = LyricsSearchUiState.PickResult(
+                        query = queryLabel,
+                        results = sorted,
+                        isSearchingMore = completed.size < started.size,
+                        completedProviders = completed.size,
+                        totalProviders = started.size
+                    )
+                }
             }
 
-            val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, result.rawLyrics)
-            val updatedSong = currentSong.withPersistedLyrics(result.rawLyrics, refreshedAlbumArtUri)
-
-            _songUpdates.emit(updatedSong to result.lyrics)
+            if (results.isEmpty()) {
+                if (anyFailed) {
+                    _searchUiState.value = LyricsSearchUiState.Error(
+                        message = "Network error while checking lyrics providers. Please try again.",
+                        query = queryLabel
+                    )
+                } else {
+                    _searchUiState.value = LyricsSearchUiState.NotFound("Lyrics not found")
+                }
+            } else {
+                val sorted = results.sortedByDescending { it.timingTier }.toImmutableList()
+                _searchUiState.value = LyricsSearchUiState.PickResult(
+                    query = queryLabel,
+                    results = sorted,
+                    isSearchingMore = false,
+                    completedProviders = completed.size,
+                    totalProviders = started.size
+                )
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            handleError(error)
         }
     }
 
-    /**
-     * Import from file.
-     */
+    fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song) {
+        scope?.launch {
+            val savedLyrics = result.lyrics.copy(
+                areFromRemote = true,
+                providerName = result.providerName,
+                providerUrl = result.providerUrl,
+                author = result.author,
+                authorUrl = result.authorUrl,
+                timingTier = result.timingTier
+            )
+            _searchUiState.value = LyricsSearchUiState.Success(savedLyrics)
+            musicRepository.savePickedLyrics(currentSong, result)
+            val updatedSong = currentSong.withPersistedLyrics(result.rawLyrics, refreshedAlbumArtUri = null)
+            _songUpdates.emit(updatedSong to savedLyrics)
+        }
+    }
+
     fun importLyricsFromFile(songId: Long, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
         scope?.launch {
             val sanitizedContent = validatedImport.sanitizedContent
             val parsedLyrics = validatedImport.parsedLyrics
-
             musicRepository.updateLyrics(songId, sanitizedContent)
 
             if (currentSong != null && currentSong.id.toLongOrNull() == songId) {
-                val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, sanitizedContent)
-                val updatedSong = currentSong.withPersistedLyrics(sanitizedContent, refreshedAlbumArtUri)
+                val updatedSong = currentSong.withPersistedLyrics(sanitizedContent, refreshedAlbumArtUri = null)
                 _songUpdates.emit(updatedSong to parsedLyrics.takeIf(::hasValidLyrics))
             }
 
@@ -344,84 +345,12 @@ class LyricsStateHolder @Inject constructor(
         return !lyrics.synced.isNullOrEmpty() || !lyrics.plain.isNullOrEmpty()
     }
 
-    private fun readEmbeddedLyricsFromFile(song: Song): String? {
-        song.lyrics
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { return it }
-
-        return runCatching {
-            AudioMetadataReader.read(File(song.path))
-                ?.lyrics
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
-
-    private fun readLocalLyricsFile(song: Song): String? {
-        return runCatching {
-            val songFile = File(song.path)
-            val directory = songFile.parentFile ?: return@runCatching null
-            for (extension in LyricsImportSecurity.supportedFileExtensions()) {
-                val lyricsFile = File(directory, "${songFile.nameWithoutExtension}.$extension")
-                if (!lyricsFile.exists() || !lyricsFile.canRead()) continue
-
-                when (val validation = LyricsImportSecurity.validateLocalLyricsFile(lyricsFile)) {
-                    is LyricsImportValidationResult.Valid -> return@runCatching validation.value.sanitizedContent
-                    is LyricsImportValidationResult.Invalid -> continue
-                }
-            }
-            null
-        }.getOrNull()
-    }
-
-    private suspend fun persistLyricsToFileMetadataIfPossible(song: Song, rawLyrics: String): String? {
-        val songId = song.id.toLongOrNull() ?: return null
-        val normalizedLyrics = rawLyrics.trim()
-        if (normalizedLyrics.isBlank()) return null
-
-        return withContext(Dispatchers.IO) {
-            val existingArtwork = runCatching {
-                AudioMetadataReader.read(File(song.path))?.artwork
-            }.getOrNull()
-
-            val coverArtUpdate = existingArtwork?.let { artwork ->
-                CoverArtUpdate(
-                    bytes = artwork.bytes,
-                    mimeType = artwork.mimeType ?: "image/jpeg"
-                )
-            }
-
-            runCatching {
-                songMetadataEditor.editSongMetadata(
-                    songId = songId,
-                    newTitle = song.title,
-                    newArtist = song.artist,
-                    newAlbum = song.album,
-                    newGenre = song.genre ?: "",
-                    newLyrics = normalizedLyrics,
-                    newTrackNumber = song.trackNumber,
-                    newDiscNumber = song.discNumber,
-                    coverArtUpdate = coverArtUpdate
-                )
-            }.getOrNull()?.updatedAlbumArtUri
-        }
-    }
-
-    /**
-     * A stale PlayerViewModel clearing leaves the newer binding alone; the current one clearing
-     * hands lyric loading back to the previous live PlayerViewModel. Its sync-offset collector
-     * from [initialize] is still running in its own scope.
-     */
     fun onCleared(owner: CoroutineScope) {
         owners.remove(owner) { next ->
             if (next == null) loadingJob?.cancel()
             scope = next?.first
             loadCallback = next?.second
         }
-        // A load dies with the scope it was launched in. An interrupted automatic load would
-        // leave the song's lyrics loading, and the survivor doesn't reload an unchanged song,
-        // so restart it in the scope that is current now.
         if (loadingScope === owner) {
             val interrupted = pendingLoad
             loadingJob = null

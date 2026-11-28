@@ -368,7 +368,8 @@ fun FullPlayerContent(
             }
         } else {
             val lyrics = lyricsProvider()
-            if (lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()) {
+            val isLoadingLyrics = playerViewModel.stablePlayerState.value.isLoadingLyrics
+            if (!isLoadingLyrics && lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()) {
                 showFetchLyricsDialog = true
             } else {
                 showLyricsSheet = true

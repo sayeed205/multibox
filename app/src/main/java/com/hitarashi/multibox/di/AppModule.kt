@@ -141,13 +141,15 @@ object AppModule {
         @ApplicationContext context: Context,
         lrcLibApiService: LrcLibApiService,
         lyricsDao: LyricsDao,
-        okHttpClient: OkHttpClient,
+        appleCatalogDao: com.hitarashi.multibox.data.database.AppleCatalogDao,
+        @FastOkHttpClient okHttpClient: OkHttpClient,
         userPreferencesRepository: UserPreferencesRepository
     ): LyricsRepository {
         return LyricsRepositoryImpl(
             context = context,
             lrcLibApiService = lrcLibApiService,
             lyricsDao = lyricsDao,
+            appleCatalogDao = appleCatalogDao,
             okHttpClient = okHttpClient,
             userPreferencesRepository = userPreferencesRepository
         )

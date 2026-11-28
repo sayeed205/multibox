@@ -572,12 +572,15 @@ fun LyricsSheet(
         immersiveMode = false
     }
 
-    LaunchedEffect(currentSong, lyrics, isLoadingLyrics) {
+    LaunchedEffect(currentSong, lyrics, isLoadingLyrics, lyricsSearchUiState) {
+        val searchInProgressOrShowingResults =
+            lyricsSearchUiState !is LyricsSearchUiState.Idle &&
+                lyricsSearchUiState !is LyricsSearchUiState.Success
         if (currentSong != null && lyrics == null && !isLoadingLyrics) {
             if (!wasResetTriggered) {
                 showFetchLyricsDialog = true
             }
-        } else if (lyrics != null || isLoadingLyrics) {
+        } else if (!searchInProgressOrShowingResults && (lyrics != null || isLoadingLyrics)) {
             showFetchLyricsDialog = false
             wasResetTriggered = false
         }
@@ -883,7 +886,10 @@ fun LyricsSheet(
                                         item(key = "provider_text") {
                                             ProviderText(
                                                 providerText = context.resources.getString(R.string.lyrics_provided_by),
-                                                uri = context.resources.getString(R.string.lrclib_uri),
+                                                uri = lyrics?.providerUrl.orEmpty(),
+                                                providerName = lyrics?.providerName ?: "Online",
+                                                author = lyrics?.author,
+                                                authorUrl = lyrics?.authorUrl,
                                                 textAlign = TextAlign.Center,
                                                 accentColor = lyricHighlightColor,
                                                 modifier = Modifier
@@ -930,6 +936,23 @@ fun LyricsSheet(
                                         onLongClickLabel = copyLineActionLabel
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
+                                }
+
+                                if (lyrics?.areFromRemote == true) {
+                                    item(key = "plain_provider_text") {
+                                        ProviderText(
+                                            providerText = context.resources.getString(R.string.lyrics_provided_by),
+                                            uri = lyrics?.providerUrl.orEmpty(),
+                                            providerName = lyrics?.providerName ?: "Online",
+                                            author = lyrics?.author,
+                                            authorUrl = lyrics?.authorUrl,
+                                            textAlign = TextAlign.Center,
+                                            accentColor = lyricHighlightColor,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1104,6 +1127,10 @@ fun LyricsSheet(
                             ),
                             lyricsCopiedMessage
                         )
+                    },
+                    onSwitchLyrics = {
+                        showFetchLyricsDialog = true
+                        onSearchLyrics(true)
                     },
                     onResetImportedLyrics = {
                         wasResetTriggered = true

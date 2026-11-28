@@ -71,6 +71,7 @@ fun LyricsMoreBottomSheet(
     onSaveLyricsAsLrc: () -> Unit,
     canCopyLyrics: Boolean,
     onCopyLyrics: () -> Unit,
+    onSwitchLyrics: (() -> Unit)? = null,
     onResetImportedLyrics: () -> Unit,
     onToggleSyncControls: () -> Unit,
     isImmersiveTemporarilyDisabled: Boolean,
@@ -185,14 +186,39 @@ fun LyricsMoreBottomSheet(
                     )
                 }
 
-                val resetShape = if (lyrics != null) {
+                val resetShape = if (lyrics != null || onSwitchLyrics != null) {
                     RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
                 } else {
                     RoundedCornerShape(24.dp)
                 }
 
+                if (onSwitchLyrics != null) {
+                    ListItem(
+                        content = { Text("Switch or search lyrics") },
+                        leadingContent = {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_lyrics_24),
+                                contentDescription = null
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(itemBackgroundColor)
+                            .clickable {
+                                onDismissRequest()
+                                onSwitchLyrics()
+                            },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = contentColor,
+                            leadingIconColor = contentColor
+                        )
+                    )
+                }
+
                 ListItem(
-                    content = { Text(stringResource(R.string.reset_imported_lyrics)) },
+                    content = { Text("Clear cached lyrics") },
                     leadingContent = {
                         Icon(
                             painter = painterResource(R.drawable.outline_restart_alt_24),

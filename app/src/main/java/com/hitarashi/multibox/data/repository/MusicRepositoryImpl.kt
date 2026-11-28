@@ -990,17 +990,18 @@ class MusicRepositoryImpl @Inject constructor(
         return lyricsRepository.getLyrics(song, sourcePreference, forceRefresh)
     }
 
+    override suspend fun getLyricsWithUpdates(
+        song: Song,
+        forceRefresh: Boolean,
+        onIntermediateLyrics: suspend (Lyrics) -> Unit
+    ): Lyrics? {
+        return lyricsRepository.getLyricsWithUpdates(song, forceRefresh, onIntermediateLyrics)
+    }
+
     override suspend fun getStoredLyrics(song: Song): Pair<Lyrics, String>? {
         return lyricsRepository.getStoredLyrics(song)
     }
 
-    /**
-     * Fetches a song's lyrics from the LRCLIB API, persists them in the database
-     * and returns them as a parsed Lyrics object.
-     *
-     * @param song The song to look up lyrics for.
-     * @return A Result object containing the Lyrics object if found, or an error.
-     */
     override suspend fun getLyricsFromRemote(song: Song): Result<Pair<Lyrics, String>> {
         return lyricsRepository.fetchFromRemote(song)
     }
@@ -1011,6 +1012,18 @@ class MusicRepositoryImpl @Inject constructor(
 
     override suspend fun searchRemoteLyricsByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> {
         return lyricsRepository.searchRemoteByQuery(title, artist)
+    }
+
+    override fun streamRemoteLyricsSearch(
+        song: Song?,
+        titleOverride: String?,
+        artistOverride: String?
+    ): Flow<LyricsSearchStreamEvent> {
+        return lyricsRepository.streamRemoteSearch(song, titleOverride, artistOverride)
+    }
+
+    override suspend fun savePickedLyrics(song: Song, result: LyricsSearchResult) {
+        lyricsRepository.savePickedLyrics(song, result)
     }
 
     override suspend fun updateLyrics(songId: Long, lyrics: String) {

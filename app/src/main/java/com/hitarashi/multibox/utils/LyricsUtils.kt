@@ -1300,22 +1300,52 @@ fun ProviderText(
     uri: String,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
-    accentColor: Color? = null
+    accentColor: Color? = null,
+    providerName: String = "LRCLIB",
+    author: String? = null,
+    authorUrl: String? = null
 ) {
-    val uriHandler = LocalUriHandler.current
     val linkColor = accentColor ?: MaterialTheme.colorScheme.primary
     val textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val annotatedString = buildAnnotatedString {
         withStyle(style = SpanStyle(color = textColor)) {
-            append(providerText)
+            append(providerText.trimEnd())
+            append(" ")
         }
-        withLink(
-            LinkAnnotation.Url(
-                url = uri,
-                styles = TextLinkStyles(style = SpanStyle(color = linkColor))
-            )
-        ) {
-            append(" LRCLIB")
+        val cleanUri = uri.trim()
+        if (cleanUri.isNotEmpty()) {
+            withLink(
+                LinkAnnotation.Url(
+                    url = cleanUri,
+                    styles = TextLinkStyles(style = SpanStyle(color = linkColor))
+                )
+            ) {
+                append(providerName)
+            }
+        } else {
+            withStyle(style = SpanStyle(color = linkColor)) {
+                append(providerName)
+            }
+        }
+        if (!author.isNullOrBlank()) {
+            withStyle(style = SpanStyle(color = textColor)) {
+                append(" · ")
+            }
+            val cleanAuthorUri = authorUrl?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanAuthorUri != null) {
+                withLink(
+                    LinkAnnotation.Url(
+                        url = cleanAuthorUri,
+                        styles = TextLinkStyles(style = SpanStyle(color = linkColor))
+                    )
+                ) {
+                    append(author)
+                }
+            } else {
+                withStyle(style = SpanStyle(color = textColor)) {
+                    append(author)
+                }
+            }
         }
     }
 

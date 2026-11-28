@@ -190,6 +190,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:database"))
     implementation(project(":core:dsp"))
+    implementation(project(":core:lyrics"))
     implementation(project(":core:telegram"))
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.profileinstaller)

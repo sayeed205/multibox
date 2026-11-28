@@ -21,15 +21,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,13 +54,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.ui.text.font.FontStyle
+import com.hitarashi.multibox.core.lyrics.LyricsTimingTier
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.repository.LyricsSearchResult
 import com.hitarashi.multibox.presentation.viewmodel.LyricsSearchUiState
-import com.hitarashi.multibox.utils.ProviderText
 import com.hitarashi.multibox.utils.shapes.RoundedStarShape
 import kotlinx.collections.immutable.ImmutableList
+import java.util.Locale
 
 @Composable
 fun FetchLyricsDialog(
@@ -107,7 +112,13 @@ fun FetchLyricsDialog(
                     is LyricsSearchUiState.PickResult -> {
                         PickResultContent(
                             results = uiState.results,
+                            isSearchingMore = uiState.isSearchingMore,
+                            completedProviders = uiState.completedProviders,
+                            totalProviders = uiState.totalProviders,
+                            initialTitle = currentSong?.title.orEmpty(),
+                            initialArtist = currentSong?.displayArtist,
                             onPickResult = onPickResult,
+                            onManualSearch = onManualSearch,
                             onCancel = onDismiss
                         )
                     }
@@ -296,9 +307,25 @@ private fun LoadingContent() {
 @Composable
 private fun PickResultContent(
     results: ImmutableList<LyricsSearchResult>,
+    isSearchingMore: Boolean,
+    completedProviders: Int,
+    totalProviders: Int,
+    initialTitle: String,
+    initialArtist: String?,
     onPickResult: (LyricsSearchResult) -> Unit,
+    onManualSearch: (String, String?) -> Unit,
     onCancel: () -> Unit
 ) {
+    var showRefineFields by rememberSaveable { mutableStateOf(false) }
+    val normalizedArtist = rememberSaveable(initialArtist) {
+        initialArtist
+            ?.takeIf { it.isNotBlank() }
+            ?.takeUnless { it.equals("<unknown>", ignoreCase = true) }
+            .orEmpty()
+    }
+    var customTitle by rememberSaveable(initialTitle) { mutableStateOf(initialTitle) }
+    var customArtist by rememberSaveable(normalizedArtist) { mutableStateOf(normalizedArtist) }
+
     Text(
         text = stringResource(R.string.found_n_matches_format).format(results.size),
         style = MaterialTheme.typography.headlineSmall,
@@ -306,35 +333,87 @@ private fun PickResultContent(
         modifier = Modifier.fillMaxWidth()
     )
 
-    Spacer(modifier = Modifier.height(24.dp))
+    if (isSearchingMore && totalProviders > 0) {
+        Spacer(modifier = Modifier.height(8.dp))
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Checking providers ($completedProviders/$totalProviders)…",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 
-    LazyColumn(
-        modifier = Modifier.heightIn(max = 350.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 8.dp)
-    ) {
-        items(results, key = { it.record.id }) { result ->
-            ResultItemCard(result = result, onClick = { onPickResult(result) })
-        }
-
-        item {
-            ProviderText(
-                providerText = stringResource(R.string.lyrics_provided_by),
-                uri = stringResource(R.string.lrclib_uri),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)
-            )
+    if (showRefineFields) {
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = customTitle,
+            onValueChange = { customTitle = it },
+            label = { Text(stringResource(R.string.song_field_title)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = customArtist,
+            onValueChange = { customArtist = it },
+            label = { Text(stringResource(R.string.song_field_artist_optional)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = {
+                showRefineFields = false
+                onManualSearch(customTitle, customArtist.takeIf { it.isNotBlank() })
+            },
+            enabled = customTitle.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.search))
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    TextButton(
-        onClick = onCancel,
-        modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn(
+        modifier = Modifier.heightIn(max = 360.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(bottom = 8.dp)
     ) {
-        Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        items(results, key = { it.uniqueKey }) { result ->
+            ResultItemCard(result = result, onClick = { onPickResult(result) })
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(
+            onClick = { showRefineFields = !showRefineFields },
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (showRefineFields) "Hide" else "Refine", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) {
+            Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -343,8 +422,19 @@ private fun ResultItemCard(
     result: LyricsSearchResult,
     onClick: () -> Unit
 ) {
-    val hasSyncedLyrics = result.record.hasSyncedContent
-    
+    val tier = LyricsTimingTier.fromTierValue(result.timingTier)
+    val isWordSynced = tier == LyricsTimingTier.WORD_SYNCED
+    val isSynced = tier.tierValue >= LyricsTimingTier.LINE_SYNCED.tierValue
+    val badgeText = when (tier) {
+        LyricsTimingTier.WORD_SYNCED -> "Word Synced"
+        LyricsTimingTier.LINE_SYNCED -> stringResource(R.string.lyrics_synced_badge)
+        LyricsTimingTier.PLAIN, LyricsTimingTier.NONE -> "Plain"
+    }
+    val durationText = result.record.duration
+        .toInt()
+        .takeIf { it > 0 }
+        ?.let { sec -> String.format(Locale.US, "%d:%02d", sec / 60, sec % 60) }
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -352,16 +442,19 @@ private fun ResultItemCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top
         ) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(
-                        if (hasSyncedLyrics) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant
+                        when {
+                            isWordSynced -> MaterialTheme.colorScheme.primaryContainer
+                            isSynced -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -369,20 +462,26 @@ private fun ResultItemCard(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = if (hasSyncedLyrics) MaterialTheme.colorScheme.onPrimaryContainer
-                           else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = when {
+                        isWordSynced -> MaterialTheme.colorScheme.onPrimaryContainer
+                        isSynced -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = result.record.name,
+                        text = result.record.name.ifBlank { result.providerName },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -390,32 +489,57 @@ private fun ResultItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (hasSyncedLyrics) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = stringResource(R.string.lyrics_synced_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = when {
+                            isWordSynced -> MaterialTheme.colorScheme.primary
+                            isSynced -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = when {
+                            isWordSynced -> MaterialTheme.colorScheme.onPrimary
+                            isSynced -> MaterialTheme.colorScheme.onSecondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                val metaLine = buildString {
+                    append(result.providerName)
+                    if (!durationText.isNullOrBlank()) {
+                        append(" • ")
+                        append(durationText)
+                    }
+                    if (result.record.artistName.isNotBlank()) {
+                        append(" • ")
+                        append(result.record.artistName)
                     }
                 }
                 Text(
-                    text = stringResource(
-                        R.string.presentation_batch_g_list_song_artist_album,
-                        result.record.artistName,
-                        result.record.albumName
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                result.preview?.takeIf { it.isNotBlank() }?.let { snippet ->
+                    Text(
+                        text = snippet,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

@@ -13,7 +13,12 @@ import kotlinx.serialization.Serializable
 data class Lyrics(
     val plain: List<String>? = null,
     val synced: List<SyncedLine>? = null,
-    val areFromRemote: Boolean = false
+    val areFromRemote: Boolean = false,
+    val providerName: String? = null,
+    val providerUrl: String? = null,
+    val author: String? = null,
+    val authorUrl: String? = null,
+    val timingTier: Int = 0
 )
 
 @Serializable
