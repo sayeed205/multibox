@@ -19,6 +19,10 @@ class LibrarySelectionUtilsTest {
             StorageFilter.OFFLINE,
             effectiveLibraryStorageFilter(StorageFilter.OFFLINE, hideLocalMedia = false),
         )
+        assertEquals(
+            StorageFilter.OFFLINE,
+            effectiveLibraryStorageFilter(StorageFilter.ALL, hideLocalMedia = true, offlineModeEnabled = true),
+        )
     }
 
     @Test

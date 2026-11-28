@@ -143,6 +143,37 @@ class TelegramDownloadManager internal constructor(
         }
     }
 
+    /**
+     * Queues offline downloads for Telegram tracks matching [songIds] whose best variant is not yet
+     * downloaded. Returns the number of tracks newly queued.
+     */
+    suspend fun enqueueBatchDownloadBySongIds(songIds: List<Long>): Int = withContext(ioDispatcher) {
+        val targetNegativeIds = songIds.filter { it < 0L }.toSet()
+        if (targetNegativeIds.isEmpty()) return@withContext 0
+        val allVariants = appleCatalogDao.getAllVariants()
+        val variantsByTrackId = allVariants.groupBy { it.appleTrackId }
+        val dolbySupported = codecSupport.supportsDolbyEac3()
+        val preferredCodec = userPreferencesRepository.telegramPreferredCodecFlow.first()
+
+        var queuedCount = 0
+        for ((trackId, entityVariants) in variantsByTrackId) {
+            val mappedSongId = AppleCatalogRepository.stableNegativeId("tg_song", trackId)
+            if (mappedSongId !in targetNegativeIds) continue
+            val domainVariants = entityVariants.map { it.toDomainModel() }
+            if (domainVariants.any { !it.localPath.isNullOrBlank() && File(it.localPath!!).exists() }) {
+                continue
+            }
+            val selected = AudioCodecVariantSelector.selectDefault(
+                domainVariants,
+                dolbySupported,
+                preferredCodec
+            ) ?: continue
+            enqueueDownload(trackId, selected.codec)
+            queuedCount++
+        }
+        queuedCount
+    }
+
     fun cancelDownload(trackId: String, codec: String) {
         val key = TelegramVariantKey(trackId, codec)
         val activeFileId = activeFileIds.remove(key)

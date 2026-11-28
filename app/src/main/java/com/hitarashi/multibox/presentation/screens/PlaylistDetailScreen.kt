@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -399,6 +400,20 @@ fun PlaylistDetailScreen(
                     }
                 },
                 actions = {
+                    val hasDownloadablePlaylistTracks = remember(songsInPlaylist) {
+                        songsInPlaylist.any { it.isTelegramTrack && !it.isOfflineDownloaded }
+                    }
+                    if (hasDownloadablePlaylistTracks) {
+                        IconButton(
+                            enabled = !isSelectionMode,
+                            onClick = { playerViewModel.downloadSongsForOffline(songsInPlaylist) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DownloadForOffline,
+                                contentDescription = "Download playlist offline"
+                            )
+                        }
+                    }
                     IconButton(
                         enabled = !isSelectionMode,
                         onClick = {
@@ -993,18 +1008,32 @@ fun PlaylistDetailScreen(
                         )
                     }
                 }
-                // One segmented group: 4dp apart, only the group's outer corners round.
-                val optionCount = 4
+                val hasDownloadablePlaylistTracks = remember(songsInPlaylist) {
+                    songsInPlaylist.any { it.isTelegramTrack && !it.isOfflineDownloaded }
+                }
+                val optionCount = if (hasDownloadablePlaylistTracks) 5 else 4
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    var itemIdx = 0
+                    if (hasDownloadablePlaylistTracks) {
+                        PlaylistActionItem(
+                            icon = rememberVectorPainter(Icons.Rounded.DownloadForOffline),
+                            label = "Download playlist offline",
+                            shape = getSegmentedItemShape(itemIdx++, optionCount),
+                            onClick = {
+                                showPlaylistOptionsSheet = false
+                                playerViewModel.downloadSongsForOffline(songsInPlaylist)
+                            }
+                        )
+                    }
                     PlaylistActionItem(
                         icon = painterResource(R.drawable.rounded_edit_24),
                         label = editPlaylistLabel,
-                        shape = getSegmentedItemShape(0, optionCount),
+                        shape = getSegmentedItemShape(itemIdx++, optionCount),
                         onClick = {
                             showPlaylistOptionsSheet = false
                             showEditPlaylistDialog = true
@@ -1013,7 +1042,7 @@ fun PlaylistDetailScreen(
                     PlaylistActionItem(
                         icon = painterResource(R.drawable.rounded_delete_24),
                         label = deletePlaylistLabel,
-                        shape = getSegmentedItemShape(1, optionCount),
+                        shape = getSegmentedItemShape(itemIdx++, optionCount),
                         onClick = {
                             showPlaylistOptionsSheet = false
                             showDeleteConfirmation = true
@@ -1022,7 +1051,7 @@ fun PlaylistDetailScreen(
                     PlaylistActionItem(
                         icon = painterResource(R.drawable.outline_graph_1_24),
                         label = setDefaultTransitionLabel,
-                        shape = getSegmentedItemShape(2, optionCount),
+                        shape = getSegmentedItemShape(itemIdx++, optionCount),
                         onClick = {
                             showPlaylistOptionsSheet = false
                             navController.navigateSafely(Screen.EditTransition.createRoute(playlistId))
@@ -1031,7 +1060,7 @@ fun PlaylistDetailScreen(
                     PlaylistActionItem(
                         icon = painterResource(R.drawable.rounded_attach_file_24),
                         label = exportPlaylistLabel,
-                        shape = getSegmentedItemShape(optionCount - 1, optionCount),
+                        shape = getSegmentedItemShape(itemIdx, optionCount),
                         onClick = {
                             showPlaylistOptionsSheet = false
                             val sanitizedName = PlaylistViewModel.sanitizeFileName(

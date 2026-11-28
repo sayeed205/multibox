@@ -3,6 +3,7 @@ package com.hitarashi.multibox.presentation.viewmodel
 import com.hitarashi.multibox.data.model.SearchFilterType
 import com.hitarashi.multibox.data.model.SearchHistoryItem
 import com.hitarashi.multibox.data.model.SearchResultItem
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -37,7 +40,9 @@ import kotlinx.coroutines.FlowPreview
 @Singleton
 class SearchStateHolder @Inject constructor(
     private val musicRepository: MusicRepository,
+    private val userPreferencesRepository: UserPreferencesRepository?
 ) {
+    constructor(musicRepository: MusicRepository) : this(musicRepository, null)
     private companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
     }
@@ -99,8 +104,22 @@ class SearchStateHolder @Inject constructor(
                     }
 
                     try {
-                        musicRepository.searchAll(normalizedQuery, request.filter).collect { resultsList ->
-                            val sortedResults = resultsList.sortedWith(
+                        val offlineFlow = userPreferencesRepository?.offlineModeEnabledFlow ?: flowOf(false)
+                        combine(
+                            musicRepository.searchAll(normalizedQuery, request.filter),
+                            offlineFlow
+                        ) { resultsList, offlineOnly ->
+                            val visible = if (offlineOnly) {
+                                resultsList.filter { item ->
+                                    when (item) {
+                                        is SearchResultItem.SongItem -> item.song.isPlayableOffline
+                                        else -> true
+                                    }
+                                }
+                            } else {
+                                resultsList
+                            }
+                            visible.sortedWith(
                                 compareBy { result ->
                                     when (result) {
                                         is SearchResultItem.SongItem -> 0
@@ -110,7 +129,7 @@ class SearchStateHolder @Inject constructor(
                                     }
                                 }
                             )
-
+                        }.collect { sortedResults ->
                             if (request.requestId != latestSearchRequestId.get()) {
                                 return@collect
                             }

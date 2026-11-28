@@ -105,16 +105,21 @@ class LibraryStateHolder @Inject constructor(
     val currentStorageFilter = _currentStorageFilter.asStateFlow()
 
     /**
-     * Effective storage filter that accounts for the "hide local media" preference.
-     * When hideLocalMedia is true, forces ONLINE filter (excludes source_type = 0).
+     * Effective storage filter that accounts for global Offline Mode and "hide local media".
+     * When Offline Mode is active, forces OFFLINE; when hideLocalMedia is true, forces ONLINE.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val effectiveStorageFilter: kotlinx.coroutines.flow.Flow<com.hitarashi.multibox.data.model.StorageFilter> =
         kotlinx.coroutines.flow.combine(
             _currentStorageFilter,
-            userPreferencesRepository.hideLocalMediaFlow
-        ) { filter, hideLocal ->
-            if (hideLocal) com.hitarashi.multibox.data.model.StorageFilter.ONLINE else filter
+            userPreferencesRepository.hideLocalMediaFlow,
+            userPreferencesRepository.offlineModeEnabledFlow
+        ) { filter, hideLocal, offlineMode ->
+            when {
+                offlineMode -> com.hitarashi.multibox.data.model.StorageFilter.OFFLINE
+                hideLocal -> com.hitarashi.multibox.data.model.StorageFilter.ONLINE
+                else -> filter
+            }
         }
 
     private fun effectiveFoldersStorageFilter(

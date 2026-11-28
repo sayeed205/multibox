@@ -261,10 +261,19 @@ fun AlbumDetailScreen(
                         playerViewModel.playPause()
                     }
                 }
+                val hasDownloadableAlbumTracks = remember(songs) {
+                    songs.any { it.isTelegramTrack && !it.isOfflineDownloaded }
+                }
                 val albumMenuActions = rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
+                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
+                    downloadActionLabel = if (hasDownloadableAlbumTracks) "Download album" else null,
+                    onDownloadAll = if (hasDownloadableAlbumTracks) {
+                        { playerViewModel.downloadSongsForOffline(songs) }
+                    } else {
+                        null
+                    }
                 )
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

@@ -103,6 +103,8 @@ class PlayerViewModelTest {
     private val mockPlaylistSelectionStateHolder: PlaylistSelectionStateHolder = mockk(relaxed = true)
     private val mockUsbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager = mockk(relaxed = true)
     private val mockEqualizerManager: com.hitarashi.multibox.data.equalizer.EqualizerManager = mockk(relaxed = true)
+    private val mockTelegramDownloadManager: com.hitarashi.multibox.data.applemusic.TelegramDownloadManager = mockk(relaxed = true)
+    private val mockAppleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository = mockk(relaxed = true)
     private lateinit var mockMediaControllerFactory: com.hitarashi.multibox.data.media.MediaControllerFactory
 
     private val testDispatcher = StandardTestDispatcher()
@@ -148,6 +150,7 @@ class PlayerViewModelTest {
         coEvery { mockUserPreferencesRepository.libraryNavigationModeFlow } returns flowOf("TabRow")
         coEvery { mockUserPreferencesRepository.carouselStyleFlow } returns flowOf("NoPeek")
         coEvery { mockUserPreferencesRepository.fullPlayerLoadingTweaksFlow } returns flowOf(com.hitarashi.multibox.data.preferences.FullPlayerLoadingTweaks())
+        coEvery { mockUserPreferencesRepository.offlineModeEnabledFlow } returns flowOf(false)
         coEvery { mockUserPreferencesRepository.tapBackgroundClosesPlayerFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.hapticsEnabledFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.foldersSortOptionFlow } returns flowOf("FolderNameAZ")
@@ -216,6 +219,8 @@ class PlayerViewModelTest {
         every { mockEqualizerManager.settings } returns MutableStateFlow(
             com.hitarashi.multibox.data.equalizer.AudioEffectsSettings()
         )
+        every { mockTelegramDownloadManager.downloadStates } returns MutableStateFlow(emptyMap())
+        every { mockAppleCatalogRepository.observeCatalogTracks() } returns flowOf(emptyList())
         every { mockUsbDirectDacManager.dacState } returns MutableStateFlow(
             com.hitarashi.multibox.data.usb.UsbDacState.Idle
         )
@@ -273,6 +278,8 @@ class PlayerViewModelTest {
             mockPlaylistSelectionStateHolder,
             mockUsbDirectDacManager,
             mockEqualizerManager,
+            mockTelegramDownloadManager,
+            mockAppleCatalogRepository,
             sessionToken,
             mockMediaControllerFactory,
             testDispatchers

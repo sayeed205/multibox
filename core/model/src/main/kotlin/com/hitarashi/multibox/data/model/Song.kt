@@ -59,6 +59,10 @@ data class Song(
     val isOfflineDownloaded: Boolean
         get() = isTelegramTrack && path.isNotBlank()
 
+    /** True when the track can be played without a network connection. */
+    val isPlayableOffline: Boolean
+        get() = !isTelegramTrack || isOfflineDownloaded
+
     companion object {
         fun emptySong(): Song {
             return Song(

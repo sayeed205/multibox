@@ -145,6 +145,9 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Size
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.presentation.components.DownloadsBadgeButton
+import com.hitarashi.multibox.presentation.components.DownloadsManagerBottomSheet
+import com.hitarashi.multibox.presentation.components.OfflineModeTogglePill
 import com.hitarashi.multibox.presentation.components.ShimmerBox
 import com.hitarashi.multibox.data.model.Album
 import com.hitarashi.multibox.data.model.Artist
@@ -369,6 +372,9 @@ fun LibraryScreen(
 
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
+    var showDownloadsSheet by remember { mutableStateOf(false) }
+    val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
+    val downloadsUiState by playerViewModel.downloadsUiState.collectAsStateWithLifecycle()
     var playlistSheetSongs by remember { mutableStateOf<ImmutableList<Song>>(persistentListOf()) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val tabTitles by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
@@ -867,12 +873,29 @@ fun LibraryScreen(
                                 fontFamily = RoundedSans,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontSize = 40.sp,
-                                letterSpacing = 1.sp
+                                fontSize = 30.sp,
+                                letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
                     actions = {
+                        OfflineModeTogglePill(
+                            enabled = offlineModeEnabled,
+                            onClick = { playerViewModel.toggleOfflineMode() },
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                        DownloadsBadgeButton(
+                            activeCount = downloadsUiState.activeCount,
+                            downloadedCount = downloadsUiState.downloadedCount,
+                            onClick = { showDownloadsSheet = true },
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                         FilledIconButton(
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1254,8 +1277,18 @@ fun LibraryScreen(
                                     onNavigateBack = { playerViewModel.navigateBackFolder() },
                                     isShuffleEnabled = isShuffleEnabled,
                                     showStorageFilterButton = visibleCurrentTabId.hasStorageFilterButton(),
-                                    currentStorageFilter = playerUiState.currentStorageFilter,
-                                    onStorageFilterClick = { playerViewModel.toggleStorageFilter() }
+                                    currentStorageFilter = if (offlineModeEnabled) {
+                                        StorageFilter.OFFLINE
+                                    } else {
+                                        playerUiState.currentStorageFilter
+                                    },
+                                    onStorageFilterClick = {
+                                        if (offlineModeEnabled) {
+                                            playerViewModel.setOfflineModeEnabled(false)
+                                        } else {
+                                            playerViewModel.toggleStorageFilter()
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1850,6 +1883,18 @@ fun LibraryScreen(
         }
     )
 
+    if (showDownloadsSheet) {
+        DownloadsManagerBottomSheet(
+            uiState = downloadsUiState,
+            offlineModeEnabled = offlineModeEnabled,
+            onToggleOfflineMode = { playerViewModel.setOfflineModeEnabled(it) },
+            onRetryDownload = { trackId, codec -> playerViewModel.retryOfflineDownload(trackId, codec) },
+            onCancelDownload = { trackId, codec -> playerViewModel.cancelOfflineDownload(trackId, codec) },
+            onDeleteDownload = { trackId, codec -> playerViewModel.deleteOfflineDownload(trackId, codec) },
+            onClearAllDownloads = { playerViewModel.clearAllOfflineDownloads() },
+            onDismissRequest = { showDownloadsSheet = false }
+        )
+    }
 
     if (showSongInfoBottomSheet && selectedSongForInfo != null) {
         val currentSong = selectedSongForInfo

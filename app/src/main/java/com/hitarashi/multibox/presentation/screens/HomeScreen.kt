@@ -92,6 +92,7 @@ import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.presentation.components.BetaInfoBottomSheet
 import com.hitarashi.multibox.presentation.components.ChangelogBottomSheet
 import com.hitarashi.multibox.presentation.components.DailyMixSection
+import com.hitarashi.multibox.presentation.components.DownloadsManagerBottomSheet
 import com.hitarashi.multibox.presentation.components.HomeGradientTopBar
 import com.hitarashi.multibox.presentation.components.HomeOptionsBottomSheet
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
@@ -158,10 +159,23 @@ fun HomeScreen(
     val statsViewModel: StatsViewModel = hiltViewModel()
     val recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val dailyMixSongs by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
-    val curatedYourMixSongs by playerViewModel.yourMixSongs.collectAsStateWithLifecycle()
-    val homeMixPreviewSongs by playerViewModel.homeMixPreviewSongs.collectAsStateWithLifecycle()
+    val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
+    val downloadsUiState by playerViewModel.downloadsUiState.collectAsStateWithLifecycle()
+    var showDownloadsSheet by remember { mutableStateOf(false) }
+
+    val rawDailyMixSongs by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
+    val rawCuratedYourMixSongs by playerViewModel.yourMixSongs.collectAsStateWithLifecycle()
+    val rawHomeMixPreviewSongs by playerViewModel.homeMixPreviewSongs.collectAsStateWithLifecycle()
     val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
+    val dailyMixSongs = remember(rawDailyMixSongs, offlineModeEnabled) {
+        if (!offlineModeEnabled) rawDailyMixSongs else rawDailyMixSongs.filter { it.isPlayableOffline }.toImmutableList()
+    }
+    val curatedYourMixSongs = remember(rawCuratedYourMixSongs, offlineModeEnabled) {
+        if (!offlineModeEnabled) rawCuratedYourMixSongs else rawCuratedYourMixSongs.filter { it.isPlayableOffline }.toImmutableList()
+    }
+    val homeMixPreviewSongs = remember(rawHomeMixPreviewSongs, offlineModeEnabled) {
+        if (!offlineModeEnabled) rawHomeMixPreviewSongs else rawHomeMixPreviewSongs.filter { it.isPlayableOffline }.toImmutableList()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val usesFallbackHomeMix = remember(curatedYourMixSongs, dailyMixSongs) {
@@ -203,13 +217,14 @@ fun HomeScreen(
         playerViewModel.observeSongs(recentSongIds)
             .map<List<Song>, List<Song>?> { it }
     }.collectAsStateWithLifecycle(initialValue = recentlyPlayedSourceSongsInitialValue)
-    val latestRecentlyPlayedSongs = remember(playbackHistory, recentlyPlayedSourceSongs) {
+    val latestRecentlyPlayedSongs = remember(playbackHistory, recentlyPlayedSourceSongs, offlineModeEnabled) {
         val sourceSongs = recentlyPlayedSourceSongs ?: return@remember emptyList()
-        mapRecentlyPlayedSongs(
+        val mapped = mapRecentlyPlayedSongs(
             playbackHistory = playbackHistory,
             songs = sourceSongs,
             maxItems = 64
         )
+        if (!offlineModeEnabled) mapped else mapped.filter { it.song.isPlayableOffline }
     }
     var recentlyPlayedSongs by remember { mutableStateOf(latestRecentlyPlayedSongs) }
     val latestRecentlyPlayedSongsState = rememberUpdatedState(latestRecentlyPlayedSongs)
@@ -369,7 +384,12 @@ fun HomeScreen(
                         showBetaInfoBottomSheet = true
                     },
                     onMenuClick = onOpenSidebar,
-                    isScrolled = isScrolledPastThreshold.value
+                    isScrolled = isScrolledPastThreshold.value,
+                    offlineModeEnabled = offlineModeEnabled,
+                    onToggleOfflineMode = { playerViewModel.toggleOfflineMode() },
+                    activeDownloadCount = downloadsUiState.activeCount,
+                    downloadedOfflineCount = downloadsUiState.downloadedCount,
+                    onOpenDownloadsClick = { showDownloadsSheet = true }
                 )
             }
         ) { innerPadding ->
@@ -800,6 +820,18 @@ fun HomeScreen(
         ) {
             BetaInfoBottomSheet()
         }
+    }
+    if (showDownloadsSheet) {
+        DownloadsManagerBottomSheet(
+            uiState = downloadsUiState,
+            offlineModeEnabled = offlineModeEnabled,
+            onToggleOfflineMode = { playerViewModel.setOfflineModeEnabled(it) },
+            onRetryDownload = { trackId, codec -> playerViewModel.retryOfflineDownload(trackId, codec) },
+            onCancelDownload = { trackId, codec -> playerViewModel.cancelOfflineDownload(trackId, codec) },
+            onDeleteDownload = { trackId, codec -> playerViewModel.deleteOfflineDownload(trackId, codec) },
+            onClearAllDownloads = { playerViewModel.clearAllOfflineDownloads() },
+            onDismissRequest = { showDownloadsSheet = false }
+        )
     }
     songForOptions?.let { (song, queueSongs, queueName, playFromLibrary) ->
         RecentlyPlayedSongOptionsSheet(

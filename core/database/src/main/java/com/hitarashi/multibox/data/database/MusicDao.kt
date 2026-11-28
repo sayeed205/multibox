@@ -142,7 +142,7 @@ private const val LIBRARY_ARTISTS_FILTER_AND_ORDER = """
         :filterMode = 0
         OR (
             :filterMode = 1
-            AND songs.source_type = 0
+            AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
         )
         OR (
             :filterMode = 2
@@ -710,7 +710,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND (source_type = 0 OR (source_type = 1 AND TRIM(file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -732,7 +732,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND (source_type = 0 OR (source_type = 1 AND TRIM(file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -757,7 +757,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -800,7 +800,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND (source_type = 0 OR (source_type = 1 AND TRIM(file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -825,7 +825,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND (source_type = 0 OR (source_type = 1 AND TRIM(file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -857,7 +857,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -900,7 +900,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -924,7 +924,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -970,7 +970,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -1106,7 +1106,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -1150,7 +1150,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -1207,7 +1207,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2
@@ -1879,7 +1879,7 @@ interface MusicDao {
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND songs.source_type = 0
+                AND (songs.source_type = 0 OR (songs.source_type = 1 AND TRIM(songs.file_path) != ''))
             )
             OR (
                 :filterMode = 2

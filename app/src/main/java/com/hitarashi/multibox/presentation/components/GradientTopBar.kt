@@ -105,6 +105,11 @@ fun HomeGradientTopBar(
     onBetaClick: () -> Unit,
     onMenuClick: () -> Unit,
     isScrolled: Boolean = false,
+    offlineModeEnabled: Boolean = false,
+    onToggleOfflineMode: () -> Unit = {},
+    activeDownloadCount: Int = 0,
+    downloadedOfflineCount: Int = 0,
+    onOpenDownloadsClick: () -> Unit = {}
 ) {
     val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHighest
 
@@ -162,8 +167,18 @@ fun HomeGradientTopBar(
         actions = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(end = 14.dp)
             ) {
+                OfflineModeTogglePill(
+                    enabled = offlineModeEnabled,
+                    onClick = onToggleOfflineMode
+                )
+                DownloadsBadgeButton(
+                    activeCount = activeDownloadCount,
+                    downloadedCount = downloadedOfflineCount,
+                    onClick = onOpenDownloadsClick
+                )
                 FilledIconButton(
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

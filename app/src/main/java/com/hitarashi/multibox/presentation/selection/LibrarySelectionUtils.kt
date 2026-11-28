@@ -2,11 +2,16 @@ package com.hitarashi.multibox.presentation.selection
 
 import com.hitarashi.multibox.data.model.StorageFilter
 
-/** Mirrors the filter used by the visible library when local media is globally hidden. */
+/** Mirrors the filter used by the visible library when Offline Mode or hide-local-media is active. */
 internal fun effectiveLibraryStorageFilter(
     selected: StorageFilter,
     hideLocalMedia: Boolean,
-): StorageFilter = if (hideLocalMedia) StorageFilter.ONLINE else selected
+    offlineModeEnabled: Boolean = false,
+): StorageFilter = when {
+    offlineModeEnabled -> StorageFilter.OFFLINE
+    hideLocalMedia -> StorageFilter.ONLINE
+    else -> selected
+}
 
 /** Toggles one item while preserving the order in which categories were selected. */
 internal fun <T, K> toggleOrderedSelection(

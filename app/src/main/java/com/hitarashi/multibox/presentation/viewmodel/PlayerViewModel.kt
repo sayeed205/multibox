@@ -296,6 +296,8 @@ class PlayerViewModel @Inject constructor(
     val playlistSelectionStateHolder: PlaylistSelectionStateHolder,
     val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager,
     private val equalizerManager: com.hitarashi.multibox.data.equalizer.EqualizerManager,
+    private val telegramDownloadManager: com.hitarashi.multibox.data.applemusic.TelegramDownloadManager,
+    private val appleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository,
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.hitarashi.multibox.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider
@@ -305,6 +307,23 @@ class PlayerViewModel @Inject constructor(
         .map { it.anyEnabled }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val offlineModeEnabled: StateFlow<Boolean> = userPreferencesRepository.offlineModeEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val downloadsUiState: StateFlow<com.hitarashi.multibox.presentation.components.OfflineDownloadsUiState> = combine(
+        appleCatalogRepository.observeCatalogTracks(),
+        telegramDownloadManager.downloadStates
+    ) { tracks, downloadStates ->
+        com.hitarashi.multibox.presentation.components.buildOfflineDownloadsUiState(
+            tracks = tracks,
+            downloadStates = downloadStates
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = com.hitarashi.multibox.presentation.components.OfflineDownloadsUiState()
+    )
 
     val liveAudioSpectrumFlow: StateFlow<FloatArray> = equalizerManager.liveSpectrumFlow
 
@@ -752,6 +771,7 @@ class PlayerViewModel @Inject constructor(
         return effectiveLibraryStorageFilter(
             selected = state.currentStorageFilter,
             hideLocalMedia = state.hideLocalMedia,
+            offlineModeEnabled = offlineModeEnabled.value,
         )
     }
 
@@ -2076,6 +2096,59 @@ class PlayerViewModel @Inject constructor(
             com.hitarashi.multibox.data.model.StorageFilter.OFFLINE -> com.hitarashi.multibox.data.model.StorageFilter.ALL
         }
         setStorageFilter(next)
+    }
+
+    fun setOfflineModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setOfflineModeEnabled(enabled)
+        }
+    }
+
+    fun toggleOfflineMode() {
+        setOfflineModeEnabled(!offlineModeEnabled.value)
+    }
+
+    fun downloadSongsForOffline(songs: List<Song>) {
+        val pendingIds = songs.asSequence()
+            .filter { it.isTelegramTrack && !it.isOfflineDownloaded }
+            .mapNotNull { it.id.toLongOrNull() }
+            .distinct()
+            .toList()
+        if (pendingIds.isEmpty()) {
+            sendToast("All tracks are already available offline")
+            return
+        }
+        viewModelScope.launch {
+            val queued = telegramDownloadManager.enqueueBatchDownloadBySongIds(pendingIds)
+            val message = if (queued > 0) {
+                "Queued $queued track${if (queued == 1) "" else "s"} for offline download"
+            } else {
+                "All tracks are already available offline"
+            }
+            sendToast(message)
+        }
+    }
+
+    fun retryOfflineDownload(trackId: String, codec: String) {
+        viewModelScope.launch {
+            telegramDownloadManager.enqueueDownload(trackId, codec)
+        }
+    }
+
+    fun cancelOfflineDownload(trackId: String, codec: String) {
+        telegramDownloadManager.cancelDownload(trackId, codec)
+    }
+
+    fun deleteOfflineDownload(trackId: String, codec: String) {
+        viewModelScope.launch {
+            telegramDownloadManager.deleteDownload(trackId, codec)
+        }
+    }
+
+    fun clearAllOfflineDownloads() {
+        viewModelScope.launch {
+            telegramDownloadManager.deleteAllDownloads()
+        }
     }
 
     fun showAndPlaySong(
