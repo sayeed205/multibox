@@ -1,7 +1,17 @@
 package com.hitarashi.multibox.core.model.telegram
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.util.Locale
 
 /**
  * TDLib-agnostic authentication states surfaced to onboarding, settings, and offline guards.
@@ -100,7 +110,207 @@ data class TelegramCatalogAudioMessage(
     val dateEpochSec: Long
 )
 
+@Serializable
+enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: String) {
+    MUSIC("music", "Music"),
+    MOVIES("movies", "Movies"),
+    COMICS("comics", "Comics");
+
+    companion object {
+        fun fromWire(raw: String?): TelegramChannelPurpose? =
+            when (raw?.trim()?.lowercase(Locale.ROOT)) {
+                "music", "audio" -> MUSIC
+                "movies", "movie", "video", "series" -> MOVIES
+                "comics", "comic", "manga" -> COMICS
+                else -> null
+            }
+    }
+}
+
+@Serializable
+data class TelegramBotSummary(
+    val botUserId: Long,
+    val chatId: Long? = null,
+    val title: String,
+    val username: String? = null
+)
+
+@Serializable
+data class TelegramAssignedChannel(
+    val chatId: Long,
+    val purpose: TelegramChannelPurpose,
+    val title: String
+)
+
+data class TelegramIncomingChannelMessage(
+    val chatId: Long,
+    val messageId: Long,
+    val previewText: String
+)
+
+data class TelegramFileStreamState(
+    val fileId: Int,
+    val totalSize: Long,
+    val localPath: String?,
+    val downloadOffset: Long,
+    val downloadedPrefixSize: Long,
+    val isDownloadingCompleted: Boolean
+) {
+    fun availableBytesFrom(position: Long): Long {
+        if (localPath.isNullOrBlank()) return 0L
+        if (isDownloadingCompleted) {
+            return if (totalSize > 0L) (totalSize - position).coerceAtLeast(0L) else Long.MAX_VALUE
+        }
+        if (downloadedPrefixSize <= 0L) return 0L
+        val prefixEnd = downloadOffset + downloadedPrefixSize
+        return if (position in downloadOffset until prefixEnd) {
+            (prefixEnd - position).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+    }
+}
+
+sealed interface BotHandshakeOutcome {
+    data class Connected(
+        val bot: TelegramBotSummary,
+        val channels: List<TelegramAssignedChannel>,
+        val joinedCount: Int,
+        val folderUpdated: Boolean,
+        val mutedCount: Int,
+        val folderWarning: String? = null
+    ) : BotHandshakeOutcome
+
+    data class Unauthorized(
+        val bot: TelegramBotSummary,
+        val message: String,
+        val userId: Long? = null,
+        val username: String? = null
+    ) : BotHandshakeOutcome
+
+    data class EmptyChannels(
+        val bot: TelegramBotSummary,
+        val message: String
+    ) : BotHandshakeOutcome
+
+    data class TimedOut(
+        val bot: TelegramBotSummary,
+        val message: String
+    ) : BotHandshakeOutcome
+}
+
+data class ParsedBotConnectReply(
+    val channels: List<TelegramAssignedChannel>,
+    val inviteLinks: List<String>,
+    val isUnauthorized: Boolean,
+    val isEmptyChannels: Boolean
+)
+
+object BotHandshakeConfigParser {
+    private val lenientJson = Json { isLenient = true; ignoreUnknownKeys = true }
+    private val inviteRegex = Regex("https?://(?:t\\.me|telegram\\.me)/\\+[A-Za-z0-9_-]+")
+    private const val CONFIG_MARKER = "MULTIBOX_CONFIG:"
+
+    fun parseReply(text: String): ParsedBotConnectReply? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower.contains("access denied") || lower.contains("no admin is set yet")) {
+            return ParsedBotConnectReply(
+                channels = emptyList(),
+                inviteLinks = emptyList(),
+                isUnauthorized = true,
+                isEmptyChannels = false
+            )
+        }
+
+        if (lower.contains("no channels are registered") || lower.contains("not configured any media channels")) {
+            return ParsedBotConnectReply(
+                channels = emptyList(),
+                inviteLinks = emptyList(),
+                isUnauthorized = false,
+                isEmptyChannels = true
+            )
+        }
+
+        val markerIdx = trimmed.indexOf(CONFIG_MARKER)
+        if (markerIdx < 0) return null
+
+        val afterMarker = trimmed.substring(markerIdx + CONFIG_MARKER.length).trim()
+        val braceStart = afterMarker.indexOf('{')
+        val braceEnd = afterMarker.lastIndexOf('}')
+        if (braceStart < 0 || braceEnd <= braceStart) return null
+
+        val jsonCandidate = afterMarker.substring(braceStart, braceEnd + 1)
+        val root = runCatching { lenientJson.parseToJsonElement(jsonCandidate) as? JsonObject }
+            .getOrNull() ?: return null
+
+        val channelsArr = root["channels"] as? JsonArray ?: return null
+        val channels = channelsArr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val purpose = TelegramChannelPurpose.fromWire(obj["purpose"]?.jsonPrimitive?.contentOrNull)
+                ?: return@mapNotNull null
+            val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { "${purpose.displayLabel} Channel" }
+            TelegramAssignedChannel(chatId = id, purpose = purpose, title = title)
+        }
+
+        val links = inviteRegex.findAll(trimmed).map { it.value }.distinct().toList()
+        return ParsedBotConnectReply(
+            channels = channels,
+            inviteLinks = links,
+            isUnauthorized = false,
+            isEmptyChannels = channels.isEmpty()
+        )
+    }
+}
+
 interface TelegramMediaCatalogGateway {
+    val incomingNewMessages: Flow<TelegramIncomingChannelMessage>
+        get() = emptyFlow()
+
     suspend fun listChats(limit: Int = 50): Result<List<TelegramChatSummary>>
     suspend fun scanChatAudioMessages(chatId: Long, maxMessages: Int = 200): Result<List<TelegramCatalogAudioMessage>>
+
+    suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> = Result.success(emptyList())
+
+    suspend fun searchBotByUsername(username: String): Result<TelegramBotSummary> =
+        Result.failure(UnsupportedOperationException("Bot search is unavailable."))
+
+    suspend fun connectBot(bot: TelegramBotSummary): Result<BotHandshakeOutcome> =
+        Result.failure(UnsupportedOperationException("Bot handshake is unavailable."))
+
+    suspend fun warmChats(chatIds: List<Long>) {}
+
+    suspend fun fetchRecentIncomingTexts(chatId: Long, limit: Int = 10): List<Pair<Long, String>> =
+        emptyList()
+
+    suspend fun deleteChatMessages(chatId: Long, messageIds: LongArray): Boolean = false
+
+    suspend fun ensureLocalFile(
+        fileId: Int,
+        chatId: Long? = null,
+        messageId: Long? = null
+    ): Result<String> = Result.failure(UnsupportedOperationException("File download is unavailable."))
+
+    suspend fun resolvePlayableFileId(
+        fileId: Int,
+        chatId: Long? = null,
+        messageId: Long? = null
+    ): Result<Int> = Result.success(fileId)
+
+    suspend fun requestFileStream(
+        fileId: Int,
+        offset: Long
+    ): Result<TelegramFileStreamState> =
+        Result.failure(UnsupportedOperationException("Progressive file streaming is unavailable."))
+
+    suspend fun awaitFileBytes(
+        fileId: Int,
+        position: Long,
+        timeoutMs: Long = 20_000L
+    ): Result<TelegramFileStreamState> =
+        Result.failure(UnsupportedOperationException("Progressive file streaming is unavailable."))
 }

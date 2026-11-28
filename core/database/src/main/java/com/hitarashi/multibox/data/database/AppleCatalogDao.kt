@@ -32,8 +32,15 @@ interface AppleCatalogDao {
     @Query("SELECT * FROM apple_tracks ORDER BY title COLLATE NOCASE ASC")
     fun observeCachedTracksWithVariants(): Flow<List<AppleTrackWithVariantsRelation>>
 
+    @Transaction
+    @Query("SELECT * FROM apple_tracks ORDER BY title COLLATE NOCASE ASC")
+    suspend fun getCachedTracksWithVariants(): List<AppleTrackWithVariantsRelation>
+
     @Query("SELECT * FROM telegram_track_variants ORDER BY added_at DESC")
     fun observeAllVariants(): Flow<List<TelegramTrackVariantEntity>>
+
+    @Query("SELECT * FROM telegram_track_variants ORDER BY added_at DESC")
+    suspend fun getAllVariants(): List<TelegramTrackVariantEntity>
 
     @Query("SELECT COUNT(*) FROM apple_tracks")
     fun observeCachedTrackCount(): Flow<Int>

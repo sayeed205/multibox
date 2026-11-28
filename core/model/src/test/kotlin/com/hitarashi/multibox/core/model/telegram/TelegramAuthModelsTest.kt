@@ -58,4 +58,38 @@ class TelegramAuthModelsTest {
         assertThat(result.isFailure).isTrue()
         assertThat(result.exceptionOrNull()).isInstanceOf(UnsupportedOperationException::class.java)
     }
+
+    @Test
+    fun `BotHandshakeConfigParser parses MULTIBOX_CONFIG links, unauthorized, and empty responses`() {
+        val connectReply = """
+            Tap each one-time request link below to join your Multibox channels.
+            • [MUSIC] ALAC Vault: https://t.me/+AbC_123xyz
+            • [MOVIES] Cinema 4K: https://t.me/+DeF_456uvw
+
+            MULTIBOX_CONFIG:{"channels":[{"id":-100111,"purpose":"music","title":"ALAC Vault"},{"id":-100222,"purpose":"movies","title":"Cinema 4K"}]}
+        """.trimIndent()
+
+        val parsed = BotHandshakeConfigParser.parseReply(connectReply)!!
+        assertThat(parsed.isUnauthorized).isFalse()
+        assertThat(parsed.isEmptyChannels).isFalse()
+        assertThat(parsed.channels).containsExactly(
+            TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC Vault"),
+            TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Cinema 4K")
+        ).inOrder()
+        assertThat(parsed.inviteLinks).containsExactly(
+            "https://t.me/+AbC_123xyz",
+            "https://t.me/+DeF_456uvw"
+        ).inOrder()
+
+        val denied = BotHandshakeConfigParser.parseReply("Access denied.\nShare your ID (42) with admin.")!!
+        assertThat(denied.isUnauthorized).isTrue()
+
+        val empty = BotHandshakeConfigParser.parseReply("No channels are registered yet.")!!
+        assertThat(empty.isEmptyChannels).isTrue()
+
+        assertThat(BotHandshakeConfigParser.parseReply("   ")).isNull()
+        assertThat(BotHandshakeConfigParser.parseReply("random chatter")).isNull()
+        assertThat(TelegramChannelPurpose.fromWire("COMICS")).isEqualTo(TelegramChannelPurpose.COMICS)
+        assertThat(TelegramChannelPurpose.fromWire("other")).isNull()
+    }
 }

@@ -18,9 +18,11 @@ import java.util.concurrent.TimeUnit
 /** Integer constants for the `source_type` column — faster than LIKE checks on URI scheme. */
 object SourceType {
     const val LOCAL = 0
+    const val TELEGRAM = 1
 
     /** Derive source type from a content URI string. */
-    fun fromContentUri(uri: String): Int = LOCAL
+    fun fromContentUri(uri: String): Int =
+        if (uri.startsWith("tg://", ignoreCase = true)) TELEGRAM else LOCAL
 }
 
 @Entity(

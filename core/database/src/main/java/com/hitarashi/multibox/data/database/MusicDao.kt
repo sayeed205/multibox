@@ -321,6 +321,12 @@ interface MusicDao {
     @Query("SELECT id FROM songs WHERE source_type = 0")
     suspend fun getAllMediaStoreSongIds(): List<Long>
 
+    @Query("SELECT id FROM songs WHERE source_type = :sourceType")
+    suspend fun getSongIdsBySourceType(sourceType: Int): List<Long>
+
+    @Query("SELECT COUNT(*) FROM songs WHERE source_type = :sourceType")
+    suspend fun getSongCountBySourceType(sourceType: Int): Int
+
     @Query("DELETE FROM songs WHERE id IN (:songIds)")
     suspend fun deleteSongsByIds(songIds: List<Long>)
 

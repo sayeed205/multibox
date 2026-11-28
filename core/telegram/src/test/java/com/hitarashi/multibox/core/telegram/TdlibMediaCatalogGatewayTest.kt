@@ -1,14 +1,32 @@
 package com.hitarashi.multibox.core.telegram
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
+import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.drinkless.tdlib.TdApi
 import org.junit.jupiter.api.Test
+import java.io.File
 
 class TdlibMediaCatalogGatewayTest {
+
+    private fun stubAuthGateway(): TdlibAuthGateway = mockk {
+        every { updates } returns MutableSharedFlow()
+        every { chatFolders } returns MutableStateFlow(emptyList())
+        every { currentUser } returns MutableStateFlow(
+            TelegramSessionUser(42L, "Test", "User", "test_user", "+1555")
+        )
+    }
 
     private fun makeRemoteFile(id: Int, uniqueId: String, size: Long = 1024L, expected: Long = 2048L): TdApi.File {
         return TdApi.File().apply {
@@ -23,7 +41,7 @@ class TdlibMediaCatalogGatewayTest {
 
     @Test
     fun `listChats loads chats, distinguishes channels, skips single-chat failure, and clamps limit`() = runTest {
-        val authGateway = mockk<TdlibAuthGateway>()
+        val authGateway = stubAuthGateway()
         coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.LoadChats>()) } throws IllegalStateException("404 EOF")
         coEvery { authGateway.sendRequest<TdApi.Chats>(any<TdApi.GetChats>()) } returns TdApi.Chats(3, longArrayOf(10L, 20L, 30L))
 
@@ -59,7 +77,7 @@ class TdlibMediaCatalogGatewayTest {
 
     @Test
     fun `listChats propagates failure when GetChats throws`() = runTest {
-        val authGateway = mockk<TdlibAuthGateway>()
+        val authGateway = stubAuthGateway()
         coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.LoadChats>()) } returns TdApi.Ok()
         coEvery { authGateway.sendRequest<TdApi.Chats>(any<TdApi.GetChats>()) } throws IllegalStateException("Not ready")
 
@@ -71,7 +89,7 @@ class TdlibMediaCatalogGatewayTest {
 
     @Test
     fun `scanChatAudioMessages extracts audio, skips non-audio documents and nulls`() = runTest {
-        val authGateway = mockk<TdlibAuthGateway>()
+        val authGateway = stubAuthGateway()
         val audioFile = makeRemoteFile(id = 1, uniqueId = "u1", size = 3000L, expected = 2000L)
         val audioMsg = TdApi.Message().apply {
             id = 101L
@@ -134,7 +152,7 @@ class TdlibMediaCatalogGatewayTest {
 
     @Test
     fun `scanChatAudioMessages paginates across full pages and recognizes audio extensions and mimes`() = runTest {
-        val authGateway = mockk<TdlibAuthGateway>()
+        val authGateway = stubAuthGateway()
         val page1Msgs = Array(100) { idx ->
             TdApi.Message().apply {
                 id = (1000 - idx).toLong()
@@ -177,5 +195,197 @@ class TdlibMediaCatalogGatewayTest {
         assertThat(messages).hasSize(101)
         assertThat(messages[1].fileName).isEqualTo("track_999")
         assertThat(messages.last().fileName).isEqualTo("bonus.m4a")
+    }
+
+    @Test
+    fun `listKnownBots filters private bot accounts and searchBotByUsername rejects non-bot chats`() = runTest {
+        val authGateway = stubAuthGateway()
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.LoadChats>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.Chats>(any<TdApi.GetChats>()) } returns TdApi.Chats(2, longArrayOf(100L, 200L))
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat && it.chatId == 100L }) } returns TdApi.Chat().apply {
+            id = 100L; title = "Multibox Bot"; type = TdApi.ChatTypePrivate(100L)
+        }
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat && it.chatId == 200L }) } returns TdApi.Chat().apply {
+            id = 200L; title = "Human"; type = TdApi.ChatTypePrivate(200L)
+        }
+        coEvery { authGateway.sendRequest<TdApi.User>(match { it is TdApi.GetUser && it.userId == 100L }) } returns TdApi.User().apply {
+            id = 100L; firstName = "Multibox"; lastName = "Bot"; type = TdApi.UserTypeBot()
+            usernames = TdApi.Usernames(arrayOf("multibox_bot"), emptyArray(), "multibox_bot")
+        }
+        coEvery { authGateway.sendRequest<TdApi.User>(match { it is TdApi.GetUser && it.userId == 200L }) } returns TdApi.User().apply {
+            id = 200L; firstName = "Human"; type = TdApi.UserTypeRegular()
+        }
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val bots = gateway.listKnownBots().getOrThrow()
+        assertThat(bots).containsExactly(
+            TelegramBotSummary(100L, 100L, "Multibox Bot", "multibox_bot")
+        )
+
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.SearchPublicChat && it.username == "multibox_bot" }) } returns TdApi.Chat().apply {
+            id = 100L; title = "Multibox Bot"; type = TdApi.ChatTypePrivate(100L)
+        }
+        assertThat(gateway.searchBotByUsername("@multibox_bot").getOrThrow().botUserId).isEqualTo(100L)
+
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.SearchPublicChat && it.username == "human" }) } returns TdApi.Chat().apply {
+            id = 200L; title = "Human"; type = TdApi.ChatTypePrivate(200L)
+        }
+        assertThat(gateway.searchBotByUsername("@human").isFailure).isTrue()
+    }
+
+    @Test
+    fun `connectBot automates send, join, delete, mute, and Multibox folder creation`() = runTest {
+        val authGateway = stubAuthGateway()
+        val bot = TelegramBotSummary(botUserId = 100L, chatId = 100L, title = "Multibox", username = "multibox_bot")
+
+        coEvery { authGateway.sendRequest<TdApi.Chat>(any<TdApi.CreatePrivateChat>()) } returns TdApi.Chat().apply {
+            id = 100L; title = "Multibox"
+        }
+        coEvery { authGateway.sendRequest<TdApi.Message>(any<TdApi.SendMessage>()) } returns TdApi.Message().apply {
+            id = 10L; date = 1_700_000_000; isOutgoing = true
+        }
+        val botReply = TdApi.Message().apply {
+            id = 11L
+            date = 1_700_000_001
+            isOutgoing = false
+            content = TdApi.MessageText().apply {
+                text = TdApi.FormattedText(
+                    """
+                        Join: https://t.me/+Req123
+                        MULTIBOX_CONFIG:{"channels":[{"id":-100111,"purpose":"music","title":"ALAC"}]}
+                    """.trimIndent(),
+                    emptyArray()
+                )
+            }
+        }
+        coEvery { authGateway.sendRequest<TdApi.Messages>(any<TdApi.GetChatHistory>()) } returns TdApi.Messages(1, arrayOf(botReply))
+        coEvery { authGateway.sendRequest<TdApi.Chat>(any<TdApi.JoinChatByInviteLink>()) } throws TdlibRequestException(400, "INVITE_REQUEST_SENT")
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.DeleteMessages>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat }) } returns TdApi.Chat().apply { id = -100111L }
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.SetChatNotificationSettings>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.ChatFolderInfo>(any<TdApi.CreateChatFolder>()) } returns TdApi.ChatFolderInfo()
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val outcome = gateway.connectBot(bot).getOrThrow() as BotHandshakeOutcome.Connected
+
+        assertThat(outcome.channels).containsExactly(
+            com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC")
+        )
+        assertThat(outcome.joinedCount).isEqualTo(1)
+        assertThat(outcome.mutedCount).isEqualTo(1)
+        assertThat(outcome.folderUpdated).isTrue()
+
+        coVerify {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.DeleteMessages && it.messageIds.contentEquals(longArrayOf(10L, 11L)) })
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.SetChatNotificationSettings && it.chatId == -100111L && it.notificationSettings.muteFor == Int.MAX_VALUE })
+            authGateway.sendRequest<TdApi.ChatFolderInfo>(match { it is TdApi.CreateChatFolder && it.folder.includedChatIds.contentEquals(longArrayOf(-100111L, 100L)) })
+        }
+    }
+
+    @Test
+    fun `incomingNewMessages emits self channel posts and falls back cleanly on JSON captions`() = runTest {
+        val updatesFlow = MutableSharedFlow<TdApi.Object>(extraBufferCapacity = 4)
+        val authGateway = mockk<TdlibAuthGateway> {
+            every { updates } returns updatesFlow
+            every { chatFolders } returns MutableStateFlow(emptyList())
+            every { currentUser } returns MutableStateFlow(TelegramSessionUser(42L, "Test", "User", "u", "+1"))
+        }
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+
+        var emitted: com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage? = null
+        val job = launch { emitted = gateway.incomingNewMessages.first() }
+        testScheduler.advanceUntilIdle()
+
+        // Outgoing non-channel DM must remain ignored
+        updatesFlow.emit(
+            TdApi.UpdateNewMessage(
+                TdApi.Message().apply {
+                    chatId = 100L; id = 1L; isOutgoing = true; isChannelPost = false
+                    content = TdApi.MessageText(TdApi.FormattedText("/connect", emptyArray()), null, null)
+                }
+            )
+        )
+        // Admin's own channel upload (isOutgoing = true AND isChannelPost = true) with blank tags & JSON caption MUST emit
+        updatesFlow.emit(
+            TdApi.UpdateNewMessage(
+                TdApi.Message().apply {
+                    chatId = -100111L; id = 99L; isOutgoing = true; isChannelPost = true
+                    content = TdApi.MessageAudio().apply {
+                        audio = TdApi.Audio().apply { fileName = "" }
+                        caption = TdApi.FormattedText("""{"codec":"alac","track_id":"555"}""", emptyArray())
+                    }
+                }
+            )
+        )
+        testScheduler.advanceUntilIdle()
+        job.cancel()
+
+        assertThat(emitted).isNotNull()
+        assertThat(emitted?.chatId).isEqualTo(-100111L)
+        assertThat(emitted?.messageId).isEqualTo(99L)
+        assertThat(emitted?.previewText).isEqualTo("New audio track added")
+    }
+
+    @Test
+    fun `ensureLocalFile downloads via fileId or refreshes stale fileId using GetMessage`() = runTest {
+        val tempFile = File.createTempFile("tg_audio_test", ".m4a").apply { deleteOnExit() }
+        val authGateway = stubAuthGateway()
+        coEvery {
+            authGateway.sendRequest<TdApi.Message>(match { it is TdApi.GetMessage && it.chatId == -100L && it.messageId == 7L })
+        } returns TdApi.Message().apply {
+            id = 7L
+            content = TdApi.MessageAudio().apply {
+                audio = TdApi.Audio().apply {
+                    audio = makeRemoteFile(id = 77, uniqueId = "u77")
+                }
+            }
+        }
+        coEvery {
+            authGateway.sendRequest<TdApi.File>(match { it is TdApi.DownloadFile && it.fileId == 77 })
+        } returns TdApi.File().apply {
+            id = 77
+            local = TdApi.LocalFile().apply {
+                isDownloadingCompleted = true
+                path = tempFile.absolutePath
+            }
+        }
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val resolved = gateway.ensureLocalFile(fileId = 10, chatId = -100L, messageId = 7L)
+
+        assertThat(resolved.getOrNull()).isEqualTo(tempFile.absolutePath)
+    }
+
+    @Test
+    fun `awaitFileBytes returns partial prefix range before full file download finishes`() = runTest {
+        val tempFile = File.createTempFile("tg_partial_test", ".m4a").apply {
+            writeBytes(ByteArray(4096) { 7 })
+            deleteOnExit()
+        }
+        val authGateway = stubAuthGateway()
+        coEvery {
+            authGateway.sendRequest<TdApi.File>(
+                match { it is TdApi.DownloadFile && it.fileId == 55 && !it.synchronous && it.offset == 1024L }
+            )
+        } returns TdApi.File().apply {
+            id = 55
+            size = 1_000_000L
+            expectedSize = 1_000_000L
+            local = TdApi.LocalFile().apply {
+                path = tempFile.absolutePath
+                isDownloadingActive = true
+                isDownloadingCompleted = false
+                downloadOffset = 1024L
+                downloadedPrefixSize = 2048L
+            }
+        }
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val state = gateway.awaitFileBytes(fileId = 55, position = 1024L).getOrThrow()
+
+        assertThat(state.totalSize).isEqualTo(1_000_000L)
+        assertThat(state.isDownloadingCompleted).isFalse()
+        assertThat(state.availableBytesFrom(1024L)).isEqualTo(2048L)
+        assertThat(state.availableBytesFrom(4096L)).isEqualTo(0L)
     }
 }

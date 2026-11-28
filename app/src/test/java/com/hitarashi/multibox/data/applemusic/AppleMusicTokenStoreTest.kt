@@ -2,6 +2,10 @@ package com.hitarashi.multibox.data.applemusic
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -55,5 +59,15 @@ class AppleMusicTokenStoreTest {
 
         store.saveSelectedMusicChat(-10099887766L, "Lossless Channel")
         assertThat(store.getSelectedMusicChat()).isEqualTo(-10099887766L to "Lossless Channel")
+
+        assertThat(store.observeBotBinding().first()).isNull()
+        val binding = TelegramBotBinding(
+            bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot"),
+            channels = listOf(TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Music"))
+        )
+        store.saveBotBinding(binding)
+        assertThat(store.observeBotBinding().first()).isEqualTo(binding)
+        store.clearBotBinding()
+        assertThat(store.observeBotBinding().first()).isNull()
     }
 }

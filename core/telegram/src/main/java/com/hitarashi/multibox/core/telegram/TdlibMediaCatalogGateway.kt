@@ -1,34 +1,57 @@
 package com.hitarashi.multibox.core.telegram
 
+import com.hitarashi.multibox.core.model.telegram.BotHandshakeConfigParser
+import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
+import com.hitarashi.multibox.core.model.telegram.ParsedBotConnectReply
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
+import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * TDLib implementation for discovering accessible chats and scanning audio/document messages
- * for caption metadata (`{"codec": "...", "track_id": "..."}`).
+ * TDLib implementation for bot handshake, folder/mute automation, chat listing,
+ * live channel notifications, and audio caption scanning.
  */
 @Singleton
 internal class TdlibMediaCatalogGateway @Inject constructor(
     private val authGateway: TdlibAuthGateway
 ) : TelegramMediaCatalogGateway {
 
+    override val incomingNewMessages: Flow<TelegramIncomingChannelMessage> = authGateway.updates
+        .filterIsInstance<TdApi.UpdateNewMessage>()
+        .mapNotNull { update ->
+            val msg = update.message ?: return@mapNotNull null
+            if (msg.isOutgoing && !msg.isChannelPost) return@mapNotNull null
+            val preview = extractMessagePreview(msg) ?: return@mapNotNull null
+            TelegramIncomingChannelMessage(
+                chatId = msg.chatId,
+                messageId = msg.id,
+                previewText = preview
+            )
+        }
+
     override suspend fun listChats(limit: Int): Result<List<TelegramChatSummary>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val safeLimit = limit.coerceIn(1, 200)
-                // Warm the main chat list cache cleanly; TDLib throws 404 when end of list is reached.
-                runCatching {
-                    authGateway.sendRequest<TdApi.Ok>(
-                        TdApi.LoadChats(TdApi.ChatListMain(), safeLimit)
-                    )
-                }
+                warmMainChatList(safeLimit)
                 val chats = authGateway.sendRequest<TdApi.Chats>(
                     TdApi.GetChats(TdApi.ChatListMain(), safeLimit)
                 )
@@ -45,6 +68,125 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                         Timber.w(err, "Skipping unreadable TDLib chat %d", chatId)
                     }.getOrNull()
                 }
+            }
+        }
+
+    override suspend fun listKnownBots(limit: Int): Result<List<TelegramBotSummary>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val safeLimit = limit.coerceIn(1, 200)
+                warmMainChatList(safeLimit)
+                val chats = authGateway.sendRequest<TdApi.Chats>(
+                    TdApi.GetChats(TdApi.ChatListMain(), safeLimit)
+                )
+                (chats.chatIds ?: LongArray(0)).toList().mapNotNull { chatId ->
+                    runCatching {
+                        val chat = authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId))
+                        val privateChat = chat.type as? TdApi.ChatTypePrivate ?: return@mapNotNull null
+                        val user = authGateway.sendRequest<TdApi.User>(TdApi.GetUser(privateChat.userId))
+                        if (user.type !is TdApi.UserTypeBot) return@mapNotNull null
+                        user.toBotSummary(chatId = chat.id, fallbackTitle = chat.title)
+                    }.getOrNull()
+                }.distinctBy { it.botUserId }
+            }
+        }
+
+    override suspend fun searchBotByUsername(username: String): Result<TelegramBotSummary> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val normalized = username.trim().removePrefix("@")
+                require(normalized.isNotBlank()) { "Enter a bot @username." }
+
+                val chat = authGateway.sendRequest<TdApi.Chat>(TdApi.SearchPublicChat(normalized))
+                val privateChat = chat.type as? TdApi.ChatTypePrivate
+                    ?: throw IllegalArgumentException("@$normalized is not a Telegram bot.")
+                val user = authGateway.sendRequest<TdApi.User>(TdApi.GetUser(privateChat.userId))
+                if (user.type !is TdApi.UserTypeBot) {
+                    throw IllegalArgumentException("@$normalized is a user account, not a bot.")
+                }
+                user.toBotSummary(chatId = chat.id, fallbackTitle = chat.title)
+            }
+        }
+
+    override suspend fun connectBot(bot: TelegramBotSummary): Result<BotHandshakeOutcome> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val botChat = authGateway.sendRequest<TdApi.Chat>(
+                    TdApi.CreatePrivateChat(bot.botUserId, false)
+                )
+                val sentMsg = authGateway.sendRequest<TdApi.Message>(
+                    TdApi.SendMessage(
+                        botChat.id,
+                        null,
+                        null,
+                        null,
+                        null,
+                        TdApi.InputMessageText(
+                            TdApi.FormattedText("/connect", emptyArray()),
+                            null,
+                            false
+                        )
+                    )
+                )
+
+                val replyTriple = awaitBotConnectReply(botChat.id, sentMsg.id, sentMsg.date)
+                    ?: return@runCatching BotHandshakeOutcome.TimedOut(
+                        bot = bot,
+                        message = "Bot did not reply in time. Make sure the bot is running and retry."
+                    )
+
+                val (replyMsgId, rawReplyText, parsed) = replyTriple
+                if (parsed.isUnauthorized) {
+                    val user = authGateway.currentUser.value
+                    return@runCatching BotHandshakeOutcome.Unauthorized(
+                        bot = bot,
+                        message = rawReplyText,
+                        userId = user?.id,
+                        username = user?.username
+                    )
+                }
+
+                if (parsed.isEmptyChannels || parsed.channels.isEmpty()) {
+                    return@runCatching BotHandshakeOutcome.EmptyChannels(
+                        bot = bot,
+                        message = rawReplyText
+                    )
+                }
+
+                var joinedCount = 0
+                for (link in parsed.inviteLinks) {
+                    val joined = requestJoinWithInviteLink(link)
+                    if (joined) joinedCount++
+                }
+
+                if (parsed.inviteLinks.isNotEmpty()) {
+                    // Brief pause allows the bot's chat_join_request handler to auto-approve & scrub links.
+                    delay(1_200L)
+                }
+
+                // Scrub both our outgoing /connect command and the bot config reply so DM stays clean.
+                runCatching {
+                    authGateway.sendRequest<TdApi.Ok>(
+                        TdApi.DeleteMessages(botChat.id, longArrayOf(sentMsg.id, replyMsgId), true)
+                    )
+                }
+
+                val channelIds = parsed.channels.map { it.chatId }.distinct()
+                var mutedCount = 0
+                for (channelId in channelIds) {
+                    if (muteChannelForever(channelId)) mutedCount++
+                }
+
+                val folderChatIds = (channelIds + botChat.id).distinct()
+                val folderResult = ensureMultiboxChatFolder(folderChatIds)
+                BotHandshakeOutcome.Connected(
+                    bot = bot.copy(chatId = botChat.id),
+                    channels = parsed.channels,
+                    joinedCount = joinedCount,
+                    folderUpdated = folderResult.isSuccess,
+                    mutedCount = mutedCount,
+                    folderWarning = folderResult.exceptionOrNull()?.localizedMessage
+                )
             }
         }
 
@@ -78,6 +220,352 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         }
     }
 
+    override suspend fun warmChats(chatIds: List<Long>) {
+        withContext(Dispatchers.IO) {
+            chatIds.distinct().forEach { chatId ->
+                runCatching {
+                    authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId))
+                    authGateway.sendRequest<TdApi.Messages>(
+                        TdApi.GetChatHistory(chatId, 0L, 0, 1, false)
+                    )
+                }.onFailure { err ->
+                    Timber.d(err, "Failed warming chat %d", chatId)
+                }
+            }
+        }
+    }
+
+    override suspend fun fetchRecentIncomingTexts(chatId: Long, limit: Int): List<Pair<Long, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val safeLimit = limit.coerceIn(1, 50)
+                val history = authGateway.sendRequest<TdApi.Messages>(
+                    TdApi.GetChatHistory(chatId, 0L, 0, safeLimit, false)
+                )
+                history.messages
+                    ?.filter { !it.isOutgoing }
+                    ?.mapNotNull { msg ->
+                        val text = extractMessageText(msg)?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: return@mapNotNull null
+                        msg.id to text
+                    }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+        }
+
+    override suspend fun deleteChatMessages(chatId: Long, messageIds: LongArray): Boolean =
+        withContext(Dispatchers.IO) {
+            if (messageIds.isEmpty()) return@withContext true
+            runCatching {
+                authGateway.sendRequest<TdApi.Ok>(
+                    TdApi.DeleteMessages(chatId, messageIds, true)
+                )
+                true
+            }.getOrDefault(false)
+        }
+
+    override suspend fun ensureLocalFile(
+        fileId: Int,
+        chatId: Long?,
+        messageId: Long?
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolvedFileId = resolvePlayableFileId(fileId, chatId, messageId).getOrThrow()
+            downloadSync(resolvedFileId)
+                ?: throw IllegalStateException("Failed downloading Telegram file $resolvedFileId.")
+        }
+    }
+
+    override suspend fun resolvePlayableFileId(
+        fileId: Int,
+        chatId: Long?,
+        messageId: Long?
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (chatId != null && messageId != null) {
+                val fromMessage = runCatching {
+                    val msg = authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+                    extractAudioMessage(chatId, msg)
+                }.getOrNull()
+                if (fromMessage != null) {
+                    Timber.d(
+                        "Resolved Telegram audio message chat=%d msg=%d -> fileId=%d (cached=%d, size=%d)",
+                        chatId,
+                        messageId,
+                        fromMessage.fileId,
+                        fileId,
+                        fromMessage.fileSizeBytes
+                    )
+                    return@runCatching fromMessage.fileId
+                }
+            }
+
+            if (fileId > 0) {
+                val existing = runCatching {
+                    authGateway.sendRequest<TdApi.File>(TdApi.GetFile(fileId))
+                }.getOrNull()
+                if (existing != null) return@runCatching existing.id
+            }
+
+            throw IllegalStateException(
+                "Telegram file $fileId (chat=$chatId, msg=$messageId) has no playable audio stream."
+            )
+        }
+    }
+
+    override suspend fun requestFileStream(
+        fileId: Int,
+        offset: Long
+    ): Result<TelegramFileStreamState> = withContext(Dispatchers.IO) {
+        runCatching {
+            authGateway.sendRequest<TdApi.File>(
+                TdApi.DownloadFile(
+                    /* fileId = */ fileId,
+                    /* priority = */ 32,
+                    /* offset = */ offset.coerceAtLeast(0L),
+                    /* limit = */ 0L,
+                    /* synchronous = */ false
+                )
+            ).toStreamState()
+        }
+    }
+
+    override suspend fun awaitFileBytes(
+        fileId: Int,
+        position: Long,
+        timeoutMs: Long
+    ): Result<TelegramFileStreamState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safePos = position.coerceAtLeast(0L)
+            var state = requestFileStream(fileId, safePos).getOrThrow()
+            if (hasReadableBytes(state, safePos) || isPastEof(state, safePos)) {
+                return@runCatching state
+            }
+
+            val deadlineMs = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1_000L)
+            while (System.currentTimeMillis() < deadlineMs) {
+                val updated = withTimeoutOrNull(180L) {
+                    authGateway.updates
+                        .filterIsInstance<TdApi.UpdateFile>()
+                        .filter { it.file.id == fileId }
+                        .firstOrNull()
+                }
+                state = updated?.file?.toStreamState()
+                    ?: authGateway.sendRequest<TdApi.File>(TdApi.GetFile(fileId)).toStreamState()
+
+                if (hasReadableBytes(state, safePos) || isPastEof(state, safePos)) {
+                    return@runCatching state
+                }
+            }
+            throw IllegalStateException(
+                "Timed out waiting for Telegram file $fileId at byte offset $safePos."
+            )
+        }
+    }
+
+    private fun TdApi.File.toStreamState(): TelegramFileStreamState = TelegramFileStreamState(
+        fileId = id,
+        totalSize = if (size > 0L) size else expectedSize,
+        localPath = local?.path?.takeIf { it.isNotBlank() },
+        downloadOffset = local?.downloadOffset ?: 0L,
+        downloadedPrefixSize = local?.downloadedPrefixSize ?: 0L,
+        isDownloadingCompleted = local?.isDownloadingCompleted == true
+    )
+
+    private fun hasReadableBytes(state: TelegramFileStreamState, position: Long): Boolean {
+        val path = state.localPath ?: return false
+        if (state.availableBytesFrom(position) <= 0L) return false
+        return File(path).exists()
+    }
+
+    private fun isPastEof(state: TelegramFileStreamState, position: Long): Boolean =
+        state.isDownloadingCompleted && state.totalSize > 0L && position >= state.totalSize
+
+    private suspend fun downloadSync(fileId: Int): String? {
+        val file = authGateway.sendRequest<TdApi.File>(
+            TdApi.DownloadFile(
+                /* fileId = */ fileId,
+                /* priority = */ 32,
+                /* offset = */ 0L,
+                /* limit = */ 0L,
+                /* synchronous = */ true
+            )
+        )
+        val path = file.local?.path?.takeIf { it.isNotBlank() } ?: return null
+        val completed = file.local?.isDownloadingCompleted == true
+        return path.takeIf { completed && File(path).exists() }
+    }
+
+    private suspend fun warmMainChatList(safeLimit: Int) {
+        runCatching {
+            authGateway.sendRequest<TdApi.Ok>(
+                TdApi.LoadChats(TdApi.ChatListMain(), safeLimit)
+            )
+        }
+    }
+
+    private suspend fun awaitBotConnectReply(
+        chatId: Long,
+        sentMsgId: Long,
+        sentMsgDateSec: Int
+    ): Triple<Long, String, ParsedBotConnectReply>? {
+        val minDate = sentMsgDateSec - 2
+        repeat(24) { attempt ->
+            val history = runCatching {
+                authGateway.sendRequest<TdApi.Messages>(
+                    TdApi.GetChatHistory(chatId, 0L, 0, 10, false)
+                )
+            }.getOrNull()
+
+            val match = history?.messages
+                ?.asSequence()
+                ?.filter { !it.isOutgoing && (it.id > sentMsgId || it.date >= minDate) }
+                ?.mapNotNull { msg ->
+                    val text = extractMessageText(msg) ?: return@mapNotNull null
+                    val parsed = BotHandshakeConfigParser.parseReply(text) ?: return@mapNotNull null
+                    Triple(msg.id, text, parsed)
+                }
+                ?.firstOrNull()
+
+            if (match != null) return match
+            if (attempt < 23) delay(500L)
+        }
+        return null
+    }
+
+    private suspend fun requestJoinWithInviteLink(link: String): Boolean {
+        return try {
+            authGateway.sendRequest<TdApi.Chat>(TdApi.JoinChatByInviteLink(link))
+            true
+        } catch (err: TdlibRequestException) {
+            val msg = err.message.orEmpty()
+            msg.contains("INVITE_REQUEST_SENT", ignoreCase = true) ||
+                msg.contains("USER_ALREADY_PARTICIPANT", ignoreCase = true)
+        } catch (err: Exception) {
+            Timber.w(err, "Failed joining invite link")
+            false
+        }
+    }
+
+    private suspend fun muteChannelForever(chatId: Long): Boolean {
+        return runCatching {
+            // Ensure chat is loaded in TDLib before applying notification settings.
+            runCatching { authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId)) }
+            val mutedSettings = TdApi.ChatNotificationSettings(
+                /* useDefaultMuteFor = */ false,
+                /* muteFor = */ Int.MAX_VALUE,
+                /* useDefaultSound = */ true,
+                /* soundId = */ 0L,
+                /* useDefaultShowPreview = */ true,
+                /* showPreview = */ false,
+                /* useDefaultMuteStories = */ false,
+                /* muteStories = */ true,
+                /* useDefaultStorySound = */ true,
+                /* storySoundId = */ 0L,
+                /* useDefaultShowStoryPoster = */ true,
+                /* showStoryPoster = */ false,
+                /* useDefaultDisablePinnedMessageNotifications = */ false,
+                /* disablePinnedMessageNotifications = */ true,
+                /* useDefaultDisableMentionNotifications = */ false,
+                /* disableMentionNotifications = */ true
+            )
+            authGateway.sendRequest<TdApi.Ok>(
+                TdApi.SetChatNotificationSettings(chatId, mutedSettings)
+            )
+            true
+        }.onFailure { err ->
+            Timber.w(err, "Unable to mute chat %d", chatId)
+        }.getOrDefault(false)
+    }
+
+    private suspend fun ensureMultiboxChatFolder(channelIds: List<Long>): Result<Unit> = runCatching {
+        if (channelIds.isEmpty()) return@runCatching
+
+        val existingInfo = authGateway.chatFolders.value.firstOrNull { info ->
+            info.name?.text?.text.equals(MULTIBOX_FOLDER_NAME, ignoreCase = true)
+        }
+
+        if (existingInfo != null) {
+            val current = authGateway.sendRequest<TdApi.ChatFolder>(
+                TdApi.GetChatFolder(existingInfo.id)
+            )
+            val mergedIds = (current.includedChatIds.toList() + channelIds).distinct().toLongArray()
+            current.includedChatIds = mergedIds
+            authGateway.sendRequest<TdApi.ChatFolderInfo>(
+                TdApi.EditChatFolder(existingInfo.id, current)
+            )
+        } else {
+            val folder = TdApi.ChatFolder(
+                /* name = */ TdApi.ChatFolderName(TdApi.FormattedText(MULTIBOX_FOLDER_NAME, emptyArray()), false),
+                /* icon = */ TdApi.ChatFolderIcon(),
+                /* colorId = */ -1,
+                /* isShareable = */ false,
+                /* pinnedChatIds = */ LongArray(0),
+                /* includedChatIds = */ channelIds.toLongArray(),
+                /* excludedChatIds = */ LongArray(0),
+                /* excludeMuted = */ false,
+                /* excludeRead = */ false,
+                /* excludeArchived = */ false,
+                /* includeContacts = */ false,
+                /* includeNonContacts = */ false,
+                /* includeBots = */ false,
+                /* includeGroups = */ false,
+                /* includeChannels = */ false
+            )
+            authGateway.sendRequest<TdApi.ChatFolderInfo>(TdApi.CreateChatFolder(folder))
+        }
+    }
+
+    private fun TdApi.User.toBotSummary(chatId: Long?, fallbackTitle: String): TelegramBotSummary {
+        val uname = usernames?.editableUsername?.takeIf { it.isNotBlank() }
+            ?: usernames?.activeUsernames?.firstOrNull { it.isNotBlank() }
+        val displayTitle = listOfNotNull(
+            firstName?.takeIf { it.isNotBlank() },
+            lastName?.takeIf { it.isNotBlank() }
+        ).joinToString(" ").ifBlank { fallbackTitle.ifBlank { uname ?: "Bot $id" } }
+        return TelegramBotSummary(
+            botUserId = id,
+            chatId = chatId,
+            title = displayTitle,
+            username = uname
+        )
+    }
+
+    private fun extractMessageText(msg: TdApi.Message): String? =
+        (msg.content as? TdApi.MessageText)?.text?.text
+
+    private fun extractMessagePreview(msg: TdApi.Message): String? {
+        val raw = when (val c = msg.content) {
+            is TdApi.MessageAudio -> {
+                val title = c.audio?.title?.takeIf { it.isNotBlank() }
+                val performer = c.audio?.performer?.takeIf { it.isNotBlank() }
+                val caption = c.caption?.text?.trim().orEmpty()
+                listOfNotNull(performer, title).joinToString(" – ")
+                    .ifBlank {
+                        caption.takeUnless { it.startsWith("{") }
+                            ?: c.audio?.fileName?.takeIf { it.isNotBlank() }
+                            ?: "New audio track added"
+                    }
+            }
+            is TdApi.MessageDocument -> {
+                val caption = c.caption?.text?.trim().orEmpty()
+                caption.takeUnless { it.startsWith("{") }
+                    ?: c.document?.fileName?.takeIf { it.isNotBlank() }
+                    ?: "New file added"
+            }
+            is TdApi.MessageVideo -> {
+                val caption = c.caption?.text?.trim().orEmpty()
+                caption.takeUnless { it.startsWith("{") }
+                    ?: c.video?.fileName?.takeIf { it.isNotBlank() }
+                    ?: "New video added"
+            }
+            is TdApi.MessagePhoto -> c.caption?.text?.trim().orEmpty().ifBlank { "New photo added" }
+            is TdApi.MessageText -> c.text?.text?.trim().orEmpty()
+            else -> ""
+        }
+        return raw.trim().takeIf { it.isNotEmpty() }?.take(140)
+    }
+
     private fun extractAudioMessage(chatId: Long, msg: TdApi.Message): TelegramCatalogAudioMessage? {
         return when (val content = msg.content) {
             is TdApi.MessageAudio -> {
@@ -88,7 +576,9 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     messageId = msg.id,
                     fileId = file.id,
                     uniqueFileId = file.remote?.uniqueId.orEmpty(),
-                    fileName = audio.fileName.ifBlank { audio.title.ifBlank { "track_${msg.id}.m4a" } },
+                    fileName = audio.fileName.orEmpty().ifBlank {
+                        audio.title.orEmpty().ifBlank { "track_${msg.id}.m4a" }
+                    },
                     mimeType = audio.mimeType,
                     fileSizeBytes = maxOf(file.size, file.expectedSize),
                     durationSec = audio.duration,
@@ -107,7 +597,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     messageId = msg.id,
                     fileId = file.id,
                     uniqueFileId = file.remote?.uniqueId.orEmpty(),
-                    fileName = doc.fileName.ifBlank { "track_${msg.id}" },
+                    fileName = doc.fileName.orEmpty().ifBlank { "track_${msg.id}" },
                     mimeType = doc.mimeType,
                     fileSizeBytes = maxOf(file.size, file.expectedSize),
                     durationSec = 0,
@@ -131,5 +621,9 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             name.endsWith(".eac3") ||
             name.endsWith(".flac") ||
             name.endsWith(".mp3")
+    }
+
+    private companion object {
+        const val MULTIBOX_FOLDER_NAME = "Multibox"
     }
 }

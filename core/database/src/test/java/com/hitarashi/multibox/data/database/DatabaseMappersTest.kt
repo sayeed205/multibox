@@ -98,6 +98,8 @@ class DatabaseMappersTest {
 
         assertThat(song.toEntity("/p/f.flac", "/p").filePath).isEqualTo("/p/f.flac")
         assertThat(song.toEntityWithoutPaths().filePath).isEmpty()
+        assertThat(SourceType.fromContentUri("tg://chat/-1001/msg/5?file=9")).isEqualTo(SourceType.TELEGRAM)
+        assertThat(SourceType.fromContentUri("content://media/external/audio/media/55")).isEqualTo(SourceType.LOCAL)
     }
 
     @Test

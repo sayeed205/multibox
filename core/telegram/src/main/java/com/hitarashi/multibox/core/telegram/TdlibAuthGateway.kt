@@ -78,6 +78,9 @@ class TdlibAuthGateway @Inject internal constructor(
     private val _updates = MutableSharedFlow<TdApi.Object>(extraBufferCapacity = 64)
     internal val updates: SharedFlow<TdApi.Object> = _updates.asSharedFlow()
 
+    private val _chatFolders = MutableStateFlow<List<TdApi.ChatFolderInfo>>(emptyList())
+    internal val chatFolders: StateFlow<List<TdApi.ChatFolderInfo>> = _chatFolders.asStateFlow()
+
     override val hasBuildCredentials: Boolean
         get() = credentialStore.hasBuildCredentials
 
@@ -93,6 +96,10 @@ class TdlibAuthGateway @Inject internal constructor(
     private val updateHandler = Client.ResultHandler { update ->
         when (update) {
             is TdApi.UpdateAuthorizationState -> handleAuthorizationUpdate(update.authorizationState)
+            is TdApi.UpdateChatFolders -> {
+                _chatFolders.value = update.chatFolders?.toList().orEmpty()
+                _updates.tryEmit(update)
+            }
             is TdApi.UpdateUser -> {
                 val activeId = _currentUser.value?.id
                 if (activeId == null || activeId == update.user.id) {
@@ -363,11 +370,13 @@ class TdlibAuthGateway @Inject internal constructor(
     }
 
     private fun TdApi.User.toSessionUser(): TelegramSessionUser {
+        val resolvedUsername = usernames?.editableUsername?.takeIf { it.isNotBlank() }
+            ?: usernames?.activeUsernames?.firstOrNull { it.isNotBlank() }
         return TelegramSessionUser(
             id = id,
             firstName = firstName.orEmpty(),
             lastName = lastName.orEmpty(),
-            username = null,
+            username = resolvedUsername,
             phoneNumber = phoneNumber?.takeIf { it.isNotBlank() }
         )
     }

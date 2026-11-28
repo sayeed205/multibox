@@ -82,7 +82,12 @@ object LocalArtworkUri {
             .firstOrNull()
     }
 
-    fun isLikelyLocalMedia(contentUriString: String): Boolean = true
+    fun isLikelyLocalMedia(contentUriString: String): Boolean {
+        val lower = contentUriString.trim().lowercase()
+        return !lower.startsWith("tg://") &&
+            !lower.startsWith("http://") &&
+            !lower.startsWith("https://")
+    }
 
     fun resolveSongArtworkUri(
         storedUri: String?,

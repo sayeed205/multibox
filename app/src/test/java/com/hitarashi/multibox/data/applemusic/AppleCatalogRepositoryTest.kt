@@ -3,12 +3,22 @@ package com.hitarashi.multibox.data.applemusic
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.AppleTrackEntity
 import com.hitarashi.multibox.data.database.AppleTrackWithVariantsRelation
+import com.hitarashi.multibox.data.database.ArtistEntity
+import com.hitarashi.multibox.data.database.MusicDao
+import com.hitarashi.multibox.data.database.SongArtistCrossRef
+import com.hitarashi.multibox.data.database.SongEntity
+import com.hitarashi.multibox.data.database.SourceType
 import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -23,12 +33,21 @@ class AppleCatalogRepositoryTest {
 
     private val gateway = mockk<TelegramMediaCatalogGateway>()
     private val scraper = mockk<AppleMusicScraperService>()
-    private val dao = mockk<AppleCatalogDao>(relaxUnitFun = true)
-    private val tokenStore = mockk<AppleMusicTokenStore>(relaxUnitFun = true)
+    private val dao = mockk<AppleCatalogDao>(relaxUnitFun = true) {
+        coEvery { getAllVariants() } returns emptyList()
+        coEvery { getCachedTracksWithVariants() } returns emptyList()
+    }
+    private val musicDao = mockk<MusicDao>(relaxUnitFun = true) {
+        coEvery { getSongIdsBySourceType(SourceType.TELEGRAM) } returns emptyList()
+        coEvery { getSongsByIdsForSync(any()) } returns emptyList()
+    }
+    private val tokenStore = mockk<AppleMusicTokenStore>(relaxUnitFun = true) {
+        coEvery { getSelectedMusicChat() } returns (-1001L to "Music")
+    }
     private val codecSupport = mockk<PlatformAudioCodecSupport>()
 
     private fun repository(): AppleCatalogRepository =
-        AppleCatalogRepository(gateway, scraper, dao, tokenStore, codecSupport)
+        AppleCatalogRepository(gateway, scraper, dao, musicDao, tokenStore, codecSupport)
 
     @Test
     fun `observeCatalogTracks combines enriched relations and unresolved variants sorted cleanly`() = runTest {
@@ -153,5 +172,95 @@ class AppleCatalogRepositoryTest {
         val built = repo.buildTrackFromVariant(standaloneVariant)
         assertThat(built.preferredVariant).isEqualTo(standaloneVariant)
         assertThat(built.metadata).isNull()
+    }
+
+    @Test
+    fun `connectAndConfigureBot persists bot binding and triggers initial music channel sync`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val bot = TelegramBotSummary(100L, 100L, "Multibox Bot", "multibox_bot")
+        val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC Vault")
+        val moviesChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Cinema")
+        val connectedOutcome = BotHandshakeOutcome.Connected(
+            bot = bot,
+            channels = listOf(moviesChannel, musicChannel),
+            joinedCount = 2,
+            folderUpdated = true,
+            mutedCount = 2
+        )
+
+        coEvery { gateway.connectBot(bot) } returns Result.success(connectedOutcome)
+        coEvery { gateway.scanChatAudioMessages(-100111L, 300) } returns Result.success(emptyList())
+
+        val repo = repository()
+        val result = repo.connectAndConfigureBot(bot).getOrThrow()
+
+        assertThat(result).isEqualTo(connectedOutcome)
+        coVerify { tokenStore.saveBotBinding(TelegramBotBinding(bot, listOf(moviesChannel, musicChannel))) }
+        coVerify { gateway.scanChatAudioMessages(-100111L, 300) }
+    }
+
+    @Test
+    fun `refreshMusicLibraryProjection projects synced Telegram tracks into MusicDao with tg stream URI`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val variantAlac = TelegramTrackVariantEntity(
+            appleTrackId = "900",
+            codec = "alac",
+            telegramChatId = -100111L,
+            telegramMessageId = 77L,
+            fileId = 555,
+            uniqueFileId = "u555",
+            fileName = "song.m4a",
+            mimeType = "audio/mp4",
+            fileSizeBytes = 10_000_000L,
+            durationSec = 200,
+            addedAt = 1_700_000_000_000L
+        )
+        val appleEntity = AppleTrackEntity(
+            trackId = "900",
+            title = "Starboy",
+            artistName = "The Weeknd",
+            albumName = "Starboy",
+            genresJson = """["Pop"]""",
+            releaseDate = "2016-11-25",
+            trackNumber = 1,
+            discNumber = 1,
+            durationMs = 230_000L,
+            artworkUrlTemplate = "https://is1.mzstatic.com/{w}x{h}.{f}",
+            albumCatalogId = "1440871397",
+            artistCatalogIdsJson = """["479756766"]"""
+        )
+        coEvery { dao.getAllVariants() } returns listOf(variantAlac)
+        coEvery { dao.getCachedTracksWithVariants() } returns listOf(
+            AppleTrackWithVariantsRelation(track = appleEntity, variants = listOf(variantAlac))
+        )
+
+        var capturedSongs = emptyList<SongEntity>()
+        var capturedAlbums = emptyList<AlbumEntity>()
+        var capturedArtists = emptyList<ArtistEntity>()
+        var capturedCrossRefs = emptyList<SongArtistCrossRef>()
+        coEvery {
+            musicDao.incrementalSyncMusicData(any(), any(), any(), any(), any())
+        } answers {
+            capturedSongs = firstArg()
+            capturedAlbums = secondArg()
+            capturedArtists = thirdArg()
+            capturedCrossRefs = arg(3)
+        }
+
+        repository().refreshMusicLibraryProjection()
+
+        assertThat(capturedSongs).hasSize(1)
+        val song = capturedSongs.single()
+        assertThat(song.id).isLessThan(-10_000_000L)
+        assertThat(song.title).isEqualTo("Starboy")
+        assertThat(song.artistName).isEqualTo("The Weeknd")
+        assertThat(song.albumName).isEqualTo("Starboy")
+        assertThat(song.albumArtUriString).isEqualTo("https://is1.mzstatic.com/1200x1200.jpg")
+        assertThat(song.contentUriString).isEqualTo("tg://chat/-100111/msg/77?file=555")
+        assertThat(song.bitrate).isEqualTo(400_000)
+        assertThat(song.sourceType).isEqualTo(SourceType.TELEGRAM)
+        assertThat(capturedAlbums).hasSize(1)
+        assertThat(capturedArtists).hasSize(1)
+        assertThat(capturedCrossRefs).hasSize(1)
     }
 }
