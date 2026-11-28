@@ -87,6 +87,44 @@ class LyricsTranslationServiceTest {
         assertThat(LyricsTranslationLanguages.defaultTargetCode(Locale.forLanguageTag("en-US"))).isEqualTo("en")
     }
 
+    @Test
+    fun `smart auto-translate skips lyrics already matching target language`() {
+        assertThat(
+            LyricsAutoTranslationHeuristics.shouldAutoTranslate(
+                listOf("Well, I found a woman, stronger than anyone I know", "She shares my dreams"),
+                "en"
+            )
+        ).isFalse()
+        assertThat(
+            LyricsAutoTranslationHeuristics.shouldAutoTranslate(
+                listOf("ओ नादान परिंदे घर आजा", "क्यूँ देश बिदेश फिरे मारा"),
+                "hi"
+            )
+        ).isFalse()
+    }
+
+    @Test
+    fun `smart auto-translate triggers when lyrics differ from target language`() {
+        assertThat(
+            LyricsAutoTranslationHeuristics.shouldAutoTranslate(
+                listOf("ओ नादान परिंदे घर आजा", "क्यूँ देश बिदेश फिरे मारा"),
+                "en"
+            )
+        ).isTrue()
+        assertThat(
+            LyricsAutoTranslationHeuristics.shouldAutoTranslate(
+                listOf("O nadaan parinde ghar aaja", "Kyun desh bidesh phire maara"),
+                "en"
+            )
+        ).isTrue()
+        assertThat(
+            LyricsAutoTranslationHeuristics.shouldAutoTranslate(
+                listOf("Well, I found a woman", "She shares my dreams"),
+                "hi"
+            )
+        ).isTrue()
+    }
+
     private fun createTranslator(handler: (String) -> String): GoogleLyricsTranslator {
         val client = OkHttpClient.Builder()
             .addInterceptor(Interceptor { chain ->

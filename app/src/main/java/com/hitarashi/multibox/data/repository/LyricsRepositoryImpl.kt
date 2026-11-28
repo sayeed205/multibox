@@ -20,6 +20,7 @@ import com.hitarashi.multibox.core.lyrics.RemoteLyricsRaceEngine
 import com.hitarashi.multibox.core.lyrics.UnisonRemoteProvider
 import com.hitarashi.multibox.core.lyrics.YouLyPlusRemoteProvider
 import com.hitarashi.multibox.lyrics.GoogleLyricsTranslator
+import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.LyricsDao
 import com.hitarashi.multibox.data.database.LyricsEntity
@@ -91,6 +92,12 @@ private data class LyricsData(
             !syncedLyrics.isNullOrBlank() ||
             !wordByWordLyrics.isNullOrBlank()
 }
+
+private data class CachedLyricsTranslation(
+    val languageCode: String,
+    val lines: List<String>,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
 
 private data class RemoteSearchStrategy(
     val name: String,
@@ -171,29 +178,37 @@ class LyricsRepositoryImpl @Inject constructor(
 
         if (!forceRefresh) {
             lyricsCache.get(cacheKey)?.let { cached ->
-                return@withContext cached
+                return@withContext applyCachedTranslationIfAvailable(song.id, cached)
             }
             loadStoredLyrics(song, cacheKey, includeMemoryCache = false)?.let { (storedLyrics, _) ->
                 lyricsCache.put(cacheKey, storedLyrics)
-                return@withContext storedLyrics
+                return@withContext applyCachedTranslationIfAvailable(song.id, storedLyrics)
             }
         }
 
-        if (!userPreferencesRepository.externalLyricsEnabledFlow.first()) {
+        if (!userPreferencesRepository.externalLyricsEnabledFlow.first() ||
+            userPreferencesRepository.offlineModeEnabledFlow.first()
+        ) {
             return@withContext null
         }
 
         fetchOnlineAndCache(
             song = song,
             forceRefresh = forceRefresh,
-            onIntermediateLyrics = onIntermediateLyrics
-        )?.first
+            onIntermediateLyrics = { intermediate ->
+                onIntermediateLyrics(applyCachedTranslationIfAvailable(song.id, intermediate))
+            }
+        )?.first?.let { baseLyrics ->
+            applyCachedTranslationIfAvailable(song.id, baseLyrics)
+        }
     }
 
     override suspend fun getStoredLyrics(song: Song): Pair<Lyrics, String>? = withContext(ioDispatcher) {
         val cacheKey = generateCacheKey(song.id)
-        loadStoredLyrics(song, cacheKey, includeMemoryCache = true)?.also { stored ->
+        loadStoredLyrics(song, cacheKey, includeMemoryCache = true)?.let { stored ->
             lyricsCache.put(cacheKey, stored.first)
+            val overlaid = applyCachedTranslationIfAvailable(song.id, stored.first)
+            overlaid to stored.second
         }
     }
 
@@ -298,6 +313,7 @@ class LyricsRepositoryImpl @Inject constructor(
             authorUrl = result.authorUrl,
             timingTier = result.timingTier
         )
+        deleteTranslationCachesForSong(song.id)
         lyricsCache.put(cacheKey, annotatedLyrics)
         song.id.toLongOrNull()?.let { songId ->
             lyricsDao.insert(
@@ -322,6 +338,7 @@ class LyricsRepositoryImpl @Inject constructor(
         val parsedLyrics = LyricsUtils.parseLyrics(lyricsContent)
         if (!parsedLyrics.isValid()) return@withContext
 
+        deleteTranslationCachesForSong(songId.toString())
         val tier = timingTierOf(parsedLyrics)
         val storedLyrics = parsedLyrics.copy(
             areFromRemote = false,
@@ -348,78 +365,40 @@ class LyricsRepositoryImpl @Inject constructor(
         targetLanguageCode: String
     ): Result<Lyrics> = withContext(ioDispatcher) {
         runCatching {
-            val synced = lyrics.synced
-            val (translatedLyrics, persistedContent) = if (!synced.isNullOrEmpty()) {
-                val sourceLines = synced.map { line ->
-                    line.line.ifBlank { line.background?.text.orEmpty() }.let(LyricsUtils::stripLrcTimestamps).trim()
+            val normalizedLang = normalizeTranslationLanguageCode(targetLanguageCode)
+            val cacheKey = generateCacheKey(song.id)
+            val baseLyrics = lyricsCache.get(cacheKey)
+                ?: loadStoredLyrics(song, cacheKey, includeMemoryCache = false)?.first?.also {
+                    lyricsCache.put(cacheKey, it)
                 }
-                val translatedTexts = lyricsTranslator.translateLines(sourceLines, targetLanguageCode).getOrThrow()
-                val updatedSynced = synced.mapIndexed { index, line ->
-                    val translated = translatedTexts.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() }
-                    line.copy(translation = translated)
-                }
-                val updatedPlain = updatedSynced.map { line ->
-                    buildString {
-                        append(line.line.ifBlank { line.background?.text.orEmpty() })
-                        if (!line.romanization.isNullOrBlank()) append('\n').append(line.romanization)
-                        if (!line.translation.isNullOrBlank()) append('\n').append(line.translation)
-                    }
-                }
-                val updated = lyrics.copy(synced = updatedSynced, plain = updatedPlain)
-                val includeWordTimings = updatedSynced.any { !it.words.isNullOrEmpty() }
-                updated to LyricsUtils.toEnhancedLrc(updatedSynced, includeWordTimings = includeWordTimings)
-            } else {
-                val plain = lyrics.plain.orEmpty()
-                if (plain.isEmpty()) throw IllegalStateException("No lyrics available to translate")
-                val primaries = plain.map { raw ->
-                    LyricsUtils.stripLrcTimestamps(raw.substringBefore('\n')).trim()
-                }
-                val translatedTexts = lyricsTranslator.translateLines(primaries, targetLanguageCode).getOrThrow()
-                val updatedPlain = primaries.mapIndexed { index, primary ->
-                    val translated = translatedTexts.getOrNull(index)?.trim().orEmpty()
-                    if (translated.isBlank() || primary.isBlank()) {
-                        primary
-                    } else if (MultiLangRomanizer.isScriptThatNeedsRomanization(primary)) {
-                        val roman = MultiLangRomanizer.romanizeLine(primary).orEmpty()
-                        if (roman.isNotBlank()) "$primary\n$roman\n$translated" else "$primary\n\n$translated"
-                    } else {
-                        "$primary\n$translated"
-                    }
-                }
-                val updated = lyrics.copy(plain = updatedPlain)
-                updated to (PLAIN_LYRICS_JSON_PREFIX + gson.toJson(updated))
+                ?: lyrics
+
+            val sourceLines = extractTranslationSourceLines(baseLyrics)
+            if (sourceLines.isEmpty()) {
+                throw IllegalStateException("No lyrics available to translate")
             }
 
-            lyricsCache.put(generateCacheKey(song.id), translatedLyrics)
-            song.id.toLongOrNull()?.let { songId ->
-                val existing = runCatching { lyricsDao.getLyrics(songId) }.getOrNull()
-                val sourceKey = existing?.source?.takeUnless { it == LyricsEntity.SOURCE_NOT_FOUND }
-                    ?: LyricsProviderId.entries
-                        .firstOrNull { it.displayName.equals(lyrics.providerName, ignoreCase = true) }
-                        ?.storageKey
-                    ?: if (lyrics.areFromRemote) "remote" else "manual"
-                lyricsDao.insert(
-                    LyricsEntity(
-                        songId = songId,
-                        content = persistedContent,
-                        isSynced = !translatedLyrics.synced.isNullOrEmpty(),
-                        source = sourceKey,
-                        providerUrl = existing?.providerUrl ?: translatedLyrics.providerUrl,
-                        author = existing?.author ?: translatedLyrics.author,
-                        authorUrl = existing?.authorUrl ?: translatedLyrics.authorUrl,
-                        timingTier = translatedLyrics.timingTier,
-                        missLookupKey = null,
-                        missExpiresAt = null
+            val cached = readTranslationCache(song.id, normalizedLang)
+                ?.takeIf { it.lines.size == sourceLines.size }
+            val translatedLines = if (cached != null) {
+                cached.lines
+            } else {
+                lyricsTranslator.translateLines(sourceLines, normalizedLang).getOrThrow().also { lines ->
+                    writeTranslationCache(
+                        songId = song.id,
+                        languageCode = normalizedLang,
+                        translatedLines = lines
                     )
-                )
+                }
             }
-            saveLocalLyricsJson(song, translatedLyrics)
-            translatedLyrics
+            writeActiveTranslationLanguage(song.id, normalizedLang)
+            applyTranslationLines(baseLyrics, translatedLines)
         }
     }
 
     override suspend fun resetLyrics(songId: Long): Unit = withContext(ioDispatcher) {
         lyricsCache.remove(generateCacheKey(songId.toString()))
+        deleteTranslationCachesForSong(songId.toString())
         runCatching { lyricsDao.deleteLyrics(songId) }
         runCatching {
             val file = File(context.filesDir, "lyrics/$songId.json")
@@ -433,7 +412,7 @@ class LyricsRepositoryImpl @Inject constructor(
         runCatching {
             val lyricsDir = File(context.filesDir, "lyrics")
             if (lyricsDir.exists()) {
-                lyricsDir.listFiles()?.forEach { it.delete() }
+                lyricsDir.deleteRecursively()
             }
         }
     }
@@ -832,6 +811,154 @@ class LyricsRepositoryImpl @Inject constructor(
             gson.fromJson(file.readText(), LyricsData::class.java)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private suspend fun applyCachedTranslationIfAvailable(songId: String, lyrics: Lyrics): Lyrics {
+        val preferredLang = normalizeTranslationLanguageCode(
+            userPreferencesRepository.lyricsTranslationTargetLanguageFlow.first()
+        )
+        val expectedCount = extractTranslationSourceLines(lyrics).size
+        if (expectedCount == 0) return lyrics
+
+        val preferredCache = readTranslationCache(songId, preferredLang)
+            ?.takeIf { it.lines.size == expectedCount }
+        val resolvedCache = if (preferredCache != null) {
+            preferredCache
+        } else {
+            val autoTranslateEnabled = userPreferencesRepository.autoTranslateLyricsEnabledFlow.first()
+            if (autoTranslateEnabled) {
+                null
+            } else {
+                val activeLang = readActiveTranslationLanguage(songId)
+                activeLang?.let { readTranslationCache(songId, it) }
+                    ?.takeIf { it.lines.size == expectedCount }
+            }
+        } ?: return lyrics
+
+        return applyTranslationLines(lyrics, resolvedCache.lines)
+    }
+
+    private fun extractTranslationSourceLines(lyrics: Lyrics): List<String> {
+        val synced = lyrics.synced
+        if (!synced.isNullOrEmpty()) {
+            return synced.map { line ->
+                line.line.ifBlank { line.background?.text.orEmpty() }
+                    .let(LyricsUtils::stripLrcTimestamps)
+                    .trim()
+            }
+        }
+        return lyrics.plain.orEmpty().map { raw ->
+            LyricsUtils.stripLrcTimestamps(raw.substringBefore('\n')).trim()
+        }
+    }
+
+    private fun applyTranslationLines(lyrics: Lyrics, translatedLines: List<String>): Lyrics {
+        val synced = lyrics.synced
+        if (!synced.isNullOrEmpty()) {
+            val updatedSynced = synced.mapIndexed { index, line ->
+                val translated = translatedLines.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() }
+                line.copy(translation = translated ?: line.translation)
+            }
+            val updatedPlain = updatedSynced.map { line ->
+                buildString {
+                    append(line.line.ifBlank { line.background?.text.orEmpty() })
+                    if (!line.romanization.isNullOrBlank()) append('\n').append(line.romanization)
+                    if (!line.translation.isNullOrBlank()) append('\n').append(line.translation)
+                }
+            }
+            return lyrics.copy(synced = updatedSynced, plain = updatedPlain)
+        }
+        val plain = lyrics.plain.orEmpty()
+        if (plain.isEmpty()) return lyrics
+        val updatedPlain = plain.mapIndexed { index, raw ->
+            val primary = LyricsUtils.stripLrcTimestamps(raw.substringBefore('\n')).trim()
+            val translated = translatedLines.getOrNull(index)?.trim().orEmpty()
+            if (translated.isBlank() || primary.isBlank()) {
+                raw
+            } else if (MultiLangRomanizer.isScriptThatNeedsRomanization(primary)) {
+                val roman = MultiLangRomanizer.romanizeLine(primary).orEmpty()
+                if (roman.isNotBlank()) "$primary\n$roman\n$translated" else "$primary\n\n$translated"
+            } else {
+                "$primary\n$translated"
+            }
+        }
+        return lyrics.copy(plain = updatedPlain)
+    }
+
+    private fun normalizeTranslationLanguageCode(languageCode: String): String =
+        LyricsTranslationLanguages.findByCode(languageCode)?.code
+            ?: languageCode.trim().lowercase(Locale.ROOT).ifBlank {
+                LyricsTranslationLanguages.defaultTargetCode()
+            }
+
+    private fun sanitizeCacheToken(raw: String): String =
+        raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    private fun translationsDir(): File = File(context.filesDir, "lyrics/translations")
+
+    private fun translationCacheFile(songId: String, languageCode: String): File =
+        File(
+            translationsDir(),
+            "${sanitizeCacheToken(songId)}__${sanitizeCacheToken(normalizeTranslationLanguageCode(languageCode))}.json"
+        )
+
+    private fun activeTranslationLangFile(songId: String): File =
+        File(translationsDir(), "${sanitizeCacheToken(songId)}.lang")
+
+    private fun readTranslationCache(songId: String, languageCode: String): CachedLyricsTranslation? {
+        return try {
+            val file = translationCacheFile(songId, languageCode)
+            if (!file.exists()) return null
+            gson.fromJson(file.readText(), CachedLyricsTranslation::class.java)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeTranslationCache(songId: String, languageCode: String, translatedLines: List<String>) {
+        try {
+            translationsDir().mkdirs()
+            val payload = CachedLyricsTranslation(
+                languageCode = normalizeTranslationLanguageCode(languageCode),
+                lines = translatedLines,
+                updatedAtMs = nowMs()
+            )
+            translationCacheFile(songId, languageCode).writeText(gson.toJson(payload))
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to write per-language translation cache for $songId")
+        }
+    }
+
+    private fun readActiveTranslationLanguage(songId: String): String? {
+        return try {
+            val file = activeTranslationLangFile(songId)
+            if (!file.exists()) return null
+            file.readText().trim().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeActiveTranslationLanguage(songId: String, languageCode: String) {
+        try {
+            translationsDir().mkdirs()
+            activeTranslationLangFile(songId).writeText(normalizeTranslationLanguageCode(languageCode))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun deleteTranslationCachesForSong(songId: String) {
+        runCatching {
+            val dir = translationsDir()
+            if (!dir.exists()) return@runCatching
+            val prefix = "${sanitizeCacheToken(songId)}__"
+            val markerName = "${sanitizeCacheToken(songId)}.lang"
+            dir.listFiles()?.forEach { file ->
+                if (file.name.startsWith(prefix) || file.name == markerName) {
+                    file.delete()
+                }
+            }
         }
     }
 

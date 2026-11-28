@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -73,6 +74,7 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.MAX_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.MIN_LYRICS_FONT_SIZE_SP
+import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.rememberSyncedSliderState
@@ -245,6 +247,33 @@ fun LyricsSettingsScreen(
                             Icon(Icons.Rounded.Mic, null, tint = MaterialTheme.colorScheme.secondary)
                         },
                         modifier = Modifier.settingHighlight("item_lyrics_background_vocals", highlightKey)
+                    )
+
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_lyrics_auto_translate_title),
+                        subtitle = stringResource(R.string.setcat_lyrics_auto_translate_subtitle),
+                        checked = uiState.autoTranslateLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setAutoTranslateLyricsEnabled,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_lyrics_auto_translate", highlightKey)
+                    )
+
+                    ThemeSelectorItem(
+                        label = stringResource(R.string.setcat_lyrics_translation_lang_title),
+                        description = stringResource(R.string.setcat_lyrics_translation_lang_subtitle),
+                        options = remember {
+                            LyricsTranslationLanguages.SUPPORTED.associate { lang ->
+                                lang.code to lang.name
+                            }
+                        },
+                        selectedKey = uiState.lyricsTranslationTargetLanguage,
+                        onSelectionChanged = settingsViewModel::setLyricsTranslationTargetLanguage,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_lyrics_translation_lang", highlightKey)
                     )
 
                     val blurAvailable = uiState.useAnimatedLyrics

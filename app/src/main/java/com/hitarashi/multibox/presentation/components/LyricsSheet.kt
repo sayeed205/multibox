@@ -135,6 +135,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.hitarashi.multibox.data.preferences.dataStore
+import com.hitarashi.multibox.data.preferences.AUTO_TRANSLATE_LYRICS_KEY
 import com.hitarashi.multibox.data.preferences.DEFAULT_LYRICS_DUET_LAYOUT_ENABLED
 import com.hitarashi.multibox.data.preferences.DEFAULT_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS
@@ -366,6 +367,11 @@ fun LyricsSheet(
     val translationTargetLanguageCode by translationTargetLangFlow.collectAsStateWithLifecycle(
         initialValue = defaultTranslationLanguageCode
     )
+
+    val autoTranslateLyricsFlow = remember(context) {
+        context.dataStore.data.map { it[AUTO_TRANSLATE_LYRICS_KEY] ?: false }
+    }
+    val autoTranslateLyrics by autoTranslateLyricsFlow.collectAsStateWithLifecycle(initialValue = false)
 
     val showLyricsRomanizationFlow = remember(context) {
         context.dataStore.data.map { it[booleanPreferencesKey("show_lyrics_romanization")] ?: true }
@@ -1204,6 +1210,15 @@ fun LyricsSheet(
                         { code ->
                             resetImmersiveTimer()
                             translate(code)
+                        }
+                    },
+                    autoTranslateLyrics = autoTranslateLyrics,
+                    onAutoTranslateLyricsChange = { enabled ->
+                        resetImmersiveTimer()
+                        coroutineScope.launch {
+                            context.dataStore.edit { prefs ->
+                                prefs[AUTO_TRANSLATE_LYRICS_KEY] = enabled
+                            }
                         }
                     },
                     immersiveLyricsEnabled = immersiveLyricsEnabled,

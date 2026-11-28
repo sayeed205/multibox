@@ -103,6 +103,7 @@ import com.hitarashi.multibox.presentation.utils.ScreenAwakeCoordinator
 import com.hitarashi.multibox.data.model.Lyrics
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.model.SyncedLine
+import com.hitarashi.multibox.data.preferences.AUTO_TRANSLATE_LYRICS_KEY
 import com.hitarashi.multibox.data.preferences.DEFAULT_LYRICS_DUET_LAYOUT_ENABLED
 import com.hitarashi.multibox.data.preferences.DEFAULT_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS
@@ -770,6 +771,10 @@ fun EmbeddedLyricsPane(
             val translationTargetLanguageCode by translationTargetLangFlow.collectAsStateWithLifecycle(
                 initialValue = defaultTranslationLanguageCode
             )
+            val autoTranslateLyricsFlow = remember(context) {
+                context.dataStore.data.map { it[AUTO_TRANSLATE_LYRICS_KEY] ?: false }
+            }
+            val autoTranslateLyrics by autoTranslateLyricsFlow.collectAsStateWithLifecycle(initialValue = false)
             LyricsMoreBottomSheet(
                 onDismissRequest = { showMoreSheet = false },
                 sheetState = moreSheetState,
@@ -833,6 +838,14 @@ fun EmbeddedLyricsPane(
                 translationTargetLanguageCode = translationTargetLanguageCode,
                 isTranslatingLyrics = isTranslatingLyrics,
                 onTranslateLyrics = onTranslateLyrics,
+                autoTranslateLyrics = autoTranslateLyrics,
+                onAutoTranslateLyricsChange = { enabled ->
+                    coroutineScope.launch {
+                        context.dataStore.edit { prefs ->
+                            prefs[AUTO_TRANSLATE_LYRICS_KEY] = enabled
+                        }
+                    }
+                },
                 immersiveLyricsEnabled = false,
                 isShuffleEnabled = isShuffleEnabled,
                 repeatMode = repeatMode,

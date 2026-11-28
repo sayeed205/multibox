@@ -102,6 +102,8 @@ fun LyricsMoreBottomSheet(
     translationTargetLanguageCode: String = LyricsTranslationLanguages.defaultTargetCode(),
     isTranslatingLyrics: Boolean = false,
     onTranslateLyrics: ((String) -> Unit)? = null,
+    autoTranslateLyrics: Boolean = false,
+    onAutoTranslateLyricsChange: ((Boolean) -> Unit)? = null,
     immersiveLyricsEnabled: Boolean,
     isShuffleEnabled: Boolean,
     repeatMode: Int,
@@ -366,6 +368,7 @@ fun LyricsMoreBottomSheet(
 
             val isSyncVisible = showSyncedLyrics
             val isTranslateActionVisible = lyrics != null && onTranslateLyrics != null
+            val isAutoTranslateVisible = onAutoTranslateLyricsChange != null
             val isRomanizationVisible = hasRomanizedLyrics
             val isTranslationVisible = hasTranslatedLyrics
             val isImmersiveVisible = showSyncedLyrics && immersiveLyricsEnabled
@@ -374,6 +377,7 @@ fun LyricsMoreBottomSheet(
             val visibleControls = buildList {
                 if (isSyncVisible) add("sync")
                 if (isTranslateActionVisible) add("translate_action")
+                if (isAutoTranslateVisible) add("auto_translate")
                 if (isRomanizationVisible) add("romanization")
                 if (isTranslationVisible) add("show_translation")
                 if (isImmersiveVisible) add("immersive")
@@ -466,6 +470,49 @@ fun LyricsMoreBottomSheet(
                                 .clickable(enabled = !isTranslatingLyrics) {
                                     showTranslateDialog = true
                                 },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = contentColor,
+                                leadingIconColor = contentColor
+                            )
+                        )
+                    }
+
+                    if (isAutoTranslateVisible) {
+                        val shape = lyricsGroupRowShape(visibleControls.indexOf("auto_translate"), visibleControls.size)
+                        val languageLabel = LyricsTranslationLanguages.displayNameFor(translationTargetLanguageCode)
+                        val toggleAutoTranslate = onAutoTranslateLyricsChange!!
+                        ListItem(
+                            content = { Text(stringResource(R.string.lyrics_more_auto_translate)) },
+                            supportingContent = {
+                                Text(
+                                    stringResource(R.string.lyrics_more_auto_translate_subtitle, languageLabel),
+                                    color = contentColor.copy(alpha = 0.72f)
+                                )
+                            },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = null
+                                )
+                            },
+                            trailingContent = {
+                                Switch(
+                                    checked = autoTranslateLyrics,
+                                    onCheckedChange = toggleAutoTranslate,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = onAccentColor,
+                                        checkedTrackColor = accentColor,
+                                        uncheckedThumbColor = contentColor,
+                                        uncheckedTrackColor = contentColor.copy(alpha = 0.3f)
+                                    )
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(itemBackgroundColor)
+                                .clickable { toggleAutoTranslate(!autoTranslateLyrics) },
                             colors = ListItemDefaults.colors(
                                 containerColor = Color.Transparent,
                                 headlineColor = contentColor,

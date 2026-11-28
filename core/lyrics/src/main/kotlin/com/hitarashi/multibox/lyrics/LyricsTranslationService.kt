@@ -126,6 +126,137 @@ object LyricsTranslationLanguages {
 }
 
 /**
+ * Lightweight offline heuristic to decide whether [lines] are already written in [targetLanguageCode]
+ * before hitting the translation endpoint when auto-translate is enabled.
+ */
+object LyricsAutoTranslationHeuristics {
+    private val NON_LATIN_SCRIPTS_BY_BASE_LANG: Map<String, Set<Character.UnicodeScript>> = mapOf(
+        "hi" to setOf(Character.UnicodeScript.DEVANAGARI),
+        "mr" to setOf(Character.UnicodeScript.DEVANAGARI),
+        "ne" to setOf(Character.UnicodeScript.DEVANAGARI),
+        "bn" to setOf(Character.UnicodeScript.BENGALI),
+        "as" to setOf(Character.UnicodeScript.BENGALI),
+        "pa" to setOf(Character.UnicodeScript.GURMUKHI),
+        "gu" to setOf(Character.UnicodeScript.GUJARATI),
+        "or" to setOf(Character.UnicodeScript.ORIYA),
+        "ta" to setOf(Character.UnicodeScript.TAMIL),
+        "te" to setOf(Character.UnicodeScript.TELUGU),
+        "kn" to setOf(Character.UnicodeScript.KANNADA),
+        "ml" to setOf(Character.UnicodeScript.MALAYALAM),
+        "si" to setOf(Character.UnicodeScript.SINHALA),
+        "ar" to setOf(Character.UnicodeScript.ARABIC),
+        "fa" to setOf(Character.UnicodeScript.ARABIC),
+        "ur" to setOf(Character.UnicodeScript.ARABIC),
+        "ps" to setOf(Character.UnicodeScript.ARABIC),
+        "sd" to setOf(Character.UnicodeScript.ARABIC),
+        "he" to setOf(Character.UnicodeScript.HEBREW),
+        "ru" to setOf(Character.UnicodeScript.CYRILLIC),
+        "uk" to setOf(Character.UnicodeScript.CYRILLIC),
+        "bg" to setOf(Character.UnicodeScript.CYRILLIC),
+        "be" to setOf(Character.UnicodeScript.CYRILLIC),
+        "mk" to setOf(Character.UnicodeScript.CYRILLIC),
+        "sr" to setOf(Character.UnicodeScript.CYRILLIC),
+        "kk" to setOf(Character.UnicodeScript.CYRILLIC),
+        "el" to setOf(Character.UnicodeScript.GREEK),
+        "hy" to setOf(Character.UnicodeScript.ARMENIAN),
+        "ka" to setOf(Character.UnicodeScript.GEORGIAN),
+        "th" to setOf(Character.UnicodeScript.THAI),
+        "lo" to setOf(Character.UnicodeScript.LAO),
+        "km" to setOf(Character.UnicodeScript.KHMER),
+        "my" to setOf(Character.UnicodeScript.MYANMAR),
+        "am" to setOf(Character.UnicodeScript.ETHIOPIC),
+        "zh" to setOf(Character.UnicodeScript.HAN),
+        "ko" to setOf(Character.UnicodeScript.HANGUL),
+        "ja" to setOf(
+            Character.UnicodeScript.HIRAGANA,
+            Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HAN
+        )
+    )
+
+    private val LATIN_STOPWORDS_BY_BASE_LANG: Map<String, Set<String>> = mapOf(
+        "en" to setOf(
+            "the", "and", "you", "i", "i'm", "im", "my", "me", "to", "in", "of", "is", "it",
+            "it's", "we", "your", "that", "this", "for", "with", "on", "be", "can", "are", "all",
+            "not", "but", "just", "so", "what", "when", "like", "have", "know", "don't", "can't",
+            "you're", "love", "she", "her", "him", "his", "they", "from", "one", "do"
+        ),
+        "es" to setOf(
+            "que", "de", "la", "el", "en", "y", "tu", "tú", "te", "me", "mi", "por", "con", "no",
+            "es", "un", "una", "los", "las", "como", "para", "sin", "yo", "soy", "eres"
+        ),
+        "fr" to setOf(
+            "je", "tu", "il", "elle", "nous", "vous", "le", "la", "les", "de", "du", "des", "et",
+            "est", "que", "qui", "pas", "dans", "pour", "sur", "mon", "ma", "ce", "avec", "toi"
+        ),
+        "de" to setOf(
+            "ich", "du", "wir", "ihr", "und", "der", "die", "das", "ist", "nicht", "ein", "eine",
+            "mit", "zu", "auf", "für", "den", "dem", "mir", "mich", "dich", "mein"
+        ),
+        "pt" to setOf(
+            "eu", "tu", "você", "voce", "não", "nao", "de", "do", "da", "que", "em", "um", "uma",
+            "para", "com", "meu", "minha", "se", "por", "mais", "sem"
+        ),
+        "it" to setOf(
+            "io", "tu", "non", "che", "di", "la", "il", "le", "un", "una", "per", "con", "mi",
+            "ti", "sei", "sono", "come", "più", "piu", "nel", "della"
+        )
+    )
+
+    private val WORD_REGEX = Regex("[\\p{L}'][\\p{L}'’]*")
+
+    fun shouldAutoTranslate(lines: List<String>, targetLanguageCode: String): Boolean {
+        val sampleLines = lines.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("[") }
+            .take(24)
+            .toList()
+        if (sampleLines.isEmpty()) return false
+
+        var letterCount = 0
+        var nonLatinCount = 0
+        var targetScriptCount = 0
+        val baseLang = targetLanguageCode.trim().lowercase(Locale.ROOT).substringBefore('-')
+        val targetScripts = NON_LATIN_SCRIPTS_BY_BASE_LANG[baseLang]
+
+        for (line in sampleLines) {
+            var i = 0
+            while (i < line.length) {
+                val cp = line.codePointAt(i)
+                i += Character.charCount(cp)
+                if (!Character.isLetter(cp)) continue
+                letterCount++
+                val script = Character.UnicodeScript.of(cp)
+                if (script != Character.UnicodeScript.LATIN) {
+                    nonLatinCount++
+                }
+                if (targetScripts != null && script in targetScripts) {
+                    targetScriptCount++
+                }
+            }
+        }
+        if (letterCount == 0) return false
+
+        if (targetScripts != null) {
+            return (targetScriptCount.toFloat() / letterCount.toFloat()) < 0.45f
+        }
+
+        // Target uses Latin script: any substantial non-Latin script needs translation.
+        if ((nonLatinCount.toFloat() / letterCount.toFloat()) >= 0.20f) {
+            return true
+        }
+
+        val stopwords = LATIN_STOPWORDS_BY_BASE_LANG[baseLang] ?: return true
+        val words = sampleLines.flatMap { line ->
+            WORD_REGEX.findAll(line.lowercase(Locale.ROOT)).map { it.value.replace('’', '\'') }
+        }
+        if (words.isEmpty()) return false
+        val matches = words.count { it in stopwords }
+        return (matches.toFloat() / words.size.toFloat()) < 0.18f
+    }
+}
+
+/**
  * Translates lyric lines via Google Translate (`translate_a/single`), mirroring ArchiveTune's
  * batching strategy while gracefully falling back to newline splits when needed.
  */

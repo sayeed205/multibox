@@ -749,6 +749,26 @@ class LyricsRepositoryImplTest {
         assertThat(lines.map { it.background?.text }).containsExactly("(Ooh ooh)", null, "(Aah)", null).inOrder()
     }
 
+    @Test
+    fun getLyrics_offlineModeSkipsOnlineProvidersWhileReturningStoredLyrics() = runTest {
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(88L) } returns null
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            userPreferencesRepository = userPreferencesRepository(offlineModeEnabled = true)
+        )
+        val song = testSong(id = "88", title = "Offline Song", artist = "Artist", duration = 180_000L)
+
+        val result = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
+
+        assertThat(result).isNull()
+        coVerify(exactly = 0) { apiService.searchLyrics(any(), any(), any(), any()) }
+    }
+
     private fun testContext(filesDir: File = Files.createTempDirectory("multibox-lyrics-test").toFile()): Context {
         return mockk<Context>(relaxed = true) {
             every { this@mockk.filesDir } returns filesDir
@@ -759,13 +779,19 @@ class LyricsRepositoryImplTest {
         externalLyricsEnabled: Boolean = true,
         providerOrder: List<LyricsProviderId> = listOf(LyricsProviderId.LRCLIB),
         enabledProviders: Set<LyricsProviderId> = setOf(LyricsProviderId.LRCLIB),
-        preferWordSynced: Boolean = true
+        preferWordSynced: Boolean = true,
+        offlineModeEnabled: Boolean = false,
+        autoTranslateEnabled: Boolean = false,
+        targetLanguageCode: String = "en"
     ): UserPreferencesRepository {
         return mockk {
             every { this@mockk.externalLyricsEnabledFlow } returns flowOf(externalLyricsEnabled)
             every { this@mockk.lyricsProviderOrderFlow } returns flowOf(providerOrder)
             every { this@mockk.lyricsEnabledProvidersFlow } returns flowOf(enabledProviders)
             every { this@mockk.lyricsPreferWordSyncedFlow } returns flowOf(preferWordSynced)
+            every { this@mockk.offlineModeEnabledFlow } returns flowOf(offlineModeEnabled)
+            every { this@mockk.autoTranslateLyricsEnabledFlow } returns flowOf(autoTranslateEnabled)
+            every { this@mockk.lyricsTranslationTargetLanguageFlow } returns flowOf(targetLanguageCode)
         }
     }
 

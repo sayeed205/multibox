@@ -10,7 +10,9 @@ import com.hitarashi.multibox.data.repository.LyricsSearchResult
 import com.hitarashi.multibox.data.repository.LyricsSearchStreamEvent
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.repository.NoLyricsFoundException
+import com.hitarashi.multibox.lyrics.LyricsAutoTranslationHeuristics
 import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
+import com.hitarashi.multibox.utils.LyricsUtils
 import com.hitarashi.multibox.utils.ValidatedLyricsImport
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +55,7 @@ class LyricsStateHolder @Inject constructor(
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
     private var prefetchJob: Job? = null
+    private var autoTranslateJob: Job? = null
     private var loadingScope: CoroutineScope? = null
     private var pendingLoad: Pair<Song, LyricsSourcePreference>? = null
     private var loadCallback: LyricsLoadCallback? = null
@@ -95,10 +101,36 @@ class LyricsStateHolder @Inject constructor(
                     }
                 }
         }
+
+        coroutineScope.launch {
+            combine(
+                userPreferencesRepository.autoTranslateLyricsEnabledFlow,
+                userPreferencesRepository.lyricsTranslationTargetLanguageFlow
+            ) { autoTranslate, targetLang ->
+                autoTranslate to targetLang
+            }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { (autoTranslate, targetLang) ->
+                    val currentState = stablePlayerState.value
+                    val currentSong = currentState.currentSong ?: return@collect
+                    val currentLyrics = currentState.lyrics ?: return@collect
+                    val refreshed = withContext(Dispatchers.IO) {
+                        musicRepository.getLyrics(currentSong, forceRefresh = false)
+                    } ?: currentLyrics
+                    if (refreshed != currentLyrics) {
+                        _songUpdates.emit(currentSong to refreshed)
+                    }
+                    if (autoTranslate) {
+                        scheduleAutoTranslateIfNeeded(currentSong, refreshed, targetLang)
+                    }
+                }
+        }
     }
 
     fun loadLyricsForSong(song: Song, sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST) {
         loadingJob?.cancel()
+        autoTranslateJob?.cancel()
         val targetSongId = song.id
         val request = song to sourcePreference
         pendingLoad = request
@@ -125,12 +157,16 @@ class LyricsStateHolder @Inject constructor(
 
             if (pendingLoad === request) pendingLoad = null
             loadCallback?.onLyricsLoaded(targetSongId, fetchedLyrics)
+            if (fetchedLyrics != null) {
+                scheduleAutoTranslateIfNeeded(song, fetchedLyrics)
+            }
         }
     }
 
     fun cancelLoading() {
         loadingJob?.cancel()
         prefetchJob?.cancel()
+        autoTranslateJob?.cancel()
         pendingLoad = null
     }
 
@@ -381,6 +417,44 @@ class LyricsStateHolder @Inject constructor(
             } finally {
                 _isTranslatingLyrics.value = false
             }
+        }
+    }
+
+    private fun scheduleAutoTranslateIfNeeded(
+        song: Song,
+        lyrics: Lyrics,
+        targetLanguageCodeOverride: String? = null
+    ) {
+        autoTranslateJob?.cancel()
+        autoTranslateJob = scope?.launch {
+            val autoEnabled = userPreferencesRepository.autoTranslateLyricsEnabledFlow.first()
+            if (!autoEnabled) return@launch
+            val targetLang = targetLanguageCodeOverride
+                ?: userPreferencesRepository.lyricsTranslationTargetLanguageFlow.first()
+            val sourceLines = extractPrimarySourceLines(lyrics)
+            if (!LyricsAutoTranslationHeuristics.shouldAutoTranslate(sourceLines, targetLang)) {
+                return@launch
+            }
+            musicRepository.translateLyrics(song, lyrics, targetLang)
+                .onSuccess { translated ->
+                    if (translated != lyrics) {
+                        _songUpdates.emit(song to translated)
+                    }
+                }
+        }
+    }
+
+    private fun extractPrimarySourceLines(lyrics: Lyrics): List<String> {
+        val synced = lyrics.synced
+        if (!synced.isNullOrEmpty()) {
+            return synced.map { line ->
+                line.line.ifBlank { line.background?.text.orEmpty() }
+                    .let(LyricsUtils::stripLrcTimestamps)
+                    .trim()
+            }
+        }
+        return lyrics.plain.orEmpty().map { raw ->
+            LyricsUtils.stripLrcTimestamps(raw.substringBefore('\n')).trim()
         }
     }
 
