@@ -298,6 +298,8 @@ class PlayerViewModel @Inject constructor(
     private val equalizerManager: com.hitarashi.multibox.data.equalizer.EqualizerManager,
     private val telegramDownloadManager: com.hitarashi.multibox.data.applemusic.TelegramDownloadManager,
     private val appleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository,
+    private val telegramStreamCacheManager: com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager,
+    private val telegramAutoDownloadCoordinator: com.hitarashi.multibox.data.applemusic.TelegramAutoDownloadCoordinator,
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.hitarashi.multibox.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider
@@ -312,17 +314,38 @@ class PlayerViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val downloadsUiState: StateFlow<com.hitarashi.multibox.presentation.components.OfflineDownloadsUiState> = combine(
-        appleCatalogRepository.observeCatalogTracks(),
-        telegramDownloadManager.downloadStates
-    ) { tracks, downloadStates ->
+        combine(
+            appleCatalogRepository.observeCatalogTracks(),
+            telegramDownloadManager.downloadStates
+        ) { tracks, downloadStates -> tracks to downloadStates },
+        combine(
+            telegramStreamCacheManager.cachedBytes,
+            userPreferencesRepository.streamCacheLimitMbFlow,
+            userPreferencesRepository.autoDownloadLikedEnabledFlow,
+            userPreferencesRepository.autoDownloadWifiOnlyFlow
+        ) { cacheBytes, cacheLimitMb, autoLiked, wifiOnly ->
+            DownloadPreferencesSnapshot(cacheBytes, cacheLimitMb, autoLiked, wifiOnly)
+        }
+    ) { (tracks, downloadStates), prefs ->
         com.hitarashi.multibox.presentation.components.buildOfflineDownloadsUiState(
             tracks = tracks,
-            downloadStates = downloadStates
+            downloadStates = downloadStates,
+            streamCacheBytes = prefs.streamCacheBytes,
+            streamCacheLimitMb = prefs.streamCacheLimitMb,
+            autoDownloadLikedEnabled = prefs.autoDownloadLikedEnabled,
+            autoDownloadWifiOnly = prefs.autoDownloadWifiOnly
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = com.hitarashi.multibox.presentation.components.OfflineDownloadsUiState()
+    )
+
+    private data class DownloadPreferencesSnapshot(
+        val streamCacheBytes: Long,
+        val streamCacheLimitMb: Int,
+        val autoDownloadLikedEnabled: Boolean,
+        val autoDownloadWifiOnly: Boolean
     )
 
     val liveAudioSpectrumFlow: StateFlow<FloatArray> = equalizerManager.liveSpectrumFlow
@@ -2145,6 +2168,43 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun setStreamCacheLimitMb(limitMb: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setStreamCacheLimitMb(limitMb)
+        }
+    }
+
+    fun clearStreamCache() {
+        viewModelScope.launch {
+            telegramStreamCacheManager.clearStreamCache()
+            sendToast("Streaming cache cleared")
+        }
+    }
+
+    fun setAutoDownloadLikedEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoDownloadLikedEnabled(enabled)
+            if (enabled) {
+                val queued = telegramAutoDownloadCoordinator.syncAllLikedIfEnabled()
+                if (queued > 0) {
+                    sendToast("Auto-downloading $queued Liked track${if (queued == 1) "" else "s"}")
+                }
+            }
+        }
+    }
+
+    fun setAutoDownloadWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoDownloadWifiOnly(wifiOnly)
+            if (!wifiOnly && downloadsUiState.value.autoDownloadLikedEnabled) {
+                val queued = telegramAutoDownloadCoordinator.syncAllLikedIfEnabled()
+                if (queued > 0) {
+                    sendToast("Auto-downloading $queued Liked track${if (queued == 1) "" else "s"}")
+                }
+            }
+        }
+    }
+
     fun clearAllOfflineDownloads() {
         viewModelScope.launch {
             telegramDownloadManager.deleteAllDownloads()
@@ -3574,6 +3634,9 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun setFavoriteStatusEverywhere(songId: String, isFavorite: Boolean) {
         musicRepository.setFavoriteStatus(songId, isFavorite)
+        if (isFavorite) {
+            telegramAutoDownloadCoordinator.onSongLiked(songId)
+        }
     }
 
     fun toggleFavorite() {

@@ -145,6 +145,8 @@ import com.hitarashi.multibox.data.preferences.LYRICS_TRANSLATION_TARGET_LANG_KE
 import com.hitarashi.multibox.data.preferences.LYRICS_WORD_HIGHLIGHT_STYLE_KEY
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.SHOW_LYRICS_BACKGROUND_VOCALS_KEY
+import com.hitarashi.multibox.data.preferences.SUPPLEMENTARY_LYRICS_SCALE_KEY
+import com.hitarashi.multibox.data.preferences.SupplementaryLyricsScale
 import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.data.preferences.sanitizeLyricsFontSize
 
@@ -432,6 +434,14 @@ fun LyricsSheet(
     val sizedLyricsTextStyle = remember(lyricsTextStyle, lyricsFontSizeSp) {
         lyricsTextStyle.withLyricsFontSize(lyricsFontSizeSp)
     }
+    val supplementaryScaleFlow = remember(context) {
+        context.dataStore.data.map {
+            SupplementaryLyricsScale.fromStorage(it[SUPPLEMENTARY_LYRICS_SCALE_KEY])
+        }
+    }
+    val supplementaryLyricsScale by supplementaryScaleFlow.collectAsStateWithLifecycle(
+        initialValue = SupplementaryLyricsScale.STANDARD
+    )
 
     // Plain lyrics are stored without romanization; derive it off the main thread only
     // while the romanization toggle is on.
@@ -855,7 +865,10 @@ fun LyricsSheet(
                     true -> {
                         lyrics?.synced?.let { synced ->
                             val syncedLines = remember(synced) { synced.toImmutableList() }
-                            SyncedLyricsList(
+                            CompositionLocalProvider(
+                                LocalSupplementaryLyricsScale provides supplementaryLyricsScale
+                            ) {
+                                SyncedLyricsList(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 24.dp),
@@ -922,12 +935,16 @@ fun LyricsSheet(
                                     }
                                 }
                             )
+                            }
                         }
                     }
 
                     false -> {
                         lyrics?.plain?.let { plain ->
-                            LazyColumn(
+                            CompositionLocalProvider(
+                                LocalSupplementaryLyricsScale provides supplementaryLyricsScale
+                            ) {
+                                LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = staticListState,
                                 contentPadding = PaddingValues(
@@ -976,6 +993,7 @@ fun LyricsSheet(
                                         )
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -1850,6 +1868,15 @@ private const val SUPPLEMENTARY_GAP_FACTOR = 0.14f
 private const val BACKGROUND_VOCALS_FONT_SCALE = 0.60f
 private const val BACKGROUND_VOCALS_HIGHLIGHT_ALPHA = 0.8f
 
+internal val LocalSupplementaryLyricsScale = androidx.compose.runtime.compositionLocalOf {
+    SupplementaryLyricsScale.STANDARD
+}
+
+internal fun calculateSupplementaryLyricsSp(
+    baseSp: Float,
+    scale: SupplementaryLyricsScale = SupplementaryLyricsScale.STANDARD
+): Float = baseSp * SUPPLEMENTARY_SCALE * scale.multiplier
+
 @Immutable
 internal data class LyricsSupplementaryStyles(
     val textStyle: TextStyle,
@@ -1857,14 +1884,17 @@ internal data class LyricsSupplementaryStyles(
 )
 
 @Composable
-internal fun rememberLyricsSupplementaryStyles(primaryStyle: TextStyle): LyricsSupplementaryStyles {
-    return remember(primaryStyle) {
+internal fun rememberLyricsSupplementaryStyles(
+    primaryStyle: TextStyle,
+    scale: SupplementaryLyricsScale = LocalSupplementaryLyricsScale.current
+): LyricsSupplementaryStyles {
+    return remember(primaryStyle, scale) {
         val baseSp = if (primaryStyle.fontSize.isSp && primaryStyle.fontSize.value > 0f) {
             primaryStyle.fontSize.value
         } else {
             DEFAULT_LYRICS_FONT_SIZE_SP
         }
-        val supplementarySp = baseSp * SUPPLEMENTARY_SCALE
+        val supplementarySp = calculateSupplementaryLyricsSp(baseSp, scale)
         LyricsSupplementaryStyles(
             textStyle = primaryStyle.copy(
                 fontSize = supplementarySp.sp,

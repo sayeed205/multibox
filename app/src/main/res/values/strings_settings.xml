@@ -90,6 +90,14 @@
     <string name="setcat_lyrics_font_size_title">Lyrics size</string>
     <string name="setcat_lyrics_font_size_subtitle">Text size for synced and plain lyrics</string>
     <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
+    <string name="setcat_supplementary_lyrics_scale_title">Translation &amp; romanization size</string>
+    <string name="setcat_supplementary_lyrics_scale_subtitle">Scale secondary translation and romanization lines relative to main lyrics</string>
+    <string name="setcat_supplementary_lyrics_scale_compact">Compact</string>
+    <string name="setcat_supplementary_lyrics_scale_compact_desc">0.85x secondary text scale</string>
+    <string name="setcat_supplementary_lyrics_scale_standard">Standard</string>
+    <string name="setcat_supplementary_lyrics_scale_standard_desc">Default balanced proportion</string>
+    <string name="setcat_supplementary_lyrics_scale_large">Large</string>
+    <string name="setcat_supplementary_lyrics_scale_large_desc">1.15x secondary text scale</string>
     <string name="setcat_lyrics_auto_translate_title">Auto-translate lyrics</string>
     <string name="setcat_lyrics_auto_translate_subtitle">Automatically translate lyrics that aren\'t already in your target language and cache per language.</string>
     <string name="setcat_lyrics_translation_lang_title">Translation language</string>

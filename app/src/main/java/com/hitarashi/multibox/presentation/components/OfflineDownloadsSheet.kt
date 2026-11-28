@@ -65,10 +65,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
 import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.presentation.utils.getSegmentedItemShape
 import com.hitarashi.multibox.ui.theme.RoundedSans
 import com.hitarashi.multibox.utils.tactilePressScale
@@ -104,7 +110,11 @@ data class DownloadedOfflineTrackUi(
 data class OfflineDownloadsUiState(
     val activeDownloads: List<ActiveOfflineDownloadUi> = emptyList(),
     val downloadedTracks: List<DownloadedOfflineTrackUi> = emptyList(),
-    val totalStorageBytes: Long = 0L
+    val totalStorageBytes: Long = 0L,
+    val streamCacheBytes: Long = 0L,
+    val streamCacheLimitMb: Int = UserPreferencesRepository.DEFAULT_STREAM_CACHE_LIMIT_MB,
+    val autoDownloadLikedEnabled: Boolean = false,
+    val autoDownloadWifiOnly: Boolean = true
 ) {
     val activeCount: Int get() = activeDownloads.count { !it.isFailed }
     val failedCount: Int get() = activeDownloads.count { it.isFailed }
@@ -114,6 +124,10 @@ data class OfflineDownloadsUiState(
 internal fun buildOfflineDownloadsUiState(
     tracks: List<AppleMusicTrackWithVariants>,
     downloadStates: Map<TelegramVariantKey, TelegramDownloadState>,
+    streamCacheBytes: Long = 0L,
+    streamCacheLimitMb: Int = UserPreferencesRepository.DEFAULT_STREAM_CACHE_LIMIT_MB,
+    autoDownloadLikedEnabled: Boolean = false,
+    autoDownloadWifiOnly: Boolean = true,
     fileSizeLookup: (String) -> Long? = { path ->
         File(path).takeIf { it.exists() }?.length()
     }
@@ -199,8 +213,18 @@ internal fun buildOfflineDownloadsUiState(
     return OfflineDownloadsUiState(
         activeDownloads = activeDownloads,
         downloadedTracks = downloadedTracks,
-        totalStorageBytes = totalBytes
+        totalStorageBytes = totalBytes,
+        streamCacheBytes = streamCacheBytes.coerceAtLeast(0L),
+        streamCacheLimitMb = streamCacheLimitMb,
+        autoDownloadLikedEnabled = autoDownloadLikedEnabled,
+        autoDownloadWifiOnly = autoDownloadWifiOnly
     )
+}
+
+internal fun formatCacheLimitLabel(limitMb: Int): String = if (limitMb >= 1024 && limitMb % 1024 == 0) {
+    "${limitMb / 1024} GB"
+} else {
+    "$limitMb MB"
 }
 
 internal fun formatStorageBytes(bytes: Long): String {
@@ -304,11 +328,16 @@ fun DownloadsBadgeButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadsManagerBottomSheet(
     uiState: OfflineDownloadsUiState,
     offlineModeEnabled: Boolean,
     onToggleOfflineMode: (Boolean) -> Unit,
+    onSelectStreamCacheLimitMb: (Int) -> Unit = {},
+    onClearStreamCache: () -> Unit = {},
+    onToggleAutoDownloadLiked: (Boolean) -> Unit = {},
+    onToggleAutoDownloadWifiOnly: (Boolean) -> Unit = {},
     onRetryDownload: (String, String) -> Unit,
     onCancelDownload: (String, String) -> Unit,
     onDeleteDownload: (String, String) -> Unit,
@@ -423,6 +452,161 @@ fun DownloadsManagerBottomSheet(
                             checked = offlineModeEnabled,
                             onCheckedChange = onToggleOfflineMode
                         )
+                    }
+                }
+            }
+
+            item(key = "auto_download_liked_card") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onToggleAutoDownloadLiked(!uiState.autoDownloadLikedEnabled) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DownloadForOffline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-download Liked",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Save Telegram songs offline automatically when you like them",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiState.autoDownloadLikedEnabled,
+                                onCheckedChange = onToggleAutoDownloadLiked
+                            )
+                        }
+                        if (uiState.autoDownloadLikedEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onToggleAutoDownloadWifiOnly(!uiState.autoDownloadWifiOnly) }
+                                    .padding(start = 36.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Wi-Fi only",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (uiState.autoDownloadWifiOnly) {
+                                            "Wait for unmetered Wi-Fi before downloading"
+                                        } else {
+                                            "Also auto-download over cellular data"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.autoDownloadWifiOnly,
+                                    onCheckedChange = onToggleAutoDownloadWifiOnly
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "stream_cache_card") {
+                val limitBytes = uiState.streamCacheLimitMb.toLong() * 1024L * 1024L
+                val usageFraction = if (limitBytes > 0L) {
+                    (uiState.streamCacheBytes.toFloat() / limitBytes.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Streaming Cache",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${formatStorageBytes(uiState.streamCacheBytes)} of ${formatCacheLimitLabel(uiState.streamCacheLimitMb)} • Next track pre-buffered",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (uiState.streamCacheBytes > 0L) {
+                                TextButton(onClick = onClearStreamCache) {
+                                    Text("Clear cache")
+                                }
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { usageFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            UserPreferencesRepository.STREAM_CACHE_LIMIT_OPTIONS_MB.forEach { optionMb ->
+                                val selected = optionMb == uiState.streamCacheLimitMb
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectStreamCacheLimitMb(optionMb) },
+                                    label = {
+                                        Text(
+                                            text = formatCacheLimitLabel(optionMb),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -627,5 +811,56 @@ fun DownloadsManagerBottomSheet(
                 }
             }
         )
+    }
+}
+
+@Composable
+fun OfflineModeFilterBanner(
+    hiddenCount: Int,
+    visibleCount: Int,
+    onDisableOfflineMode: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (visibleCount == 0) {
+                        "No downloaded tracks available offline"
+                    } else {
+                        "Offline Mode • $hiddenCount streamed track${if (hiddenCount == 1) "" else "s"} hidden"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                if (visibleCount == 0 && hiddenCount > 0) {
+                    Text(
+                        text = "$hiddenCount track${if (hiddenCount == 1) "" else "s"} require streaming",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+            }
+            TextButton(onClick = onDisableOfflineMode) {
+                Text("Show all", fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }

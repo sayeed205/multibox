@@ -127,6 +127,7 @@ import com.hitarashi.multibox.presentation.components.AutoScrollingText
 import com.hitarashi.multibox.presentation.components.DetailSongSelectionControls
 import com.hitarashi.multibox.presentation.components.DetailSongSelectionControlsHeight
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.presentation.components.PlaylistBottomSheet
 import com.hitarashi.multibox.presentation.components.PlaylistCover
 import com.hitarashi.multibox.presentation.components.PlayerSheetAwareBackHandler
@@ -223,7 +224,12 @@ fun PlaylistDetailScreen(
     val isFolderPlaylist = currentPlaylist?.id?.startsWith(FOLDER_PLAYLIST_PREFIX) == true
     val isSmartPlaylist = currentPlaylist?.isSmartPlaylist == true
     val isEditablePlaylist = !isFolderPlaylist && !isSmartPlaylist
-    val songsInPlaylist = uiState.currentPlaylistSongs
+    val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
+    val allSongsInPlaylist = uiState.currentPlaylistSongs
+    val songsInPlaylist = remember(allSongsInPlaylist, offlineModeEnabled) {
+        if (offlineModeEnabled) allSongsInPlaylist.filter { it.isPlayableOffline } else allSongsInPlaylist
+    }
+    val hiddenOfflineCount = (allSongsInPlaylist.size - songsInPlaylist.size).coerceAtLeast(0)
 
     LaunchedEffect(playlistId) {
         playlistViewModel.loadPlaylistDetails(playlistId)
@@ -773,6 +779,15 @@ fun PlaylistDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (offlineModeEnabled && hiddenOfflineCount > 0) {
+                    OfflineModeFilterBanner(
+                        hiddenCount = hiddenOfflineCount,
+                        visibleCount = localReorderableSongs.size,
+                        onDisableOfflineMode = { playerViewModel.setOfflineModeEnabled(false) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                 }
 
                 if (localReorderableSongs.isEmpty()) {

@@ -103,6 +103,7 @@ import com.hitarashi.multibox.data.model.Album
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.ExpressiveScrollBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.presentation.components.PlaylistBottomSheet
 import com.hitarashi.multibox.presentation.components.SmartImage
 import com.hitarashi.multibox.presentation.components.SongInfoBottomSheet
@@ -219,7 +220,12 @@ fun AlbumDetailScreen(
 
             uiState.album != null -> {
                 val album = uiState.album!!
-                val songs = uiState.songs
+                val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
+                val allSongs = uiState.songs
+                val songs = remember(allSongs, offlineModeEnabled) {
+                    if (offlineModeEnabled) allSongs.filter { it.isPlayableOffline } else allSongs
+                }
+                val hiddenOfflineCount = (allSongs.size - songs.size).coerceAtLeast(0)
                 val immutableSongs = remember(songs) { songs.toImmutableList() }
                 val songsByDisc = remember(songs) {
                     songs.groupBy { it.discNumber ?: 1 }
@@ -490,6 +496,16 @@ fun AlbumDetailScreen(
                                 dock = heroDock,
                                 titleStyle = heroTitleStyle
                             )
+                        }
+                        if (offlineModeEnabled && hiddenOfflineCount > 0) {
+                            item(key = "offline_mode_filter_banner") {
+                                OfflineModeFilterBanner(
+                                    hiddenCount = hiddenOfflineCount,
+                                    visibleCount = songs.size,
+                                    onDisableOfflineMode = { playerViewModel.setOfflineModeEnabled(false) },
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                                )
+                            }
                         }
                         if (songs.isNotEmpty()) {
                             item(key = "album_songs_summary", contentType = "detail_songs_summary") {

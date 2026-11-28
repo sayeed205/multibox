@@ -252,7 +252,8 @@ class DualPlayerEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val equalizerManager: EqualizerManager,
     private val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager,
-    private val telegramMediaCatalogGateway: TelegramMediaCatalogGateway
+    private val telegramMediaCatalogGateway: TelegramMediaCatalogGateway,
+    private val telegramStreamCacheManager: com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
 ) {
     private companion object {
         // A local file reaches READY in ~100ms with a working output path, so 1.5s of
@@ -1234,7 +1235,11 @@ class DualPlayerEngine @Inject constructor(
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val dataSourceFactory = MultiboxMediaDataSourceFactory(context, telegramMediaCatalogGateway)
+        val dataSourceFactory = MultiboxMediaDataSourceFactory(
+            context = context,
+            telegramGateway = telegramMediaCatalogGateway,
+            streamCacheManager = telegramStreamCacheManager
+        )
         val extractorsFactory = DefaultExtractorsFactory()
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
             .setFlacExtractorFlags(FlacExtractor.FLAG_DISABLE_ID3_METADATA)

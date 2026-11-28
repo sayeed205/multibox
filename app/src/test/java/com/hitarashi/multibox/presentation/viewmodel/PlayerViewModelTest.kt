@@ -105,6 +105,8 @@ class PlayerViewModelTest {
     private val mockEqualizerManager: com.hitarashi.multibox.data.equalizer.EqualizerManager = mockk(relaxed = true)
     private val mockTelegramDownloadManager: com.hitarashi.multibox.data.applemusic.TelegramDownloadManager = mockk(relaxed = true)
     private val mockAppleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository = mockk(relaxed = true)
+    private val mockTelegramStreamCacheManager: com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager = mockk(relaxed = true)
+    private val mockTelegramAutoDownloadCoordinator: com.hitarashi.multibox.data.applemusic.TelegramAutoDownloadCoordinator = mockk(relaxed = true)
     private lateinit var mockMediaControllerFactory: com.hitarashi.multibox.data.media.MediaControllerFactory
 
     private val testDispatcher = StandardTestDispatcher()
@@ -151,6 +153,9 @@ class PlayerViewModelTest {
         coEvery { mockUserPreferencesRepository.carouselStyleFlow } returns flowOf("NoPeek")
         coEvery { mockUserPreferencesRepository.fullPlayerLoadingTweaksFlow } returns flowOf(com.hitarashi.multibox.data.preferences.FullPlayerLoadingTweaks())
         coEvery { mockUserPreferencesRepository.offlineModeEnabledFlow } returns flowOf(false)
+        coEvery { mockUserPreferencesRepository.streamCacheLimitMbFlow } returns flowOf(1024)
+        coEvery { mockUserPreferencesRepository.autoDownloadLikedEnabledFlow } returns flowOf(false)
+        coEvery { mockUserPreferencesRepository.autoDownloadWifiOnlyFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.tapBackgroundClosesPlayerFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.hapticsEnabledFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.foldersSortOptionFlow } returns flowOf("FolderNameAZ")
@@ -221,6 +226,7 @@ class PlayerViewModelTest {
         )
         every { mockTelegramDownloadManager.downloadStates } returns MutableStateFlow(emptyMap())
         every { mockAppleCatalogRepository.observeCatalogTracks() } returns flowOf(emptyList())
+        every { mockTelegramStreamCacheManager.cachedBytes } returns MutableStateFlow(0L)
         every { mockUsbDirectDacManager.dacState } returns MutableStateFlow(
             com.hitarashi.multibox.data.usb.UsbDacState.Idle
         )
@@ -280,6 +286,8 @@ class PlayerViewModelTest {
             mockEqualizerManager,
             mockTelegramDownloadManager,
             mockAppleCatalogRepository,
+            mockTelegramStreamCacheManager,
+            mockTelegramAutoDownloadCoordinator,
             sessionToken,
             mockMediaControllerFactory,
             testDispatchers

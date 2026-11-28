@@ -113,9 +113,12 @@ import com.hitarashi.multibox.data.preferences.LYRICS_TRANSLATION_TARGET_LANG_KE
 import com.hitarashi.multibox.data.preferences.LYRICS_WORD_HIGHLIGHT_STYLE_KEY
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.SHOW_LYRICS_BACKGROUND_VOCALS_KEY
+import com.hitarashi.multibox.data.preferences.SUPPLEMENTARY_LYRICS_SCALE_KEY
+import com.hitarashi.multibox.data.preferences.SupplementaryLyricsScale
 import com.hitarashi.multibox.data.preferences.dataStore
 import com.hitarashi.multibox.data.preferences.sanitizeLyricsFontSize
 import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
+import com.hitarashi.multibox.presentation.components.LocalSupplementaryLyricsScale
 import com.hitarashi.multibox.presentation.components.LyricsClipboardText
 import com.hitarashi.multibox.presentation.components.LyricsLoadingPlaceholder
 import com.hitarashi.multibox.presentation.components.LyricsSyncControls
@@ -325,6 +328,14 @@ fun EmbeddedLyricsPane(
     val sizedLyricsTextStyle = remember(lyricsTextStyle, lyricsFontSizeSp) {
         lyricsTextStyle.withLyricsFontSize(lyricsFontSizeSp)
     }
+    val supplementaryScaleFlow = remember(context) {
+        context.dataStore.data.map {
+            SupplementaryLyricsScale.fromStorage(it[SUPPLEMENTARY_LYRICS_SCALE_KEY])
+        }
+    }
+    val supplementaryLyricsScale by supplementaryScaleFlow.collectAsStateWithLifecycle(
+        initialValue = SupplementaryLyricsScale.STANDARD
+    )
 
     val shouldRomanizePlainLyrics = showLyricsRomanization && hasRomanizedLyrics
     val plainLyricsRomanization by produceState<List<String?>?>(
@@ -609,6 +620,9 @@ fun EmbeddedLyricsPane(
                             }
                         }
                     } else {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalSupplementaryLyricsScale provides supplementaryLyricsScale
+                        ) {
                         AnimatedContent(
                             targetState = showSyncedLyrics && hasSyncedLyrics,
                             transitionSpec = {
@@ -717,6 +731,7 @@ fun EmbeddedLyricsPane(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 

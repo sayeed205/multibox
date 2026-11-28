@@ -129,6 +129,7 @@ class ArtistImageRepository @Inject constructor(
             return upgradedDbUrl
         }
 
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return null
         return fetchAndCacheArtistImage(artistName, resolvedArtistId, normalizedName)
     }
 
@@ -138,6 +139,7 @@ class ArtistImageRepository @Inject constructor(
      */
     suspend fun prefetchArtistImages(artists: List<Pair<Long, String>>) = withContext(Dispatchers.IO) {
         if (!userPreferencesRepository.externalArtistImagesEnabledFlow.first()) return@withContext
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
 
         artists.chunked(PREFETCH_CONCURRENCY * 4).forEach { chunk ->
             chunk.map { (artistId, artistName) ->

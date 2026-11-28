@@ -203,6 +203,8 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var telegramProfileMusicCoordinator: com.hitarashi.multibox.data.applemusic.TelegramProfileMusicCoordinator
     @Inject
+    lateinit var telegramStreamCacheManager: com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
+    @Inject
     @AppScope
     lateinit var appScope: CoroutineScope
 
@@ -1004,6 +1006,7 @@ class MusicService : MediaSessionService() {
         debouncedWidgetUpdateJob?.cancel()
         unregisterHeadsetReconnectMonitor()
         replayGainProcessor.cancel()
+        telegramStreamCacheManager.cancelPrefetch()
 
         sleepTimerController.release()
         engine.removePlayerSwapListener(playerSwapListener)
@@ -1097,11 +1100,7 @@ class MusicService : MediaSessionService() {
             }
             requestWidgetFullUpdate(force = true)
             schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
-            val player = engine.masterPlayer
-            val nextIndex = player.nextMediaItemIndex
-            if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
-                runCatching { replayGainProcessor.prefetch(player.getMediaItemAt(nextIndex)) }
-            }
+            prefetchNextQueueItems()
         }
 
         override fun onPositionDiscontinuity(
@@ -1137,11 +1136,7 @@ class MusicService : MediaSessionService() {
 
             sleepTimerController.onMediaItemTransition(mediaItem, reason)
             replayGainProcessor.apply(mediaSession?.player?.currentMediaItem)
-            val player = engine.masterPlayer
-            val nextIndex = player.nextMediaItemIndex
-            if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
-                runCatching { replayGainProcessor.prefetch(player.getMediaItemAt(nextIndex)) }
-            }
+            prefetchNextQueueItems()
             requestWidgetFullUpdate(force = false)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -1161,6 +1156,7 @@ class MusicService : MediaSessionService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             Timber.tag("MusicService")
                 .d("playerListener.onShuffleModeEnabledChanged: $shuffleModeEnabled")
+            prefetchNextQueueItems()
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -1168,6 +1164,7 @@ class MusicService : MediaSessionService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             sleepTimerController.onRepeatModeChanged(repeatMode)
+            prefetchNextQueueItems()
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -1193,6 +1190,20 @@ class MusicService : MediaSessionService() {
                 consecutivePlaybackErrors = 0
             }
         }
+    }
+
+    private fun prefetchNextQueueItems() {
+        val player = engine.masterPlayer
+        val nextIndex = player.nextMediaItemIndex
+        val nextItem = if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
+            runCatching { player.getMediaItemAt(nextIndex) }.getOrNull()
+        } else {
+            null
+        }
+        if (nextItem != null) {
+            runCatching { replayGainProcessor.prefetch(nextItem) }
+        }
+        telegramStreamCacheManager.prefetchNextMediaItem(nextItem)
     }
 
     /** MediaId already reported by [warnIfNoDecodableAudioTrack], to avoid repeat toasts. */
@@ -2194,6 +2205,7 @@ class MusicService : MediaSessionService() {
 
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
         telegramProfileMusicCoordinator.clearPinnedNow(externalScope = appScope)
+        telegramStreamCacheManager.cancelPrefetch()
 
         player.playWhenReady = false
         player.stop()

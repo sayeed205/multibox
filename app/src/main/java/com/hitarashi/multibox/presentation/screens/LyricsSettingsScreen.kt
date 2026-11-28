@@ -74,6 +74,7 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.MAX_LYRICS_FONT_SIZE_SP
 import com.hitarashi.multibox.data.preferences.MIN_LYRICS_FONT_SIZE_SP
+import com.hitarashi.multibox.data.preferences.SupplementaryLyricsScale
 import com.hitarashi.multibox.lyrics.LyricsTranslationLanguages
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
@@ -196,6 +197,35 @@ fun LyricsSettingsScreen(
                         onValueChange = { fontSizeDraft = it },
                         onValueChangeFinished = { settingsViewModel.setLyricsFontSize(fontSizeDraft) },
                         modifier = Modifier.settingHighlight("item_lyrics_font_size", highlightKey)
+                    )
+
+                    ThemeSelectorItem(
+                        label = stringResource(R.string.setcat_supplementary_lyrics_scale_title),
+                        description = stringResource(R.string.setcat_supplementary_lyrics_scale_subtitle),
+                        options = mapOf(
+                            SupplementaryLyricsScale.COMPACT.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_compact),
+                            SupplementaryLyricsScale.STANDARD.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_standard),
+                            SupplementaryLyricsScale.LARGE.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_large)
+                        ),
+                        optionDescriptions = mapOf(
+                            SupplementaryLyricsScale.COMPACT.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_compact_desc),
+                            SupplementaryLyricsScale.STANDARD.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_standard_desc),
+                            SupplementaryLyricsScale.LARGE.storageValue to
+                                stringResource(R.string.setcat_supplementary_lyrics_scale_large_desc)
+                        ),
+                        selectedKey = uiState.supplementaryLyricsScale.storageValue,
+                        onSelectionChanged = { key ->
+                            settingsViewModel.setSupplementaryLyricsScale(SupplementaryLyricsScale.fromStorage(key))
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_supplementary_lyrics_scale", highlightKey)
                     )
 
                     ThemeSelectorItem(

@@ -28,6 +28,8 @@ import com.hitarashi.multibox.data.preferences.LyricsWordHighlightStyle
 import com.hitarashi.multibox.data.preferences.ThemePreference
 import com.hitarashi.multibox.data.preferences.ThemePreset
 import com.hitarashi.multibox.data.preferences.InterfaceAppearance
+import com.hitarashi.multibox.data.applemusic.TelegramAutoDownloadCoordinator
+import com.hitarashi.multibox.data.preferences.SupplementaryLyricsScale
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.utils.FolderArtworkSettingsCoordinator
 import com.hitarashi.multibox.data.preferences.AlbumArtQuality
@@ -123,12 +125,15 @@ data class SettingsUiState(
     val animatedLyricsBlurEnabled: Boolean = true,
     val animatedLyricsBlurStrength: Float = 2.5f,
     val lyricsFontSizeSp: Float = DEFAULT_LYRICS_FONT_SIZE_SP,
+    val supplementaryLyricsScale: SupplementaryLyricsScale = SupplementaryLyricsScale.STANDARD,
     val lyricsWordHighlightStyle: LyricsWordHighlightStyle = LyricsWordHighlightStyle.DEFAULT,
     val lyricsDuetLayoutEnabled: Boolean = DEFAULT_LYRICS_DUET_LAYOUT_ENABLED,
     val showLyricsBackgroundVocals: Boolean = DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS,
     val autoTranslateLyricsEnabled: Boolean = false,
     val lyricsTranslationTargetLanguage: String = LyricsTranslationLanguages.defaultTargetCode(),
     val telegramLiveProfileMusicEnabled: Boolean = false,
+    val autoDownloadLikedEnabled: Boolean = false,
+    val autoDownloadWifiOnly: Boolean = true,
     val backupInfoDismissed: Boolean = false,
     val isDataTransferInProgress: Boolean = false,
     val restorePlan: RestorePlan? = null,
@@ -218,6 +223,7 @@ class SettingsViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
     private val folderArtworkSettingsCoordinator: FolderArtworkSettingsCoordinator,
+    private val telegramAutoDownloadCoordinator: TelegramAutoDownloadCoordinator,
     @ApplicationContext private val context: Context,
     @AppScope private val appScope: CoroutineScope
 ) : ViewModel() {
@@ -454,6 +460,24 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.lyricsFontSizeFlow.collect { fontSizeSp ->
                 _uiState.update { it.copy(lyricsFontSizeSp = fontSizeSp) }
+            }
+        }
+
+        viewModelScope.launch {
+            combine(
+                userPreferencesRepository.supplementaryLyricsScaleFlow,
+                userPreferencesRepository.autoDownloadLikedEnabledFlow,
+                userPreferencesRepository.autoDownloadWifiOnlyFlow
+            ) { supplementaryScale, autoDownloadLiked, autoDownloadWifiOnly ->
+                Triple(supplementaryScale, autoDownloadLiked, autoDownloadWifiOnly)
+            }.collect { (supplementaryScale, autoDownloadLiked, autoDownloadWifiOnly) ->
+                _uiState.update {
+                    it.copy(
+                        supplementaryLyricsScale = supplementaryScale,
+                        autoDownloadLikedEnabled = autoDownloadLiked,
+                        autoDownloadWifiOnly = autoDownloadWifiOnly
+                    )
+                }
             }
         }
 
@@ -1035,6 +1059,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setSupplementaryLyricsScale(scale: SupplementaryLyricsScale) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSupplementaryLyricsScale(scale)
+        }
+    }
+
     fun setAnimatedLyricsBlurStrength(strength: Float) {
         viewModelScope.launch {
             userPreferencesRepository.setAnimatedLyricsBlurStrength(strength)
@@ -1074,6 +1104,24 @@ class SettingsViewModel @Inject constructor(
     fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setTelegramLiveProfileMusicEnabled(enabled)
+        }
+    }
+
+    fun setAutoDownloadLikedEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoDownloadLikedEnabled(enabled)
+            if (enabled) {
+                telegramAutoDownloadCoordinator.syncAllLikedIfEnabled()
+            }
+        }
+    }
+
+    fun setAutoDownloadWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoDownloadWifiOnly(wifiOnly)
+            if (!wifiOnly && _uiState.value.autoDownloadLikedEnabled) {
+                telegramAutoDownloadCoordinator.syncAllLikedIfEnabled()
+            }
         }
     }
 

@@ -94,6 +94,7 @@ import com.hitarashi.multibox.presentation.components.DetailSongSelectionControl
 import com.hitarashi.multibox.presentation.components.DetailSongSelectionControlsHeight
 import com.hitarashi.multibox.presentation.components.ExpressiveScrollBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.presentation.components.PlaylistBottomSheet
 import com.hitarashi.multibox.presentation.components.PlayerSheetAwareBackHandler
 import com.hitarashi.multibox.presentation.components.SmartImageCompactListTargetSize
@@ -331,11 +332,26 @@ fun ArtistDetailScreen(
                 }
                 uiState.artist != null -> {
                     val artist = uiState.artist!!
-                    val songs = uiState.songs
+                    val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
+                    val allSongs = uiState.songs
+                    val songs = remember(allSongs, offlineModeEnabled) {
+                        if (offlineModeEnabled) allSongs.filter { it.isPlayableOffline } else allSongs
+                    }
+                    val hiddenOfflineCount = (allSongs.size - songs.size).coerceAtLeast(0)
                     val artistDurationMs = remember(songs) { songs.sumOf { it.duration } }
                     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
-                    val albumSections = uiState.albumSections
+                    val rawAlbumSections = uiState.albumSections
+                    val albumSections = remember(rawAlbumSections, offlineModeEnabled) {
+                        if (!offlineModeEnabled) {
+                            rawAlbumSections
+                        } else {
+                            rawAlbumSections.mapNotNull { section ->
+                                val offlineSectionSongs = section.songs.filter { it.isPlayableOffline }
+                                if (offlineSectionSongs.isEmpty()) null else section.copy(songs = offlineSectionSongs)
+                            }
+                        }
+                    }
                     val heroOverlapPx = with(density) { ArtistHeroHeaderOverlap.toPx() }
                     val listTopPadding = minTopBarHeight + 8.dp
                     val listTopPaddingPx = with(density) { listTopPadding.toPx() }
@@ -362,10 +378,19 @@ fun ArtistDetailScreen(
                         // The bar keeps the image menu on the right.
                         collapsedTitleEndPadding = 88.dp
                     )
+                    val hasDownloadableArtistTracks = remember(songs) {
+                        songs.any { it.isTelegramTrack && !it.isOfflineDownloaded }
+                    }
                     val artistMenuActions = rememberSongCollectionMenuActions(
                         onAddToPlaylist = { showArtistPlaylistSheet = true },
                         onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                        onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
+                        onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
+                        downloadActionLabel = if (hasDownloadableArtistTracks) "Download artist" else null,
+                        onDownloadAll = if (hasDownloadableArtistTracks) {
+                            { playerViewModel.downloadSongsForOffline(songs) }
+                        } else {
+                            null
+                        }
                     )
                     val songIdsInScope = remember(songs) { songs.mapTo(HashSet()) { it.id } }
                     val currentSongId = stablePlayerState.currentSong?.id
@@ -498,6 +523,16 @@ fun ArtistDetailScreen(
                                 modifier = Modifier.padding(bottom = 8.dp),
                                 dock = heroDock
                             )
+                        }
+                        if (offlineModeEnabled && hiddenOfflineCount > 0) {
+                            item(key = "offline_mode_filter_banner") {
+                                OfflineModeFilterBanner(
+                                    hiddenCount = hiddenOfflineCount,
+                                    visibleCount = songs.size,
+                                    onDisableOfflineMode = { playerViewModel.setOfflineModeEnabled(false) },
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
+                            }
                         }
                         if (songs.isNotEmpty()) {
                             item(key = "artist_songs_summary", contentType = "detail_songs_summary") {

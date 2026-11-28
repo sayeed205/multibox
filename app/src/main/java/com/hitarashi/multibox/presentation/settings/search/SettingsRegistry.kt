@@ -259,6 +259,16 @@ object SettingsRegistry {
                 keywordsStatic = listOf("lyrics size", "text size", "font size", "bigger lyrics", "accessibility")
             ),
             SettingSpec(
+                id = "supplementary_lyrics_scale",
+                itemKey = "item_supplementary_lyrics_scale",
+                titleRes = R.string.setcat_supplementary_lyrics_scale_title,
+                subtitleRes = R.string.setcat_supplementary_lyrics_scale_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.LyricsSettings.createRoute(),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("translation size", "romanization size", "secondary lyrics", "compact", "large")
+            ),
+            SettingSpec(
                 id = "lyrics_word_highlight",
                 itemKey = "item_lyrics_word_highlight",
                 titleRes = R.string.lyrics_highlight_style_title,
@@ -379,6 +389,30 @@ object SettingsRegistry {
                 keywordsStatic = listOf("telegram", "profile music", "listening", "status", "now playing"),
                 getValue = { it.telegramLiveProfileMusicEnabled },
                 onToggle = { viewModel, checked -> viewModel.setTelegramLiveProfileMusicEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "auto_download_liked",
+                itemKey = "item_auto_download_liked",
+                titleStatic = "Auto-download Liked Telegram tracks",
+                subtitleStatic = "Automatically save Liked Telegram songs for offline listening",
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("auto download", "liked", "favorite", "offline", "telegram"),
+                getValue = { it.autoDownloadLikedEnabled },
+                onToggle = { viewModel, checked -> viewModel.setAutoDownloadLikedEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "auto_download_wifi_only",
+                itemKey = "item_auto_download_wifi_only",
+                titleStatic = "Auto-download on Wi-Fi only",
+                subtitleStatic = "Wait for unmetered Wi-Fi before downloading Liked tracks",
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("wifi", "cellular", "mobile data", "metered", "offline", "download"),
+                getValue = { it.autoDownloadWifiOnly },
+                onToggle = { viewModel, checked -> viewModel.setAutoDownloadWifiOnly(checked) }
             ),
 
             // --- APPEARANCE CATEGORY ---

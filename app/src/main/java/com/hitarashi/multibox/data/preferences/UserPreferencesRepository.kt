@@ -251,6 +251,9 @@ constructor(
         val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
         val TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED = booleanPreferencesKey("telegram_live_profile_music_enabled")
         val OFFLINE_MODE_ENABLED = booleanPreferencesKey("offline_mode_enabled")
+        val STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
+        val AUTO_DOWNLOAD_LIKED_ENABLED = booleanPreferencesKey("auto_download_liked_enabled")
+        val AUTO_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("auto_download_wifi_only")
 
         val ALBUM_ART_QUALITY = stringPreferencesKey("album_art_quality")
         val ALBUM_ART_CACHE_LIMIT_MB = intPreferencesKey("album_art_cache_limit_mb")
@@ -835,6 +838,41 @@ constructor(
     suspend fun setOfflineModeEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.OFFLINE_MODE_ENABLED] = enabled
+        }
+    }
+
+    val streamCacheLimitMbFlow: Flow<Int> =
+        dataStore.data.map { preferences ->
+            (preferences[PreferencesKeys.STREAM_CACHE_LIMIT_MB] ?: DEFAULT_STREAM_CACHE_LIMIT_MB)
+                .coerceIn(MIN_STREAM_CACHE_LIMIT_MB, MAX_STREAM_CACHE_LIMIT_MB)
+        }.distinctUntilChanged()
+
+    suspend fun setStreamCacheLimitMb(limitMb: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.STREAM_CACHE_LIMIT_MB] =
+                limitMb.coerceIn(MIN_STREAM_CACHE_LIMIT_MB, MAX_STREAM_CACHE_LIMIT_MB)
+        }
+    }
+
+    val autoDownloadLikedEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.AUTO_DOWNLOAD_LIKED_ENABLED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setAutoDownloadLikedEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.AUTO_DOWNLOAD_LIKED_ENABLED] = enabled
+        }
+    }
+
+    val autoDownloadWifiOnlyFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.AUTO_DOWNLOAD_WIFI_ONLY] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setAutoDownloadWifiOnly(wifiOnly: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.AUTO_DOWNLOAD_WIFI_ONLY] = wifiOnly
         }
     }
 
@@ -1612,6 +1650,10 @@ constructor(
         /** Default word-based delimiters (matched case-insensitively with whitespace boundaries) */
         val DEFAULT_ARTIST_WORD_DELIMITERS = listOf("featuring", "feat.", "feat", "ft.", "ft", "vs.", "vs", "versus", "with", "prod.", "prod")
         const val DEFAULT_ALBUM_ART_CACHE_LIMIT_MB = 200
+        const val MIN_STREAM_CACHE_LIMIT_MB = 256
+        const val MAX_STREAM_CACHE_LIMIT_MB = 2048
+        const val DEFAULT_STREAM_CACHE_LIMIT_MB = 1024
+        val STREAM_CACHE_LIMIT_OPTIONS_MB = listOf(256, 512, 1024, 2048)
 
         /**
          * Synchronous read of the folder-cover-art opt-in.
@@ -1905,6 +1947,18 @@ constructor(
     suspend fun setAutoTranslateLyricsEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[AUTO_TRANSLATE_LYRICS_KEY] = enabled
+        }
+    }
+
+    val supplementaryLyricsScaleFlow: Flow<SupplementaryLyricsScale> = dataStore.data
+        .map { preferences ->
+            SupplementaryLyricsScale.fromStorage(preferences[SUPPLEMENTARY_LYRICS_SCALE_KEY])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setSupplementaryLyricsScale(scale: SupplementaryLyricsScale) {
+        dataStore.edit { preferences ->
+            preferences[SUPPLEMENTARY_LYRICS_SCALE_KEY] = scale.storageValue
         }
     }
 

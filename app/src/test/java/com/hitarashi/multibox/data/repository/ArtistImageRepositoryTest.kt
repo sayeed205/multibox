@@ -215,13 +215,40 @@ class ArtistImageRepositoryTest {
         assertEquals(1L, repository.folderArtworkRevision.value)
     }
 
+    @Test
+    fun `offline mode skips deezer network fetches while returning cached db url`() = runTest {
+        val deezerApiService = mockk<DeezerApiService>()
+        val musicDao = mockk<MusicDao>()
+        val repository = ArtistImageRepository(
+            deezerApiService,
+            musicDao,
+            userPreferencesRepository(offlineModeEnabled = true),
+            mockk()
+        )
+        coEvery { musicDao.getArtistIdByNormalizedName("Cached Artist") } returns 11L
+        coEvery { musicDao.getArtistImageUrl(11L) } returns "https://example.com/cached.jpg"
+        coEvery { musicDao.getArtistIdByNormalizedName("Uncached Artist") } returns 12L
+        coEvery { musicDao.getArtistImageUrl(12L) } returns null
+        coEvery { musicDao.getArtistImageUrlByNormalizedName("Uncached Artist") } returns null
+
+        assertEquals(
+            "https://example.com/cached.jpg",
+            repository.getArtistImageUrl("Cached Artist", 11L)
+        )
+        assertEquals(null, repository.getArtistImageUrl("Uncached Artist", 12L))
+        repository.prefetchArtistImages(listOf(12L to "Uncached Artist"))
+        coVerify(exactly = 0) { deezerApiService.searchArtist(any(), any()) }
+    }
+
     private fun userPreferencesRepository(
         externalArtistImagesEnabled: Boolean = true,
-        folderArtworkEnabled: Boolean = false
+        folderArtworkEnabled: Boolean = false,
+        offlineModeEnabled: Boolean = false
     ): UserPreferencesRepository {
         return mockk {
             every { this@mockk.externalArtistImagesEnabledFlow } returns flowOf(externalArtistImagesEnabled)
             every { this@mockk.useFolderAlbumArtFlow } returns flowOf(folderArtworkEnabled)
+            every { this@mockk.offlineModeEnabledFlow } returns flowOf(offlineModeEnabled)
         }
     }
 }
