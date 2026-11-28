@@ -123,6 +123,7 @@ class PlayerViewModelTest {
     private val _favoriteIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     private val folderSongSortFlow = MutableStateFlow<SortOption>(SortOption.FolderSongTitleAZ)
     private val isSyncingFlow = MutableStateFlow(true)
+    private val _activeMediaItemFlow = MutableStateFlow<DualPlayerEngine.ActiveMediaItemSnapshot?>(null)
     private lateinit var stablePlayerStateFlow: MutableStateFlow<StablePlayerState>
     private lateinit var mockController: MediaController
     private val controllerRepeatModeWrites = mutableListOf<Int>()
@@ -220,6 +221,10 @@ class PlayerViewModelTest {
         )
         every { mockUsbDirectDacManager.dacVolumePercent } returns MutableStateFlow(100)
         every { mockUsbDirectDacManager.dacVolumeHudVisible } returns MutableStateFlow(false)
+        _activeMediaItemFlow.value = null
+        every { mockDualPlayerEngine.activeAudioFormat } returns MutableStateFlow(null)
+        every { mockDualPlayerEngine.activeMediaItem } returns _activeMediaItemFlow
+        every { mockDualPlayerEngine.currentAudioFormatSnapshot() } returns null
 
         val sessionToken = mockk<SessionToken>(relaxed = true)
         mockMediaControllerFactory = mockk(relaxed = true)
@@ -1275,6 +1280,120 @@ class PlayerViewModelTest {
                 assertEquals(newFilter, emittedItem.selectedSearchFilter)
                 cancelAndConsumeRemainingEvents()
             }
+        }
+
+        @Test
+        fun `master engine activeMediaItem transition syncs displayed song when controller lags`() = runTest {
+            val song1 = Song(id = "1", title = "Song 1", artist = "Artist A", genre = "Rock", albumArtUriString = null, artistId = 1L, albumId = 1L, contentUriString = "content://dummy/1", duration = 180000L, bitrate = null, sampleRate = null, album = "Album", path = "path1", mimeType = "audio/mpeg")
+            val song2 = Song(id = "2", title = "Song 2", artist = "Artist B", genre = "Pop", albumArtUriString = null, artistId = 2L, albumId = 2L, contentUriString = "content://dummy/2", duration = 200000L, bitrate = null, sampleRate = null, album = "Album", path = "path2", mimeType = "audio/mpeg")
+            every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(mapOf("1" to song1, "2" to song2))
+            every { mockPlaybackStateHolder.currentPosition } returns MutableStateFlow(0L)
+            every { mockPlaybackStateHolder.resolveDurationForPlaybackState(any(), any(), any()) } returns 200000L
+            _allSongsFlow.value = persistentListOf(song1, song2)
+            stablePlayerStateFlow.value = StablePlayerState(currentSong = song1, currentMediaItemIndex = 0, isPlaying = true, playWhenReady = true)
+
+            every { mockPlaybackStateHolder.updateStablePlayerState(any()) } answers {
+                val updater = firstArg<(StablePlayerState) -> StablePlayerState>()
+                stablePlayerStateFlow.value = updater(stablePlayerStateFlow.value)
+            }
+
+            val nextItem = androidx.media3.common.MediaItem.Builder().setMediaId("2").build()
+            val mockMaster = mockk<androidx.media3.common.Player>(relaxed = true)
+            every { mockMaster.currentMediaItem } returns nextItem
+            every { mockMaster.currentMediaItemIndex } returns 1
+            every { mockMaster.currentPosition } returns 0L
+            every { mockMaster.duration } returns 200000L
+            every { mockMaster.isPlaying } returns true
+            every { mockMaster.playWhenReady } returns true
+            every { mockDualPlayerEngine.masterPlayer } returns mockMaster
+            every { mockDualPlayerEngine.isUsingWindowedQueue() } returns false
+
+            _activeMediaItemFlow.value = DualPlayerEngine.ActiveMediaItemSnapshot(
+                mediaItem = nextItem,
+                mediaItemIndex = 1,
+                reason = androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertEquals("2", stablePlayerStateFlow.value.currentSong?.id)
+            assertEquals(1, stablePlayerStateFlow.value.currentMediaItemIndex)
+        }
+
+        @Test
+        fun `reorderQueueItem moves item on command-capable master player and updates queue state`() = runTest {
+            mockkObject(com.hitarashi.multibox.utils.MediaItemBuilder)
+            mockkStatic(Uri::class)
+            try {
+                val playbackUri = mockk<Uri>(relaxed = true)
+                every { playbackUri.scheme } returns "file"
+                every { Uri.parse(any()) } returns playbackUri
+                every { com.hitarashi.multibox.utils.MediaItemBuilder.playbackUri(any<Song>()) } returns playbackUri
+                every { com.hitarashi.multibox.utils.MediaItemBuilder.build(any()) } returns MediaItem.Builder()
+                    .setMediaId("1")
+                    .setUri("file:///tmp/1.mp3")
+                    .build()
+
+                val song1 = Song(id = "1", title = "Song 1", artist = "Artist A", genre = "Rock", albumArtUriString = null, artistId = 1L, albumId = 1L, contentUriString = "content://dummy/1", duration = 180000L, bitrate = null, sampleRate = null, album = "Album", path = "path1", mimeType = "audio/mpeg")
+                val song2 = Song(id = "2", title = "Song 2", artist = "Artist B", genre = "Pop", albumArtUriString = null, artistId = 2L, albumId = 2L, contentUriString = "content://dummy/2", duration = 200000L, bitrate = null, sampleRate = null, album = "Album", path = "path2", mimeType = "audio/mpeg")
+                val song3 = Song(id = "3", title = "Song 3", artist = "Artist C", genre = "Jazz", albumArtUriString = null, artistId = 3L, albumId = 3L, contentUriString = "content://dummy/3", duration = 210000L, bitrate = null, sampleRate = null, album = "Album", path = "path3", mimeType = "audio/mpeg")
+
+                val mockMaster = mockk<androidx.media3.common.Player>(relaxed = true)
+                every { mockMaster.mediaItemCount } returns 3
+                every { mockMaster.currentMediaItemIndex } returns 0
+                every { mockDualPlayerEngine.masterPlayer } returns mockMaster
+                every { mockPlaybackStateHolder.playerForCommand(androidx.media3.common.Player.COMMAND_CHANGE_MEDIA_ITEMS) } returns mockMaster
+                every { mockPlaybackStateHolder.updateStablePlayerState(any()) } answers {
+                    val updater = firstArg<(StablePlayerState) -> StablePlayerState>()
+                    stablePlayerStateFlow.value = updater(stablePlayerStateFlow.value)
+                }
+                stablePlayerStateFlow.value = StablePlayerState(currentSong = song1, currentMediaItemIndex = 0)
+                testDispatcher.scheduler.advanceUntilIdle()
+                playerViewModel.playSongs(listOf(song1, song2, song3), song1, "Test")
+                testDispatcher.scheduler.advanceUntilIdle()
+
+                playerViewModel.reorderQueueItem(fromIndex = 2, toIndex = 1)
+
+                verify { mockMaster.moveMediaItem(2, 1) }
+                assertEquals(listOf("1", "3", "2"), playerViewModel.playerUiState.value.currentPlaybackQueue.map { it.id })
+            } finally {
+                unmockkObject(com.hitarashi.multibox.utils.MediaItemBuilder)
+                unmockkStatic(Uri::class)
+            }
+        }
+
+        @Test
+        fun `dismissPlaylistAndShowUndo stops and clears master player as well as controller`() = runTest {
+            val mockMaster = mockk<androidx.media3.common.Player>(relaxed = true)
+            every { mockDualPlayerEngine.masterPlayer } returns mockMaster
+            every { mockController.isConnected } returns true
+            every { mockPlaybackStateHolder.currentPosition } returns MutableStateFlow(0L)
+            val clearPlaybackSlot = slot<() -> Unit>()
+            every {
+                mockPlaylistDismissUndoStateHolder.dismissPlaylistAndShowUndo(
+                    scope = any(),
+                    currentSong = any(),
+                    queue = any(),
+                    queueName = any(),
+                    position = any(),
+                    getUiState = any(),
+                    updateUiState = any(),
+                    disconnectRemoteIfNeeded = any(),
+                    clearPlayback = capture(clearPlaybackSlot),
+                    clearStablePlaybackState = any(),
+                    setCurrentPosition = any(),
+                    setSheetVisible = any()
+                )
+            } just Runs
+
+            playerViewModel.dismissPlaylistAndShowUndo()
+            clearPlaybackSlot.captured.invoke()
+
+            verify { mockDualPlayerEngine.cancelNext() }
+            verify { mockMaster.stop() }
+            verify { mockMaster.clearMediaItems() }
+            verify { mockController.stop() }
+            verify { mockController.clearMediaItems() }
+            verify { mockPlaybackStateHolder.stopProgressUpdates() }
         }
     }
 

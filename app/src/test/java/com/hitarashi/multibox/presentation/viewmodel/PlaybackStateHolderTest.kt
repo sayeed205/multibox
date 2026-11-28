@@ -204,6 +204,7 @@ class PlaybackStateHolderTest {
         state: Int = Player.STATE_READY
     ): MediaController = mockk<MediaController>(relaxed = true).also { controller ->
         every { controller.isConnected } returns true
+        every { controller.isCommandAvailable(any()) } returns true
         every { controller.playWhenReady } returns playWhenReady
         every { controller.hasNextMediaItem() } returns hasNext
         every { controller.hasPreviousMediaItem() } returns hasPrevious
@@ -264,6 +265,23 @@ class PlaybackStateHolderTest {
 
         verify { controller.seekToNext() }
         verify(exactly = 0) { controller.play() }
+    }
+
+    @Test
+    fun `next falls back to master player when controller lacks skip command`() = runTest {
+        val controller = connectedController(playWhenReady = true).also {
+            every { it.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT) } returns false
+        }
+        val master = mockk<Player>(relaxed = true).also {
+            every { it.playWhenReady } returns true
+            every { it.hasNextMediaItem() } returns true
+        }
+        every { dualPlayerEngine.masterPlayer } returns master
+
+        holderFor(controller).nextSong()
+
+        verify(exactly = 0) { controller.seekToNext() }
+        verify { master.seekToNext() }
     }
 
     @Test

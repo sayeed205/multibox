@@ -1199,6 +1199,16 @@ class PlayerViewModel @Inject constructor(
     private val _isMediaControllerReady = MutableStateFlow(false)
     val isMediaControllerReady: StateFlow<Boolean> = _isMediaControllerReady.asStateFlow()
     private val mediaControllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            Timber.tag("PlayerViewModel").w("MediaController disconnected")
+            mediaControllerPlaybackListener?.let(controller::removeListener)
+            if (mediaController === controller) {
+                mediaController = null
+                _isMediaControllerReady.value = false
+            }
+            playbackStateHolder.clearMediaController(controller)
+        }
+
         override fun onCustomCommand(
             controller: MediaController,
             command: SessionCommand,
@@ -1219,9 +1229,39 @@ class PlayerViewModel @Inject constructor(
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         }
     }
-    private val mediaControllerFuture: ListenableFuture<MediaController> =
+    private var mediaControllerFuture: ListenableFuture<MediaController> =
         mediaControllerFactory.create(context, sessionToken, mediaControllerListener)
     private var pendingRepeatMode: Int? = null
+
+    private fun attachMediaControllerFuture(future: ListenableFuture<MediaController>) {
+        future.addListener({
+            try {
+                if (future.isCancelled) return@addListener
+                mediaController = future.get()
+                playbackStateHolder.setMediaController(mediaController)
+                _isMediaControllerReady.value = true
+
+                setupMediaControllerListeners()
+                flushPendingRepeatMode()
+                syncShuffleStateWithSession(playbackStateHolder.stablePlayerState.value.isShuffleEnabled)
+                pendingPlaybackAction?.invoke()
+                pendingPlaybackAction = null
+            } catch (e: Exception) {
+                _playerUiState.update { it.copy(isLoadingInitialSongs = false, isLoadingLibraryCategories = false) }
+                Timber.tag("PlayerViewModel").e(e, "Error setting up MediaController")
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun ensureMediaControllerConnected() {
+        val current = mediaController
+        if (current != null && current.isConnected) return
+        if (!mediaControllerFuture.isDone) return
+        Timber.tag("PlayerViewModel").d("Reconnecting MediaController to MusicService")
+        val freshFuture = mediaControllerFactory.create(context, sessionToken, mediaControllerListener)
+        mediaControllerFuture = freshFuture
+        attachMediaControllerFuture(freshFuture)
+    }
 
     private var pendingPlaybackAction: (() -> Unit)? = null
     private var metadataProbeJob: Job? = null
@@ -1787,23 +1827,56 @@ class PlayerViewModel @Inject constructor(
                 }
             }
 
-            mediaControllerFuture.addListener({
-                try {
-                    mediaController = mediaControllerFuture.get()
-                    playbackStateHolder.setMediaController(mediaController)
-                    _isMediaControllerReady.value = true
+            attachMediaControllerFuture(mediaControllerFuture)
 
-
-                    setupMediaControllerListeners()
-                    flushPendingRepeatMode()
-                    syncShuffleStateWithSession(playbackStateHolder.stablePlayerState.value.isShuffleEnabled)
-                    pendingPlaybackAction?.invoke()
-                    pendingPlaybackAction = null
-                } catch (e: Exception) {
-                    _playerUiState.update { it.copy(isLoadingInitialSongs = false, isLoadingLibraryCategories = false) }
-                    Timber.tag("PlayerViewModel").e(e, "Error setting up MediaController")
+            viewModelScope.launch {
+                dualPlayerEngine.activeAudioFormat.collect { snapshot ->
+                    if (snapshot == null) return@collect
+                    val mediaId = mediaController?.currentMediaItem?.mediaId
+                        ?: dualPlayerEngine.masterPlayer.currentMediaItem?.mediaId
+                        ?: return@collect
+                    _playbackAudioMetadata.update { current ->
+                        val base = if (current.mediaId == mediaId) current else PlaybackAudioMetadata(mediaId = mediaId)
+                        val bitDepth = extractBitDepthFromPcmEncoding(snapshot.pcmEncoding) ?: base.bitDepth
+                        val sampleRate = snapshot.sampleRate.takeIf { it > 0 } ?: base.sampleRate
+                        val channelCount = snapshot.channelCount.takeIf { it > 0 } ?: base.channelCount
+                        val bitrate = snapshot.bitrate.takeIf { it > 0 } ?: base.bitrate
+                        val mimeType = snapshot.sampleMimeType?.takeIf { it.isNotBlank() } ?: base.mimeType
+                        base.copy(
+                            mimeType = mimeType,
+                            sampleRate = sampleRate,
+                            channelCount = channelCount,
+                            bitrate = bitrate,
+                            bitDepth = bitDepth
+                        )
+                    }
                 }
-            }, ContextCompat.getMainExecutor(context))
+            }
+
+            playbackStateHolder.setOnMediaMismatchListener { mismatchedPlayer ->
+                syncDisplayedMediaItemIfChanged(mismatchedPlayer)
+                refreshPlaybackAudioMetadata(mismatchedPlayer)
+                updateCurrentPlaybackQueueFromPlayer(mismatchedPlayer)
+            }
+
+            viewModelScope.launch {
+                dualPlayerEngine.activeMediaItem.collect { snapshot ->
+                    val mediaItem = snapshot?.mediaItem ?: return@collect
+                    val master = dualPlayerEngine.masterPlayer
+                    val currentSongId = playbackStateHolder.stablePlayerState.value.currentSong?.id
+                    val currentIndex = playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
+                    val currentQueue = _playerUiState.value.currentPlaybackQueue
+                    val queueMatchesMaster =
+                        currentQueue.getOrNull(snapshot.mediaItemIndex)?.id == mediaItem.mediaId
+                    if ((currentQueue.isEmpty() || !queueMatchesMaster) && pendingQueueSegmentsJob?.isActive != true) {
+                        updateCurrentPlaybackQueueFromPlayer(master)
+                    }
+                    if (currentSongId != mediaItem.mediaId || currentIndex != snapshot.mediaItemIndex) {
+                        syncDisplayedMediaItemIfChanged(master)
+                        refreshPlaybackAudioMetadata(master)
+                    }
+                }
+            }
 
 
             connectivityStateHolder.initialize(viewModelScope)
@@ -1919,6 +1992,7 @@ class PlayerViewModel @Inject constructor(
     fun onMainActivityStart() {
         Trace.beginSection("PlayerViewModel.onMainActivityStart")
         try {
+            ensureMediaControllerConnected()
             preloadThemesAndInitialData()
             checkAndUpdateDailyMixIfNeeded()
         } finally {
@@ -2010,18 +2084,17 @@ class PlayerViewModel @Inject constructor(
         }
         val playbackContext =
             if (contextSongs.any { it.id == song.id }) contextSongs else listOf(song)
-        val controller = mediaController
+        val targetPlayer = playbackStateHolder.playerForCommand(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
         val currentQueue = _playerUiState.value.currentPlaybackQueue
         val songIndexInQueue = indexInQueue ?: currentQueue.indexOfFirst { it.id == song.id }
         val queueMatchesContext = currentQueue.matchesSongOrder(playbackContext)
         val reusableTargetIndex = if (
-            controller != null &&
-            controller.isConnected &&
             !dualPlayerEngine.isTransitionRunning() &&
+            !dualPlayerEngine.isUsingWindowedQueue() &&
             songIndexInQueue != -1 &&
             queueMatchesContext
         ) {
-            controller.resolveReusablePlaybackTargetIndex(
+            targetPlayer.resolveReusablePlaybackTargetIndex(
                 songIndexInQueue = songIndexInQueue,
                 songId = song.id,
                 isExplicitQueueTarget = indexInQueue != null
@@ -2030,9 +2103,9 @@ class PlayerViewModel @Inject constructor(
             null
         }
 
-        if (controller != null && reusableTargetIndex != null) {
+        if (reusableTargetIndex != null) {
             cancelPendingDirectPlaybackBuild()
-            playLoadedControllerItem(controller, reusableTargetIndex)
+            playLoadedPlayerItem(targetPlayer, reusableTargetIndex)
             if (isVoluntaryPlay) {
                 incrementSongScore(song)
                 if (playlistId != null && queueName != "None") {
@@ -2053,7 +2126,7 @@ class PlayerViewModel @Inject constructor(
 
     fun playSongAtPosition(song: Song, startPositionMs: Long) {
         viewModelScope.launch {
-            val controller = mediaController ?: return@launch
+            val controller = playbackStateHolder.playerForCommand(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
             val bookmarkStartPositionMs = startPositionMs.coerceAtLeast(0L)
             if (controller.currentMediaItem?.mediaId == song.id) {
                 controller.seekTo(bookmarkStartPositionMs)
@@ -2064,6 +2137,10 @@ class PlayerViewModel @Inject constructor(
                 controller.prepare()
                 controller.play()
             }
+            syncDisplayedMediaItemIfChanged(controller)
+            refreshPlaybackAudioMetadata(controller)
+            updateCurrentPlaybackQueueFromPlayer(controller)
+            playbackStateHolder.startProgressUpdates()
             _isSheetVisible.value = true
             _sheetState.value = PlayerSheetState.EXPANDED
         }
@@ -2074,7 +2151,7 @@ class PlayerViewModel @Inject constructor(
         return indices.all { this[it].id == contextSongs[it].id }
     }
 
-    private fun MediaController.resolveReusablePlaybackTargetIndex(
+    private fun Player.resolveReusablePlaybackTargetIndex(
         songIndexInQueue: Int,
         songId: String,
         isExplicitQueueTarget: Boolean = false
@@ -2091,18 +2168,21 @@ class PlayerViewModel @Inject constructor(
         return songIndexInQueue.takeIf { mediaIdAtTarget == songId }
     }
 
-    private fun playLoadedControllerItem(controller: MediaController, targetIndex: Int) {
+    private fun playLoadedPlayerItem(player: Player, targetIndex: Int) {
         val shouldSeekToStart =
-            controller.currentMediaItemIndex != targetIndex ||
-                controller.playbackState == Player.STATE_ENDED
+            player.currentMediaItemIndex != targetIndex ||
+                player.playbackState == Player.STATE_ENDED
 
         if (shouldSeekToStart) {
-            controller.seekTo(targetIndex, 0L)
+            player.seekTo(targetIndex, 0L)
         }
-        if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
-            controller.prepare()
+        if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+            player.prepare()
         }
-        controller.play()
+        player.play()
+        syncDisplayedMediaItemIfChanged(player)
+        refreshPlaybackAudioMetadata(player)
+        playbackStateHolder.startProgressUpdates()
     }
 
     private fun Song.requiresHydration(): Boolean {
@@ -2166,21 +2246,25 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeSongFromQueue(songId: String) {
+        val targetPlayer = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
-            mediaController = mediaController,
+            player = targetPlayer,
             songId = songId,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) }
         )
+        updateCurrentPlaybackQueueFromPlayer(targetPlayer)
     }
 
     fun undoRemoveSongFromQueue() {
+        val targetPlayer = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
         queueUndoStateHolder.undoRemoveSongFromQueue(
-            mediaController = mediaController,
+            player = targetPlayer,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) }
         )
+        updateCurrentPlaybackQueueFromPlayer(targetPlayer)
     }
 
     fun hideQueueItemUndoBar() {
@@ -2190,33 +2274,31 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
-        mediaController?.let { controller ->
-            if (fromIndex >= 0 && fromIndex < controller.mediaItemCount &&
-                toIndex >= 0 && toIndex < controller.mediaItemCount) {
-                val currentIndexBeforeMove = controller.currentMediaItemIndex
-                    .takeIf { it != C.INDEX_UNSET }
-                    ?: playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
-                val updatedCurrentIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
+        val controller = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+        if (fromIndex >= 0 && fromIndex < controller.mediaItemCount &&
+            toIndex >= 0 && toIndex < controller.mediaItemCount
+        ) {
+            val currentIndexBeforeMove = controller.currentMediaItemIndex
+                .takeIf { it != C.INDEX_UNSET }
+                ?: playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
+            val updatedCurrentIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
 
-                controller.moveMediaItem(fromIndex, toIndex)
+            dualPlayerEngine.cancelNext()
+            controller.moveMediaItem(fromIndex, toIndex)
 
-                _playerUiState.update { state ->
-                    val updatedQueue = state.currentPlaybackQueue.moveSong(fromIndex, toIndex)
-                    if (updatedQueue === state.currentPlaybackQueue) {
-                        state
-                    } else {
-                        state.copy(currentPlaybackQueue = updatedQueue)
-                    }
-                }
+            val updatedQueue = _playerUiState.value.currentPlaybackQueue.moveSong(fromIndex, toIndex)
+            if (updatedQueue !== _playerUiState.value.currentPlaybackQueue) {
+                lastQueueSignature = queueSignatureForSongs(updatedQueue)
+                _playerUiState.update { it.copy(currentPlaybackQueue = updatedQueue) }
+            }
 
-                playbackStateHolder.updateStablePlayerState { state ->
-                    if (updatedCurrentIndex == C.INDEX_UNSET ||
-                        state.currentMediaItemIndex == updatedCurrentIndex
-                    ) {
-                        state
-                    } else {
-                        state.copy(currentMediaItemIndex = updatedCurrentIndex)
-                    }
+            playbackStateHolder.updateStablePlayerState { state ->
+                if (updatedCurrentIndex == C.INDEX_UNSET ||
+                    state.currentMediaItemIndex == updatedCurrentIndex
+                ) {
+                    state
+                } else {
+                    state.copy(currentMediaItemIndex = updatedCurrentIndex)
                 }
             }
         }
@@ -2369,8 +2451,29 @@ class PlayerViewModel @Inject constructor(
     private var lastQueueSignature: QueueTimelineSignature? = null
     private var lastQueueUpdateJob: Job? = null
 
-    private fun updateCurrentPlaybackQueueFromPlayer(playerCtrl: MediaController?) {
-        val currentMediaController = playerCtrl ?: mediaController ?: return
+    private fun queueSignatureForSongs(songs: List<Song>): QueueTimelineSignature {
+        if (songs.isEmpty()) {
+            return QueueTimelineSignature(count = 0, orderHash = 0L, firstMediaId = null, lastMediaId = null)
+        }
+        var orderHash = 1125899906842597L
+        for (song in songs) {
+            orderHash = (orderHash * 31) + song.id.hashCode()
+        }
+        return QueueTimelineSignature(
+            count = songs.size,
+            orderHash = orderHash,
+            firstMediaId = songs.first().id,
+            lastMediaId = songs.last().id
+        )
+    }
+
+    private fun updateCurrentPlaybackQueueFromPlayer(player: Player?) {
+        val master = dualPlayerEngine.masterPlayer
+        val sourcePlayer = when {
+            player != null && player.mediaItemCount > 0 -> player
+            master.mediaItemCount > 0 -> master
+            else -> player ?: mediaController
+        } ?: return
         val requestId = ++lastQueueUpdateRequestId
         lastQueueUpdateJob?.cancel()
         lastQueueUpdateJob = viewModelScope.launch {
@@ -2380,7 +2483,7 @@ class PlayerViewModel @Inject constructor(
             val mediaItems = if (isWindowed) {
                 dualPlayerEngine.getFullQueue()
             } else {
-                val timeline = currentMediaController.currentTimeline
+                val timeline = sourcePlayer.currentTimeline
                 val windowCount = timeline.windowCount
                 val list = ArrayList<MediaItem>(windowCount)
                 val window = Timeline.Window()
@@ -2394,6 +2497,8 @@ class PlayerViewModel @Inject constructor(
             val count = mediaItems.size
             if (count == 0) {
                 if (requestId != lastQueueUpdateRequestId) return@launch
+                // Do not wipe a queue that is still in the middle of being attached on masterPlayer.
+                if (pendingQueueSegmentsJob?.isActive == true || master.mediaItemCount > 0) return@launch
                 val emptySignature = QueueTimelineSignature(
                     count = 0,
                     orderHash = 0L,
@@ -2427,7 +2532,7 @@ class PlayerViewModel @Inject constructor(
                 lastMediaId = lastMediaId
             )
             if (requestId != lastQueueUpdateRequestId) return@launch
-            if (signature == lastQueueSignature) return@launch
+            if (signature == lastQueueSignature && _playerUiState.value.currentPlaybackQueue.isNotEmpty()) return@launch
 
             val allSongsById = libraryStateHolder.allSongsById.value
             
@@ -2488,23 +2593,28 @@ class PlayerViewModel @Inject constructor(
     private fun extractBitDepthFromPcmEncoding(pcmEncoding: Int): Int? {
         return when (pcmEncoding) {
             C.ENCODING_PCM_8BIT -> 8
-            C.ENCODING_PCM_16BIT -> 16
-            C.ENCODING_PCM_24BIT -> 24
-            C.ENCODING_PCM_32BIT -> 32
-            C.ENCODING_PCM_FLOAT -> 32
+            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
+            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_FLOAT,
+            C.ENCODING_PCM_FLOAT_BIG_ENDIAN -> 32
             else -> null
         }
     }
 
     private fun refreshPlaybackAudioMetadata(player: Player, tracks: Tracks = player.currentTracks) {
         runCatching {
-            val mediaId = player.currentMediaItem?.mediaId
+            val master = dualPlayerEngine.masterPlayer
+            val effectivePlayer = if (player.currentMediaItem?.mediaId != null) player else master
+            val effectiveTracks = if (effectivePlayer === player) tracks else master.currentTracks
+            val mediaId = effectivePlayer.currentMediaItem?.mediaId
             if (mediaId == null) {
                 resetPlaybackAudioMetadata()
                 return@runCatching
             }
 
-            val selectedAudioFormat = tracks.groups
+            val selectedAudioFormat = effectiveTracks.groups
                 .asSequence()
                 .filter { it.type == C.TRACK_TYPE_AUDIO }
                 .flatMap { group ->
@@ -2515,22 +2625,34 @@ class PlayerViewModel @Inject constructor(
                 }
                 .firstOrNull()
 
-            val current = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
+            val currentMetadata = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
+            val engineSnapshot = dualPlayerEngine.currentAudioFormatSnapshot()
+            val resolvedMime = when {
+                selectedAudioFormat?.codecs?.contains("alac", ignoreCase = true) == true -> "audio/alac"
+                else -> selectedAudioFormat?.sampleMimeType
+                    ?: selectedAudioFormat?.containerMimeType
+                    ?: engineSnapshot?.sampleMimeType
+                    ?: currentMetadata?.mimeType
+            }
             val metadata = PlaybackAudioMetadata(
                 mediaId = mediaId,
-                mimeType = selectedAudioFormat?.sampleMimeType
-                    ?: selectedAudioFormat?.containerMimeType
-                    ?: current?.mimeType,
+                mimeType = resolvedMime,
                 bitrate = selectedAudioFormat?.bitrate?.takeIf { it > 0 }
-                    ?: current?.bitrate,
+                    ?: engineSnapshot?.bitrate?.takeIf { it > 0 }
+                    ?: currentMetadata?.bitrate,
                 sampleRate = selectedAudioFormat?.sampleRate?.takeIf { it > 0 }
-                    ?: current?.sampleRate,
-                channelCount = selectedAudioFormat?.channelCount?.takeIf { it > 0 } ?: current?.channelCount,
-                bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding) ?: current?.bitDepth
+                    ?: engineSnapshot?.sampleRate?.takeIf { it > 0 }
+                    ?: currentMetadata?.sampleRate,
+                channelCount = selectedAudioFormat?.channelCount?.takeIf { it > 0 }
+                    ?: engineSnapshot?.channelCount?.takeIf { it > 0 }
+                    ?: currentMetadata?.channelCount,
+                bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding)
+                    ?: engineSnapshot?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding)
+                    ?: currentMetadata?.bitDepth
             )
 
             _playbackAudioMetadata.value = metadata
-            maybeProbeMissingPlaybackAudioMetadata(player, metadata)
+            maybeProbeMissingPlaybackAudioMetadata(effectivePlayer, metadata)
         }.onFailure { throwable ->
             Timber.w(throwable, "Failed to refresh playback audio metadata")
         }
@@ -2642,6 +2764,9 @@ class PlayerViewModel @Inject constructor(
             )
         }
         syncPlaybackPositionFromPlayer(mediaItem.mediaId, currentPosition)
+        if (player.isPlaying || player.playWhenReady) {
+            playbackStateHolder.startProgressUpdates()
+        }
 
         song?.let { currentSongValue ->
             viewModelScope.launch {
@@ -2732,12 +2857,24 @@ class PlayerViewModel @Inject constructor(
                     _isSheetVisible.value = true
                     if (isPlaying) {
                         clearPreparingSongIfMatching(playerCtrl.currentMediaItem?.mediaId)
+                        if (_playbackAudioMetadata.value.bitDepth == null || _playbackAudioMetadata.value.mediaId == null) {
+                            refreshPlaybackAudioMetadata(playerCtrl)
+                        }
                     }
                     startProgressUpdates()
                 } else {
                     stopProgressUpdates()
-                    val pausedPosition = playerCtrl.currentPosition.coerceAtLeast(0L)
-                    syncPlaybackPositionFromPlayer(playerCtrl.currentMediaItem?.mediaId, pausedPosition)
+                    val master = dualPlayerEngine.masterPlayer
+                    val activeMediaId = playerCtrl.currentMediaItem?.mediaId ?: master.currentMediaItem?.mediaId
+                    val ctrlPos = playerCtrl.currentPosition.coerceAtLeast(0L)
+                    val masterPos = if (master.currentMediaItem?.mediaId == activeMediaId) {
+                        master.currentPosition.coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                    val reportedPos = maxOf(ctrlPos, masterPos)
+                    val pausedPosition = if (reportedPos > 0L) reportedPos else playbackStateHolder.currentPosition.value
+                    syncPlaybackPositionFromPlayer(activeMediaId, pausedPosition)
                 }
             }
 
@@ -2853,8 +2990,21 @@ class PlayerViewModel @Inject constructor(
                         currentPositionMs = readyPosition
                     )
                     syncPlaybackPositionFromPlayer(playerCtrl.currentMediaItem?.mediaId, readyPosition)
-                    playbackStateHolder.updateStablePlayerState { it.copy(totalDuration = resolvedDuration) }
+                    playbackStateHolder.updateStablePlayerState {
+                        it.copy(
+                            totalDuration = resolvedDuration,
+                            isPlaying = playerCtrl.isPlaying,
+                            playWhenReady = playerCtrl.playWhenReady
+                        )
+                    }
                     startProgressUpdates()
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    clearPreparingSongIfMatching(playerCtrl.currentMediaItem?.mediaId)
+                    stopProgressUpdates()
+                    playbackStateHolder.updateStablePlayerState {
+                        it.copy(isPlaying = false, playWhenReady = false)
+                    }
                 }
                 if (playbackState == Player.STATE_IDLE && playerCtrl.mediaItemCount == 0) {
                     clearPreparingSongIfMatching()
@@ -3143,6 +3293,7 @@ class PlayerViewModel @Inject constructor(
         playbackStateHolder.updateStablePlayerState {
             it.copy(currentMediaItemIndex = preparedSegments.currentIndex)
         }
+        updateCurrentPlaybackQueueFromPlayer(player)
     }
 
 
@@ -3182,9 +3333,11 @@ class PlayerViewModel @Inject constructor(
             dualPlayerEngine.cancelNext()
             val enginePlayer = dualPlayerEngine.masterPlayer
 
+            playbackStateHolder.clearCurrentPositionHints(effectiveStartSong.id)
             enginePlayer.setMediaItem(startMediaItem, 0L)
             enginePlayer.prepare()
             enginePlayer.play()
+            playbackStateHolder.startProgressUpdates()
             _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
 
             if (songsToPlay.size > 1) {
@@ -3386,24 +3539,24 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun addSongToQueue(song: Song) {
-        mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
-            controller.addMediaItem(mediaItem)
-        }
+        val controller = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+        val mediaItem = buildPlaybackMediaItem(song)
+        controller.addMediaItem(mediaItem)
+        updateCurrentPlaybackQueueFromPlayer(controller)
     }
 
     fun addSongNextToQueue(song: Song) {
-        mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
+        val controller = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+        val mediaItem = buildPlaybackMediaItem(song)
 
-            val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
-            } else {
-                controller.mediaItemCount
-            }
-
-            controller.addMediaItem(insertionIndex, mediaItem)
+        val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
+            (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+        } else {
+            controller.mediaItemCount
         }
+
+        controller.addMediaItem(insertionIndex, mediaItem)
+        updateCurrentPlaybackQueueFromPlayer(controller)
     }
 
     private fun buildPlaybackMediaItem(song: Song, playlistId: String? = null): MediaItem =
@@ -4067,16 +4220,48 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playPause() {
-        val controller = mediaController
-        if (controller == null || !controller.isConnected) {
+        val controller = mediaController?.takeIf { it.isConnected }
+        val master = dualPlayerEngine.masterPlayer
+        val ctrlCanPlayPause = controller?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
+        Timber.tag("PlayerDiag").d(
+            "playPause invoked: connected=%s cmdPlayPause=%s ctrlPlaying=%s masterPlaying=%s ctrlState=%s masterState=%s",
+            controller != null,
+            ctrlCanPlayPause,
+            controller?.isPlaying,
+            master.isPlaying,
+            controller?.playbackState,
+            master.playbackState
+        )
+        if (controller == null) {
             playbackStateHolder.playPause()
+            playbackStateHolder.startProgressUpdates()
+            ensureMediaControllerConnected()
             return
         }
 
-        if (controller.isPlaying) {
-            controller.pause()
+        val currentlyPlaying = controller.isPlaying || master.isPlaying
+        if (currentlyPlaying) {
+            val pausedMediaId = controller.currentMediaItem?.mediaId ?: master.currentMediaItem?.mediaId
+            val pausedPosition = maxOf(
+                controller.currentPosition.coerceAtLeast(0L),
+                master.currentPosition.coerceAtLeast(0L),
+                playbackStateHolder.currentPosition.value.coerceAtLeast(0L)
+            )
+            playbackStateHolder.rememberPausedPositionOverride(pausedMediaId, pausedPosition)
+            if (ctrlCanPlayPause && controller.isPlaying) {
+                controller.pause()
+            } else {
+                master.pause()
+            }
+            // If MediaController command was dropped/fading didn't propagate, ensure master stops playing.
+            if (master.playWhenReady) {
+                master.playWhenReady = false
+            }
+            playbackStateHolder.updateStablePlayerState {
+                it.copy(isPlaying = false, playWhenReady = false)
+            }
         } else {
-            if (controller.currentMediaItem == null) {
+            if (controller.currentMediaItem == null && master.currentMediaItem == null) {
                 val currentQueue = _playerUiState.value.currentPlaybackQueue
                 val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
                 when {
@@ -4096,17 +4281,33 @@ class PlayerViewModel @Inject constructor(
                             val fallbackSong = musicRepository.getFirstPlayableSong()
                             if (fallbackSong != null) {
                                 loadAndPlaySong(fallbackSong)
-                            } else {
+                            } else if (ctrlCanPlayPause) {
                                 controller.play()
+                                playbackStateHolder.startProgressUpdates()
+                            } else {
+                                master.play()
+                                playbackStateHolder.startProgressUpdates()
                             }
                         }
                     }
                 }
             } else {
-                if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
-                    controller.prepare()
+                val target: Player = if (ctrlCanPlayPause && controller.currentMediaItem != null) {
+                    controller
+                } else {
+                    master
                 }
-                controller.play()
+                if (target.playbackState == Player.STATE_IDLE && target.mediaItemCount > 0) {
+                    target.prepare()
+                }
+                if (target.playbackState == Player.STATE_ENDED) {
+                    target.seekTo(0L)
+                }
+                target.play()
+                playbackStateHolder.updateStablePlayerState {
+                    it.copy(isPlaying = true, playWhenReady = true)
+                }
+                playbackStateHolder.startProgressUpdates()
             }
         }
     }
@@ -4286,12 +4487,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearQueueExceptCurrent() {
-        val controller = mediaController ?: return
+        val controller = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
         val currentSongIndex = controller.currentMediaItemIndex
         if (currentSongIndex == C.INDEX_UNSET) return
         val totalCount = controller.mediaItemCount
         if (totalCount <= 1) return
 
+        dualPlayerEngine.cancelNext()
         if (currentSongIndex + 1 < totalCount) {
             controller.removeMediaItems(currentSongIndex + 1, totalCount)
         }
@@ -4299,6 +4501,7 @@ class PlayerViewModel @Inject constructor(
         if (currentSongIndex > 0) {
             controller.removeMediaItems(0, currentSongIndex)
         }
+        updateCurrentPlaybackQueueFromPlayer(controller)
     }
 
 
@@ -4366,13 +4569,30 @@ class PlayerViewModel @Inject constructor(
             updateUiState = { mutation -> _playerUiState.update(mutation) },
             disconnectRemoteIfNeeded = {},
             clearPlayback = {
-                mediaController?.stop()
-                mediaController?.clearMediaItems()
+                cancelPendingDirectPlayback()
+                cancelPendingFullQueuePlayback()
+                pendingPlaybackAction = null
+                lastQueueSignature = null
+                lastQueueUpdateJob?.cancel()
+                dualPlayerEngine.cancelNext()
+                mediaController?.takeIf { it.isConnected }?.let { controller ->
+                    controller.pause()
+                    controller.playWhenReady = false
+                    controller.stop()
+                    controller.clearMediaItems()
+                }
+                val master = dualPlayerEngine.masterPlayer
+                master.pause()
+                master.playWhenReady = false
+                master.stop()
+                master.clearMediaItems()
+                playbackStateHolder.stopProgressUpdates()
             },
             clearStablePlaybackState = {
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
                         currentSong = null,
+                        currentMediaItemIndex = -1,
                         isPlaying = false,
                         playWhenReady = false,
                         totalDuration = 0L
@@ -4399,7 +4619,7 @@ class PlayerViewModel @Inject constructor(
             playSongs = { songs, startSong, queueName ->
                 playSongs(songs, startSong, queueName)
             },
-            seekTo = { position -> mediaController?.seekTo(position) },
+            seekTo = { position -> playbackStateHolder.seekTo(position) },
             setSheetVisible = { _isSheetVisible.value = it },
             setSheetCollapsed = { _sheetState.value = PlayerSheetState.COLLAPSED },
             emitToast = { message -> _toastEvents.emit(message) }

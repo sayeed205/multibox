@@ -96,6 +96,9 @@ class PlaybackStateHolder @Inject constructor(
     private var coldStartSnapshotPositionMs: Long? = null
     private var shuffleToggleJob: Job? = null
     private var lastShuffleToggleFinishedAtMs: Long = 0L
+    @Volatile
+    private var onMediaMismatchListener: ((Player) -> Unit)? = null
+    private var lastReportedMismatchKey: String? = null
     private val powerManager: PowerManager by lazy(LazyThreadSafetyMode.NONE) {
         appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
     }
@@ -197,12 +200,41 @@ class PlaybackStateHolder @Inject constructor(
         }
     }
 
+    fun setOnMediaMismatchListener(listener: ((Player) -> Unit)?) {
+        onMediaMismatchListener = listener
+    }
+
     private fun activeLocalPlayer(): Player {
         val controller = mediaController
-        return if (controller?.isConnected == true) {
+        val master = dualPlayerEngine.masterPlayer
+        val controllerMatchesMaster = master.currentMediaItem == null ||
+            controller?.currentMediaItem?.mediaId == master.currentMediaItem?.mediaId
+        return if (controller?.isConnected == true &&
+            controllerMatchesMaster &&
+            (controller.mediaItemCount > 0 || master.mediaItemCount == 0)
+        ) {
             controller
         } else {
-            dualPlayerEngine.masterPlayer
+            master
+        }
+    }
+
+    fun playerForCommand(requiredCommand: Int): Player = commandCapablePlayer(requiredCommand)
+
+    private fun commandCapablePlayer(requiredCommand: Int): Player {
+        val controller = mediaController
+        val master = dualPlayerEngine.masterPlayer
+        val controllerMatchesMaster = master.currentMediaItem == null ||
+            controller?.currentMediaItem?.mediaId == master.currentMediaItem?.mediaId
+        return if (
+            controller?.isConnected == true &&
+            controllerMatchesMaster &&
+            controller.isCommandAvailable(requiredCommand) &&
+            (controller.mediaItemCount > 0 || master.mediaItemCount == 0)
+        ) {
+            controller
+        } else {
+            master
         }
     }
     
@@ -362,7 +394,7 @@ class PlaybackStateHolder @Inject constructor(
     }
     
     fun playPause() {
-        val controller = activeLocalPlayer()
+        val controller = commandCapablePlayer(Player.COMMAND_PLAY_PAUSE)
         if (controller.isPlaying) {
             controller.pause()
         } else {
@@ -375,7 +407,7 @@ class PlaybackStateHolder @Inject constructor(
 
     fun seekTo(position: Long) {
         val targetPosition = position.coerceAtLeast(0L)
-        val player = activeLocalPlayer()
+        val player = commandCapablePlayer(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         val currentMediaId = player.currentMediaItem?.mediaId
         rememberPausedPositionOverride(currentMediaId, targetPosition)
         dualPlayerEngine.notifyExternalSeekInitiated()
@@ -386,7 +418,7 @@ class PlaybackStateHolder @Inject constructor(
     fun currentPreviousButtonBehavior(): PreviousButtonBehavior = previousButtonBehavior
 
     fun previousSong() {
-        val controller = activeLocalPlayer()
+        val controller = commandCapablePlayer(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         val behavior = previousButtonBehavior
         val positionMs = controller.currentPosition
         val hasPrevious = controller.hasPreviousMediaItem()
@@ -402,26 +434,36 @@ class PlaybackStateHolder @Inject constructor(
             val wasPaused = !controller.playWhenReady
             controller.seekToPreviousMediaItem()
             resumeAfterSkip(controller, wasPaused)
+            syncUiAfterSkip(controller)
         }
     }
 
     /** Always moves to the previous queue item, never restarting the current track. */
     fun forcePreviousSong() {
-        val player = activeLocalPlayer()
+        val player = commandCapablePlayer(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         val wasPaused = !player.playWhenReady
         val hadPrevious = player.hasPreviousMediaItem()
         player.seekToPreviousMediaItem()
         if (hadPrevious) resumeAfterSkip(player, wasPaused)
+        syncUiAfterSkip(player)
     }
 
     fun nextSong() {
-        val player = activeLocalPlayer()
+        val player = commandCapablePlayer(Player.COMMAND_SEEK_TO_NEXT)
         val wasPaused = !player.playWhenReady
         // On the last item with repeat off the seek is a no-op; resuming there would only
         // unpause the song the user tried to leave.
         val hadNext = player.hasNextMediaItem()
         player.seekToNext()
         if (hadNext) resumeAfterSkip(player, wasPaused)
+        syncUiAfterSkip(player)
+    }
+
+    private fun syncUiAfterSkip(player: Player) {
+        val targetId = player.currentMediaItem?.mediaId
+        if (targetId != null && targetId != _stablePlayerState.value.currentSong?.id) {
+            onMediaMismatchListener?.invoke(player)
+        }
     }
 
     /** Starts playback after a skip from a paused player when "Auto-play on skip" is on. */
@@ -525,13 +567,20 @@ class PlaybackStateHolder @Inject constructor(
                                 visibleSong.id != currentMediaId
 
                             if (hasMediaMismatch) {
-                                Timber.tag(TAG).v(
-                                    "Skipping local progress tick due media mismatch (visible=%s, player=%s)",
-                                    visibleSong.id,
-                                    currentMediaId
-                                )
+                                val mismatchKey = "${visibleSong.id}->$currentMediaId"
+                                if (lastReportedMismatchKey != mismatchKey) {
+                                    lastReportedMismatchKey = mismatchKey
+                                    Timber.tag(TAG).d(
+                                        "Resyncing UI on media mismatch (visible=%s, player=%s)",
+                                        visibleSong.id,
+                                        currentMediaId
+                                    )
+                                    onMediaMismatchListener?.invoke(controller)
+                                }
                                 delay(tickMs)
                                 continue
+                            } else {
+                                lastReportedMismatchKey = null
                             }
 
                             val currentPosition = controller.currentPosition.coerceAtLeast(0L)

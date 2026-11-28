@@ -23,6 +23,8 @@ import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.CarouselStyle
 import com.hitarashi.multibox.presentation.components.scoped.PrefetchAlbumNeighbors
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
 
 import com.hitarashi.multibox.data.preferences.AlbumArtQuality
@@ -44,42 +46,50 @@ fun AlbumCarouselSection(
     itemSpacing: Dp = 8.dp,
     albumArtQuality: AlbumArtQuality = AlbumArtQuality.MEDIUM
 ) {
-    if (queue.isEmpty()) return
+    val effectiveQueue = remember(queue, currentSong) {
+        when {
+            queue.isEmpty() && currentSong != null -> persistentListOf(currentSong)
+            currentSong != null && queue.none { it.id == currentSong.id } ->
+                (listOf(currentSong) + queue).toImmutableList()
+            else -> queue
+        }
+    }
+    if (effectiveQueue.isEmpty()) return
 
-    val initialIndex = remember(currentSong?.id, currentMediaItemIndex, queue) {
+    val initialIndex = remember(currentSong?.id, currentMediaItemIndex, effectiveQueue) {
         resolveCurrentQueueIndex(
             currentSong = currentSong,
             currentMediaItemIndex = currentMediaItemIndex,
-            queue = queue
+            queue = effectiveQueue
         )
     }
 
-    val pagerState = rememberPagerState(initialPage = initialIndex) { queue.size }
+    val pagerState = rememberPagerState(initialPage = initialIndex) { effectiveQueue.size }
 
     val targetSize = remember(albumArtQuality) {
         if (albumArtQuality.maxSize == 0) SafeOriginalAlbumArtSize
         else Size(albumArtQuality.maxSize, albumArtQuality.maxSize)
     }
 
-    val currentSongIndex = remember(currentSong?.id, currentMediaItemIndex, queue) {
+    val currentSongIndex = remember(currentSong?.id, currentMediaItemIndex, effectiveQueue) {
         resolveCurrentQueueIndex(
             currentSong = currentSong,
             currentMediaItemIndex = currentMediaItemIndex,
-            queue = queue
+            queue = effectiveQueue
         )
     }
-    val requestedTargetIndex = remember(requestedScrollIndex, queue) {
-        requestedScrollIndex?.takeIf { it in queue.indices }
+    val requestedTargetIndex = remember(requestedScrollIndex, effectiveQueue) {
+        requestedScrollIndex?.takeIf { it in effectiveQueue.indices }
     }
     val effectiveTargetIndex = requestedTargetIndex ?: currentSongIndex
-    val carouselItemKeys = remember(queue) {
-        buildQueueOccurrenceKeys(queue)
+    val carouselItemKeys = remember(effectiveQueue) {
+        buildQueueOccurrenceKeys(effectiveQueue)
     }
 
     PrefetchAlbumNeighbors(
         isActive = expansionFraction > 0.08f,
         pagerState = pagerState,
-        queue = queue,
+        queue = effectiveQueue,
         radius = 1,
         targetSize = targetSize,
         anchorIndex = effectiveTargetIndex
@@ -116,7 +126,7 @@ fun AlbumCarouselSection(
     // MutatorMutex) and animates on from the current position, so a burst of skips keeps moving.
     // Only an active user drag is waited for; waiting for our own just-cancelled scroll to go
     // idle stalled the carousel until the taps stopped.
-    LaunchedEffect(effectiveTargetIndex, requestedTargetIndex, queue) {
+    LaunchedEffect(effectiveTargetIndex, requestedTargetIndex, effectiveQueue) {
         if (isUserDragging) {
             snapshotFlow { isUserDragging }.first { !it }
         }
@@ -146,7 +156,7 @@ fun AlbumCarouselSection(
     }
 
     val hapticFeedback = LocalHapticFeedback.current
-    LaunchedEffect(pagerState, currentSongIndex, queue) {
+    LaunchedEffect(pagerState, currentSongIndex, effectiveQueue) {
         snapshotFlow { pagerState.isScrollInProgress }
             .distinctUntilChanged()
             .filter { !it }
@@ -158,7 +168,7 @@ fun AlbumCarouselSection(
                 val settled = pagerState.currentPage
                 if (settled != currentSongIndex) {
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    queue.getOrNull(settled)?.let { onSongSelected(it, settled) }
+                    effectiveQueue.getOrNull(settled)?.let { onSongSelected(it, settled) }
                 }
             }
     }
@@ -177,7 +187,7 @@ fun AlbumCarouselSection(
             carouselWidth = availableWidth,
             itemKey = { index -> carouselItemKeys.getOrNull(index) ?: "queue_item_$index" },
             content = { index ->
-                val song = queue[index]
+                val song = effectiveQueue[index]
                 val coverUri = song.albumArtUriString
                 val isFocusedItem = pagerState.currentPage == index
                 Box(

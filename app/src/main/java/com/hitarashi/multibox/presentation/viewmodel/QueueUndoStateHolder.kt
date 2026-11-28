@@ -1,6 +1,6 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
-import androidx.media3.session.MediaController
+import androidx.media3.common.Player
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.utils.MediaItemBuilder
 import dagger.hilt.android.scopes.ViewModelScoped
@@ -16,12 +16,12 @@ class QueueUndoStateHolder @Inject constructor() {
 
     fun removeSongFromQueue(
         scope: CoroutineScope,
-        mediaController: MediaController?,
+        player: Player?,
         songId: String,
         getUiState: () -> PlayerUiState,
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
     ) {
-        val controller = mediaController ?: return
+        val controller = player ?: return
         
         var indexToRemove = -1
         for (i in 0 until controller.mediaItemCount) {
@@ -62,7 +62,7 @@ class QueueUndoStateHolder @Inject constructor() {
     }
 
     fun undoRemoveSongFromQueue(
-        mediaController: MediaController?,
+        player: Player?,
         getUiState: () -> PlayerUiState,
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
     ) {
@@ -71,7 +71,7 @@ class QueueUndoStateHolder @Inject constructor() {
         val index = uiState.lastRemovedQueueIndex
         if (index < 0) return
 
-        mediaController?.let { controller ->
+        player?.let { controller ->
             val mediaItem = MediaItemBuilder.build(song)
             val insertAt = index.coerceAtMost(controller.mediaItemCount)
             controller.addMediaItem(insertAt, mediaItem)
