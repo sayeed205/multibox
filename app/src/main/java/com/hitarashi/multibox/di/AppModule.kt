@@ -273,14 +273,18 @@ object AppModule {
      */
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
+    fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient {
         val connectionPool = okhttp3.ConnectionPool(
             maxIdleConnections = 5,
             keepAliveDuration = 30,
             timeUnit = java.util.concurrent.TimeUnit.SECONDS
         )
+        val dohDns = com.hitarashi.multibox.core.clients.internal.DohDnsSupport.createFailSafeDohDns(
+            cacheDir = java.io.File(context.cacheDir, "doh_cache")
+        )
 
         return OkHttpClient.Builder()
+            .dns(dohDns)
             .connectionPool(connectionPool)
             .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)

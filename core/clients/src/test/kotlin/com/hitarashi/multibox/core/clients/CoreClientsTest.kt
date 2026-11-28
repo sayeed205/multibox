@@ -1,8 +1,11 @@
 package com.hitarashi.multibox.core.clients
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.clients.internal.DohDnsSupport
 import com.hitarashi.multibox.core.clients.metadata.AniListMetadataAdapter
-import com.hitarashi.multibox.core.clients.metadata.CinemetaMetadataAdapter
+import com.hitarashi.multibox.core.clients.metadata.RadarrMetadataAdapter
+import com.hitarashi.multibox.core.clients.metadata.SonarrSkyHookMetadataAdapter
+import com.hitarashi.multibox.core.clients.metadata.TraktMetadataAdapter
 import com.hitarashi.multibox.core.clients.tracker.AniListTrackerClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
@@ -13,9 +16,10 @@ import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.junit.Test
+import java.net.InetAddress
 
 class CoreClientsTest {
 
@@ -23,19 +27,83 @@ class CoreClientsTest {
     private val okHttp = OkHttpClient()
 
     @Test
-    fun `TmdbImageUrlProvider selects closest bucket cleanly`() {
-        val provider = TmdbImageUrlProvider()
-        assertThat(provider.getPosterUrl("/abc.jpg", targetWidthPx = 400))
-            .isEqualTo("https://image.tmdb.org/t/p/w342/abc.jpg")
-        assertThat(provider.getPosterUrl("abc.jpg", targetWidthPx = 490))
-            .isEqualTo("https://image.tmdb.org/t/p/w500/abc.jpg")
-        assertThat(provider.getBackdropUrl("/bg.jpg", targetWidthPx = 1280))
-            .isEqualTo("https://image.tmdb.org/t/p/w1280/bg.jpg")
-        assertThat(provider.getPosterUrl("  ")).isNull()
+    fun `RadarrMetadataAdapter and SonarrSkyHookMetadataAdapter parse key-free rich metadata`() {
+        val radarr = RadarrMetadataAdapter(okHttp, json)
+        val radarrJson = json.parseToJsonElement(
+            """
+            {
+              "TmdbId": 27205,
+              "ImdbId": "tt1375666",
+              "Title": "Inception",
+              "OriginalTitle": "Inception",
+              "Overview": "Dream heist.",
+              "Year": 2010,
+              "Status": "released",
+              "Genres": ["Action", "Science Fiction"],
+              "MovieRatings": {
+                "Imdb": { "Count": 2800000, "Value": 8.8 },
+                "Tmdb": { "Count": 40000, "Value": 8.4 }
+              },
+              "Images": [
+                { "CoverType": "Poster", "Url": "https://image.tmdb.org/t/p/original/poster.jpg" },
+                { "CoverType": "Fanart", "Url": "https://image.tmdb.org/t/p/original/fanart.jpg" }
+              ]
+            }
+            """.trimIndent()
+        ) as JsonObject
+        val movie = radarr.parseMovieObject(radarrJson, MediaExternalIds(tmdb = "27205"))!!
+        assertThat(movie.title).isEqualTo("Inception")
+        assertThat(movie.imdbId).isEqualTo("tt1375666")
+        assertThat(movie.rating).isWithin(0.01f).of(8.8f)
+        assertThat(movie.posterUrl).isEqualTo("https://image.tmdb.org/t/p/original/poster.jpg")
+        assertThat(movie.backdropUrl).isEqualTo("https://image.tmdb.org/t/p/original/fanart.jpg")
+        assertThat(movie.genres).containsExactly("Action", "Science Fiction")
+
+        val sonarr = SonarrSkyHookMetadataAdapter(okHttp, json)
+        val showJson = json.parseToJsonElement(
+            """
+            {
+              "tvdbId": 81189,
+              "tmdbId": 1396,
+              "imdbId": "tt0903747",
+              "malIds": [],
+              "aniListIds": [999],
+              "title": "Breaking Bad",
+              "overview": "Chemistry teacher.",
+              "firstAired": "2008-01-20",
+              "status": "Ended",
+              "genres": ["Crime", "Drama"],
+              "rating": { "count": 1000, "value": 9.5 },
+              "images": [
+                { "coverType": "Poster", "url": "https://artworks.thetvdb.com/banners/posters/81189-10.jpg" },
+                { "coverType": "Fanart", "url": "https://artworks.thetvdb.com/banners/fanart/original/81189-21.jpg" }
+              ],
+              "episodes": [
+                {
+                  "seasonNumber": 1,
+                  "episodeNumber": 1,
+                  "title": "Pilot",
+                  "airDate": "2008-01-20",
+                  "runtime": 58,
+                  "overview": "Walt begins.",
+                  "image": "https://artworks.thetvdb.com/banners/episodes/81189/349232.jpg"
+                }
+              ]
+            }
+            """.trimIndent()
+        ) as JsonObject
+        val show = sonarr.parseShowObject(showJson, MediaExternalIds(tvdb = "81189"))!!
+        assertThat(show.title).isEqualTo("Breaking Bad")
+        assertThat(show.tmdbId).isEqualTo("1396")
+        assertThat(show.anilistId).isEqualTo("999")
+        assertThat(show.releaseYear).isEqualTo(2008)
+        assertThat(show.episodes.single().episodeTitle).isEqualTo("Pilot")
+        assertThat(show.episodes.single().stillUrl)
+            .isEqualTo("https://artworks.thetvdb.com/banners/episodes/81189/349232.jpg")
     }
 
     @Test
-    fun `AniListMetadataAdapter and CinemetaMetadataAdapter parse structured metadata`() {
+    fun `AniListMetadataAdapter parses structured anime metadata`() {
         val aniList = AniListMetadataAdapter(okHttp, json)
         val aniObj = json.parseToJsonElement(
             """
@@ -65,29 +133,6 @@ class CoreClientsTest {
         assertThat(aniMeta.title).isEqualTo("Attack on Titan")
         assertThat(aniMeta.overview).doesNotContain("<b>")
         assertThat(aniMeta.episodes.single().episodeTitle).isEqualTo("To You, in 2000 Years")
-
-        val cinemeta = CinemetaMetadataAdapter(okHttp, json)
-        val cmObj = json.parseToJsonElement(
-            """
-            {
-              "meta": {
-                "imdb_id": "tt0944947",
-                "name": "Game of Thrones",
-                "releaseInfo": "2011-2019",
-                "imdbRating": "9.2",
-                "poster": "https://img/p.jpg",
-                "background": "https://img/b.jpg",
-                "genres": ["Drama"],
-                "videos": [
-                  { "season": 1, "episode": 1, "name": "Winter Is Coming", "released": "2011-04-17T00:00:00.000Z" }
-                ]
-              }
-            }
-            """.trimIndent()
-        ) as JsonObject
-        val cmMeta = cinemeta.parseResponse(cmObj, MediaExternalIds(imdb = "tt0944947"))!!
-        assertThat(cmMeta.title).isEqualTo("Game of Thrones")
-        assertThat(cmMeta.episodes.single().episodeTitle).isEqualTo("Winter Is Coming")
     }
 
     @Test
@@ -97,7 +142,7 @@ class CoreClientsTest {
         val trakt = TraktClientAdapter(okHttp, tokenStore, json)
         val config = TrackerOAuthClientConfig(
             clientId = "trakt_client_123",
-            redirectUri = "multibox://auth/trakt"
+            redirectUri = MultiboxClientDefaults.TRAKT_REDIRECT_URI
         )
 
         val authUrl = trakt.createAuthorizeUrl(config)
@@ -161,5 +206,63 @@ class CoreClientsTest {
         val entries = aniListClient.parseWatchedCollection(collectionObj)
         assertThat(entries.map { it.episodeNumber }).containsExactly(1, 2).inOrder()
         assertThat(entries.first().ids.anilist).isEqualTo("16498")
+    }
+
+    @Test
+    fun `TraktMetadataAdapter parses extended=full metadata with WebP images and episodes`() {
+        val adapter = TraktMetadataAdapter(okHttp, { "test-trakt-client-id" }, json)
+        val showJson = json.parseToJsonElement(
+            """
+            {
+              "title": "Breaking Bad",
+              "year": 2008,
+              "overview": "Chemistry teacher turns cook.",
+              "rating": 9.3,
+              "status": "ended",
+              "aired_episodes": 62,
+              "genres": ["drama", "crime"],
+              "ids": { "imdb": "tt0903747", "tmdb": 1396, "tvdb": 81189, "trakt": 1388 },
+              "images": {
+                "poster": ["media.trakt.tv/shows/1388/medium/poster.webp"],
+                "fanart": ["media.trakt.tv/shows/1388/medium/fanart.webp"]
+              }
+            }
+            """.trimIndent()
+        ) as JsonObject
+
+        val meta = adapter.parseMediaObject(showJson, isMovie = false, MediaExternalIds(imdb = "tt0903747"))!!
+        assertThat(meta.title).isEqualTo("Breaking Bad")
+        assertThat(meta.tmdbId).isEqualTo("1396")
+        assertThat(meta.posterUrl).isEqualTo("https://media.trakt.tv/shows/1388/medium/poster.webp")
+        assertThat(meta.backdropUrl).isEqualTo("https://media.trakt.tv/shows/1388/medium/fanart.webp")
+        assertThat(meta.genres).containsExactly("Drama", "Crime")
+
+        val episodes = adapter.parseSeasonEpisodes(
+            """[{"season":1,"number":1,"title":"Pilot","runtime":59,"first_aired":"2008-01-21T02:00:00.000Z","images":{"screenshot":["media.trakt.tv/episodes/73482/medium/screenshot.webp"]}}]"""
+        )
+        assertThat(episodes).hasSize(1)
+        assertThat(episodes.single().episodeTitle).isEqualTo("Pilot")
+        assertThat(episodes.single().stillUrl).isEqualTo("https://media.trakt.tv/episodes/73482/medium/screenshot.webp")
+        assertThat(episodes.single().airDate).isEqualTo("2008-01-21")
+    }
+
+    @Test
+    fun `FailSafeDohDns falls back across DoH resolvers to system DNS and bypasses local hosts`() {
+        val systemIp = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
+        val dohIp = InetAddress.getByAddress("api.themoviedb.org", byteArrayOf(13, 224.toByte(), 161.toByte(), 90))
+        val failingPrimary = Dns { throw IllegalStateException("Cloudflare blocked") }
+        val workingSecondary = Dns { listOf(dohIp) }
+        val systemDns = Dns { listOf(systemIp) }
+
+        val dns = DohDnsSupport.FailSafeDohDns(
+            resolvers = listOf(failingPrimary, workingSecondary),
+            systemDns = systemDns
+        )
+
+        assertThat(dns.lookup("api.themoviedb.org")).containsExactly(dohIp)
+        assertThat(dns.lookup("localhost")).containsExactly(systemIp)
+        assertThat(dns.lookup("192.168.1.1")).containsExactly(systemIp)
+        assertThat(dns.lookup("printer.local")).containsExactly(systemIp)
+        assertThat(MultiboxClientDefaults.TRAKT_REDIRECT_URI).isEqualTo("multibox://oauth/callback/trakt")
     }
 }

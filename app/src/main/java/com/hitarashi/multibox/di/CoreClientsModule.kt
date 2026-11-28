@@ -9,9 +9,8 @@ import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MusicBrainzClient
 import com.hitarashi.multibox.core.clients.MusicBrainzUserAgentProvider
-import com.hitarashi.multibox.core.clients.TmdbApiKeyProvider
-import com.hitarashi.multibox.core.clients.TmdbImageUrlProvider
 import com.hitarashi.multibox.core.clients.TrackerTokenStore
+import com.hitarashi.multibox.core.clients.TraktClientIdProvider
 import com.hitarashi.multibox.core.clients.metadata.CompositeMediaMetadataClient
 import com.hitarashi.multibox.core.clients.music.AppleMusicClientAdapter
 import com.hitarashi.multibox.core.clients.music.ListenBrainzClientAdapter
@@ -20,7 +19,6 @@ import com.hitarashi.multibox.core.clients.tracker.AniListTrackerClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.data.applemusic.AndroidAppleMusicStorefrontProvider
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
-import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.video.DataStoreTrackerTokenStore
 import dagger.Binds
 import dagger.Module
@@ -28,7 +26,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
-import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
 
 @Module
@@ -78,21 +75,14 @@ abstract class CoreClientsModule {
     companion object {
         @Provides
         @Singleton
-        fun provideTmdbApiKeyProvider(
-            userPreferencesRepository: UserPreferencesRepository
-        ): TmdbApiKeyProvider = TmdbApiKeyProvider {
-            userPreferencesRepository.tmdbApiKeyFlow.first()
-        }
-
-        @Provides
-        @Singleton
-        fun provideTmdbImageUrlProvider(): TmdbImageUrlProvider = TmdbImageUrlProvider()
-
-        @Provides
-        @Singleton
         fun provideMusicBrainzUserAgentProvider(): MusicBrainzUserAgentProvider =
             MusicBrainzUserAgentProvider {
                 "Multibox/${BuildConfig.VERSION_NAME} (https://github.com/sayeed205/multibox)"
             }
+
+        @Provides
+        @Singleton
+        fun provideTraktClientIdProvider(): TraktClientIdProvider =
+            TraktClientIdProvider { BuildConfig.TRAKT_CLIENT_ID }
     }
 }

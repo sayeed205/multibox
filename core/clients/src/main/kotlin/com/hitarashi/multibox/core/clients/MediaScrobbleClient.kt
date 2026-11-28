@@ -23,6 +23,18 @@ data class TrackerOAuthClientConfig(
     val redirectUri: String
 )
 
+/**
+ * Provides the registered Trakt API v2 application Client ID used for both PKCE OAuth and
+ * public metadata requests (`trakt-api-key`).
+ */
+fun interface TraktClientIdProvider {
+    fun getClientId(): String
+}
+
+object MultiboxClientDefaults {
+    const val TRAKT_REDIRECT_URI = "multibox://oauth/callback/trakt"
+}
+
 data class TrackerTokenBundle(
     val accessToken: String,
     val refreshToken: String? = null,

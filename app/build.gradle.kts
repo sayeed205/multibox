@@ -10,6 +10,20 @@ plugins {
     id("kotlin-parcelize")
 }
 
+val localProperties = Properties().apply {
+    val propFile = rootProject.file("local.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+
+val resolvedTraktClientId: String = (
+    (project.findProperty("TRAKT_CLIENT_ID") as? String)?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty("TRAKT_CLIENT_ID")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("TRAKT_CLIENT_ID")?.takeIf { it.isNotBlank() }
+        ?: ""
+).replace("\\", "\\\\").replace("\"", "\\\"")
+
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
     if (propFile.exists()) {
@@ -81,6 +95,7 @@ android {
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "0.0.1"
+        buildConfigField("String", "TRAKT_CLIENT_ID", "\"$resolvedTraktClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

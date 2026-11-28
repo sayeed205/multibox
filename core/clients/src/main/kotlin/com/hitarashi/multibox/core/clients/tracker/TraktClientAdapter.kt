@@ -3,11 +3,13 @@ package com.hitarashi.multibox.core.clients.tracker
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
+import com.hitarashi.multibox.core.clients.MultiboxClientDefaults
 import com.hitarashi.multibox.core.clients.RemoteWatchedEntry
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.clients.TrackerOAuthClientConfig
 import com.hitarashi.multibox.core.clients.TrackerTokenBundle
 import com.hitarashi.multibox.core.clients.TrackerTokenStore
+import com.hitarashi.multibox.core.clients.TraktClientIdProvider
 import com.hitarashi.multibox.core.clients.internal.JSON_MEDIA_TYPE
 import com.hitarashi.multibox.core.clients.internal.RateLimitRetryInterceptor
 import com.hitarashi.multibox.core.clients.internal.executeJsonObject
@@ -53,10 +55,22 @@ import javax.inject.Singleton
  */
 @Singleton
 class TraktClientAdapter @Inject constructor(
-    baseClient: OkHttpClient,
+    private val baseClient: OkHttpClient,
     private val tokenStore: TrackerTokenStore,
+    private val clientIdProvider: TraktClientIdProvider,
     private val json: Json
 ) : MediaScrobbleClient {
+
+    internal constructor(
+        baseClient: OkHttpClient,
+        tokenStore: TrackerTokenStore,
+        json: Json
+    ) : this(
+        baseClient = baseClient,
+        tokenStore = tokenStore,
+        clientIdProvider = TraktClientIdProvider { "" },
+        json = json
+    )
 
     override val provider: MediaTrackerProvider = MediaTrackerProvider.TRAKT
 
@@ -167,11 +181,14 @@ class TraktClientAdapter @Inject constructor(
         }
     }
 
+    private fun resolvedClientId(config: TrackerOAuthClientConfig? = activeClientConfig): String =
+        config?.clientId?.trim()?.takeIf { it.isNotEmpty() } ?: clientIdProvider.getClientId()
+
     override suspend fun scrobble(event: MediaScrobbleEvent): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val token = tokenStore.loadToken(provider)
                 ?: throw IllegalStateException("Trakt account is not connected.")
-            val clientId = activeClientConfig?.clientId.orEmpty()
+            val clientId = resolvedClientId()
             val payload = buildScrobblePayload(event)
                 ?: throw IllegalArgumentException("Track lacks TMDB/IMDb/TVDB identifiers for Trakt.")
             val endpoint = if (event.isCompleted) "scrobble/stop" else "scrobble/start"
@@ -190,7 +207,7 @@ class TraktClientAdapter @Inject constructor(
         runCatching {
             val token = tokenStore.loadToken(provider)
                 ?: throw IllegalStateException("Trakt account is not connected.")
-            val clientId = activeClientConfig?.clientId.orEmpty()
+            val clientId = resolvedClientId()
             val moviesText = authClient.executeText(
                 Request.Builder()
                     .url("$API_BASE/sync/watched/movies")
@@ -333,27 +350,27 @@ class TraktClientAdapter @Inject constructor(
             if (responseCount(response) >= 2) return null
             val current = runBlocking { tokenStore.loadToken(provider) } ?: return null
             val refresh = current.refreshToken ?: return null
-            val cfg = activeClientConfig ?: return null
             val headerAuth = response.request.header("Authorization")
             if (headerAuth != null && !headerAuth.endsWith(current.accessToken)) {
                 return response.request.newBuilder()
                     .header("Authorization", "Bearer ${current.accessToken}")
                     .build()
             }
-
+            val cfg = activeClientConfig
+            val clientId = resolvedClientId(cfg)
             val payload = buildJsonObject {
                 put("refresh_token", refresh)
-                put("client_id", cfg.clientId)
-                if (cfg.clientSecret.isNotBlank()) put("client_secret", cfg.clientSecret)
-                put("redirect_uri", cfg.redirectUri)
+                put("client_id", clientId)
+                cfg?.clientSecret?.takeIf { it.isNotBlank() }?.let { put("client_secret", it) }
+                put("redirect_uri", cfg?.redirectUri ?: MultiboxClientDefaults.TRAKT_REDIRECT_URI)
                 put("grant_type", "refresh_token")
             }.toString()
 
-            val refreshed = OkHttpClient().executeJsonObject(
+            val refreshed = baseClient.executeJsonObject(
                 Request.Builder()
                     .url("$API_BASE/oauth/token")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .applyTraktHeaders(cfg.clientId)
+                    .applyTraktHeaders(clientId)
                     .build(),
                 json
             ).getOrNull()?.let { parseTokenBundle(it) } ?: run {

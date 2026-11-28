@@ -15,6 +15,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
     api(libs.okhttp)
+    api(libs.okhttp.dnsoverhttps)
     api(libs.javax.inject)
 
     testImplementation(libs.junit)

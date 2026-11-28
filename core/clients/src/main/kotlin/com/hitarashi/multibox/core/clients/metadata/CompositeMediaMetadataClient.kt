@@ -11,15 +11,19 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Deep implementation behind [MediaMetadataClient] orchestrating AniList GraphQL,
- * official TMDB v3 (when configured), Cinemeta IMDb, and Jikan MAL without leaking provider specifics.
+ * Deep implementation behind [MediaMetadataClient] orchestrating:
+ * - **Anime:** AniList GraphQL (+ Sonarr SkyHook episode/still enrichment when TVDB is known), Trakt fallback.
+ * - **Movies:** Radarr (`api.radarr.video`) -> Trakt (`extended=full`).
+ * - **Shows:** Sonarr SkyHook (`skyhook.sonarr.tv`, bridging missing `tvdbId` via Trakt) -> Trakt (`extended=full`).
+ *
+ * Requires zero user-supplied TMDB or TVDB API keys.
  */
 @Singleton
 class CompositeMediaMetadataClient @Inject constructor(
-    private val tmdbAdapter: TmdbMetadataAdapter,
-    private val aniListAdapter: AniListMetadataAdapter,
-    private val cinemetaAdapter: CinemetaMetadataAdapter,
-    private val jikanAdapter: JikanMetadataAdapter
+    private val radarrAdapter: RadarrMetadataAdapter,
+    private val sonarrAdapter: SonarrSkyHookMetadataAdapter,
+    private val traktAdapter: TraktMetadataAdapter,
+    private val aniListAdapter: AniListMetadataAdapter
 ) : MediaMetadataClient {
 
     override suspend fun resolveMedia(
@@ -28,33 +32,59 @@ class CompositeMediaMetadataClient @Inject constructor(
         seasonsNeeded: Set<Int>
     ): Result<ResolvedMediaMetadata?> = withContext(Dispatchers.IO) {
         runCatching {
-            if (type == VideoMediaType.ANIME && (!ids.anilist.isNullOrBlank() || !ids.mal.isNullOrBlank())) {
-                aniListAdapter.resolve(ids)?.let { anilistMeta ->
-                    val episodes = if (anilistMeta.episodes.isEmpty() && !ids.mal.isNullOrBlank()) {
-                        jikanAdapter.fetchEpisodes(ids.mal!!)
-                    } else {
-                        anilistMeta.episodes
-                    }
-                    return@runCatching anilistMeta.copy(episodes = episodes)
-                }
+            when (type) {
+                VideoMediaType.ANIME -> resolveAnime(ids, seasonsNeeded)
+                VideoMediaType.MOVIE -> resolveMovie(ids)
+                VideoMediaType.SHOW -> resolveShow(ids, seasonsNeeded)
             }
+        }
+    }
 
-            tmdbAdapter.resolve(type, ids, seasonsNeeded)?.let { return@runCatching it }
+    private fun resolveMovie(ids: MediaExternalIds): ResolvedMediaMetadata? {
+        radarrAdapter.resolve(ids)?.let { return it }
+        return traktAdapter.resolve(VideoMediaType.MOVIE, ids, emptySet())
+    }
 
-            ids.imdb?.takeIf { it.isNotBlank() }?.let { imdb ->
-                cinemetaAdapter.resolve(type, imdb, ids)?.let { return@runCatching it }
-            }
+    private fun resolveShow(
+        ids: MediaExternalIds,
+        seasonsNeeded: Set<Int>
+    ): ResolvedMediaMetadata? {
+        ids.tvdb?.takeIf { it.isNotBlank() }?.let { tvdb ->
+            sonarrAdapter.resolve(tvdb, ids)?.let { return it }
+        }
+        val traktMeta = traktAdapter.resolve(VideoMediaType.SHOW, ids, seasonsNeeded)
+        val discoveredTvdb = traktMeta?.tvdbId?.takeIf { it.isNotBlank() }
+        if (discoveredTvdb != null) {
+            sonarrAdapter.resolve(discoveredTvdb, ids)?.let { return it }
+        }
+        return traktMeta
+    }
 
-            if (!ids.anilist.isNullOrBlank() || !ids.mal.isNullOrBlank()) {
-                aniListAdapter.resolve(ids)?.let { return@runCatching it }
-            }
-
-            ids.mal?.takeIf { it.isNotBlank() }?.let { mal ->
-                jikanAdapter.resolve(mal, ids)?.let { return@runCatching it }
-            }
-
+    private fun resolveAnime(
+        ids: MediaExternalIds,
+        seasonsNeeded: Set<Int>
+    ): ResolvedMediaMetadata? {
+        val aniMeta = if (!ids.anilist.isNullOrBlank() || !ids.mal.isNullOrBlank()) {
+            aniListAdapter.resolve(ids)
+        } else {
             null
         }
+        val effectiveTvdb = ids.tvdb?.takeIf { it.isNotBlank() }
+        if (aniMeta != null) {
+            if (effectiveTvdb != null) {
+                val skyhook = sonarrAdapter.resolve(effectiveTvdb, ids)
+                if (skyhook != null && skyhook.episodes.isNotEmpty()) {
+                    return aniMeta.copy(
+                        tmdbId = aniMeta.tmdbId ?: skyhook.tmdbId,
+                        imdbId = aniMeta.imdbId ?: skyhook.imdbId,
+                        tvdbId = aniMeta.tvdbId ?: skyhook.tvdbId,
+                        episodes = skyhook.episodes
+                    )
+                }
+            }
+            return aniMeta
+        }
+        return resolveShow(ids, seasonsNeeded)
     }
 
     override suspend fun searchTitles(
@@ -66,15 +96,25 @@ class CompositeMediaMetadataClient @Inject constructor(
             if (clean.isEmpty()) return@runCatching emptyList()
             when (type) {
                 VideoMediaType.ANIME -> {
-                    (aniListAdapter.search(clean) + tmdbAdapter.search(clean, VideoMediaType.ANIME))
-                        .distinctBy { it.ids.anilist ?: it.ids.tmdb ?: it.title }
+                    (aniListAdapter.search(clean) +
+                        sonarrAdapter.search(clean) +
+                        traktAdapter.search(clean, VideoMediaType.ANIME))
+                        .distinctBy { it.ids.anilist ?: it.ids.tvdb ?: it.ids.tmdb ?: it.title }
                 }
-                VideoMediaType.MOVIE, VideoMediaType.SHOW -> {
-                    tmdbAdapter.search(clean, type)
+                VideoMediaType.MOVIE -> {
+                    (radarrAdapter.search(clean) + traktAdapter.search(clean, VideoMediaType.MOVIE))
+                        .distinctBy { it.ids.tmdb ?: it.ids.imdb ?: it.title }
+                }
+                VideoMediaType.SHOW -> {
+                    (sonarrAdapter.search(clean) + traktAdapter.search(clean, VideoMediaType.SHOW))
+                        .distinctBy { it.ids.tvdb ?: it.ids.imdb ?: it.ids.tmdb ?: it.title }
                 }
                 null -> {
-                    (tmdbAdapter.search(clean, null) + aniListAdapter.search(clean))
-                        .distinctBy { it.ids.tmdb ?: it.ids.anilist ?: it.title }
+                    (radarrAdapter.search(clean) +
+                        sonarrAdapter.search(clean) +
+                        aniListAdapter.search(clean) +
+                        traktAdapter.search(clean, null))
+                        .distinctBy { it.ids.tmdb ?: it.ids.tvdb ?: it.ids.imdb ?: it.ids.anilist ?: it.title }
                 }
             }
         }
