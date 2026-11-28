@@ -45,10 +45,13 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -140,6 +143,8 @@ fun SongInfoBottomSheet(
     val audioMeta by songInfoViewModel.audioMeta.collectAsStateWithLifecycle()
     val resolvedArtists by songInfoViewModel.resolvedArtists.collectAsStateWithLifecycle()
     val musicBrainzState by songInfoViewModel.musicBrainzState.collectAsStateWithLifecycle()
+    val telegramTrack by songInfoViewModel.telegramTrack.collectAsStateWithLifecycle()
+    val telegramDownloadStates by songInfoViewModel.downloadStates.collectAsStateWithLifecycle()
     var sourceUrl by remember(song.id, song.path, song.contentUriString) {
         mutableStateOf<String?>(null)
     }
@@ -649,6 +654,133 @@ fun SongInfoBottomSheet(
                                                 showText = true,
                                                 onClick = { showTonePickerDialog = true },
                                             )
+                                        }
+
+                                        telegramTrack?.let { tgTrack ->
+                                            val targetVariant = tgTrack.preferredVariant ?: tgTrack.variants.firstOrNull()
+                                            if (targetVariant != null) {
+                                                val key = com.hitarashi.multibox.data.applemusic.TelegramVariantKey(
+                                                    tgTrack.appleTrackId,
+                                                    targetVariant.codec
+                                                )
+                                                val activeDownload = telegramDownloadStates[key]
+                                                val isOfflineReady = !targetVariant.localPath.isNullOrBlank() &&
+                                                    java.io.File(targetVariant.localPath!!).exists()
+                                                item {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(24.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (isOfflineReady) {
+                                                                        Icons.Rounded.DownloadDone
+                                                                    } else {
+                                                                        Icons.Rounded.DownloadForOffline
+                                                                    },
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary
+                                                                )
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = when {
+                                                                            isOfflineReady -> "Downloaded (${targetVariant.codecBadge})"
+                                                                            activeDownload != null -> "Downloading ${targetVariant.codecBadge}…"
+                                                                            else -> "Download offline (${targetVariant.codecBadge})"
+                                                                        },
+                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                        fontWeight = FontWeight.SemiBold
+                                                                    )
+                                                                    val subtitleText = when (activeDownload) {
+                                                                        is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Downloading -> {
+                                                                            val doneMb = activeDownload.downloadedBytes / (1024f * 1024f)
+                                                                            val totMb = activeDownload.totalBytes / (1024f * 1024f)
+                                                                            String.format(java.util.Locale.US, "%.1f / %.1f MB", doneMb, totMb)
+                                                                        }
+                                                                        is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Queued -> "Queued…"
+                                                                        is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Failed -> activeDownload.message
+                                                                        null -> if (isOfflineReady) {
+                                                                            "Saved in Download/Multibox/Music"
+                                                                        } else if (targetVariant.fileSizeBytes > 0L) {
+                                                                            String.format(
+                                                                                java.util.Locale.US,
+                                                                                "%.1f MB • Saves to Download/Multibox/Music",
+                                                                                targetVariant.fileSizeBytes / (1024f * 1024f)
+                                                                            )
+                                                                        } else {
+                                                                            "Saves to Download/Multibox/Music"
+                                                                        }
+                                                                    }
+                                                                    Text(
+                                                                        text = subtitleText,
+                                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                                            fontFeatureSettings = "tnum"
+                                                                        ),
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                                when {
+                                                                    activeDownload is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Queued ||
+                                                                        activeDownload is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Downloading -> {
+                                                                        FilledTonalButton(
+                                                                            onClick = {
+                                                                                songInfoViewModel.cancelTelegramDownload(
+                                                                                    tgTrack.appleTrackId,
+                                                                                    targetVariant.codec
+                                                                                )
+                                                                            },
+                                                                            shape = CircleShape
+                                                                        ) { Text("Cancel") }
+                                                                    }
+                                                                    isOfflineReady -> {
+                                                                        FilledTonalButton(
+                                                                            onClick = {
+                                                                                songInfoViewModel.deleteTelegramDownload(
+                                                                                    song,
+                                                                                    tgTrack.appleTrackId,
+                                                                                    targetVariant.codec
+                                                                                )
+                                                                            },
+                                                                            shape = CircleShape,
+                                                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                                                            )
+                                                                        ) { Text("Delete file") }
+                                                                    }
+                                                                    else -> {
+                                                                        FilledTonalButton(
+                                                                            onClick = {
+                                                                                songInfoViewModel.downloadTelegramTrack(song, targetVariant.codec)
+                                                                            },
+                                                                            shape = CircleShape
+                                                                        ) { Text("Download") }
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (activeDownload is com.hitarashi.multibox.data.applemusic.TelegramDownloadState.Downloading) {
+                                                                LinearWavyProgressIndicator(
+                                                                    progress = { activeDownload.progress },
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
 
                                         item {

@@ -2,15 +2,23 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
 import com.hitarashi.multibox.data.model.Song
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Test
 
 class SongInfoBottomSheetViewModelTest {
 
+    private val downloadManager = mockk<TelegramDownloadManager>(relaxed = true) {
+        every { downloadStates } returns MutableStateFlow(emptyMap())
+    }
+
     private val viewModel = SongInfoBottomSheetViewModel(
         musicDao = mockk(relaxed = true),
         musicBrainzRepository = mockk(relaxed = true),
+        telegramDownloadManager = downloadManager,
         appContext = mockk(relaxed = true),
     )
 

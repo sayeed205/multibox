@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
+import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
@@ -15,12 +16,18 @@ import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
 import com.hitarashi.multibox.data.applemusic.PlatformAudioCodecSupport
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
+import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -42,7 +49,7 @@ class TelegramCatalogViewModelTest {
     private val telegramAuthGateway = mockk<TelegramAuthGateway> {
         every { authState } returns this@TelegramCatalogViewModelTest.authState
     }
-    private val catalogRepository = mockk<AppleCatalogRepository> {
+    private val catalogRepository = mockk<AppleCatalogRepository>(relaxUnitFun = true) {
         every { observeBotBinding() } returns bindingFlow
         every { observeCatalogTracks() } returns tracksFlow
         every { observeCachedTrackCount() } returns cachedCountFlow
@@ -51,6 +58,21 @@ class TelegramCatalogViewModelTest {
     private val codecSupport = mockk<PlatformAudioCodecSupport> {
         every { supportsDolbyEac3() } returns true
     }
+    private val downloadStatesFlow = MutableStateFlow<Map<TelegramVariantKey, TelegramDownloadState>>(emptyMap())
+    private val downloadManager = mockk<TelegramDownloadManager>(relaxUnitFun = true) {
+        every { downloadStates } returns downloadStatesFlow
+    }
+    private val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxUnitFun = true) {
+        every { telegramPreferredCodecFlow } returns flowOf(TelegramPreferredCodec.AUTO)
+    }
+
+    private fun createViewModel(): TelegramCatalogViewModel = TelegramCatalogViewModel(
+        telegramAuthGateway = telegramAuthGateway,
+        catalogRepository = catalogRepository,
+        codecSupport = codecSupport,
+        downloadManager = downloadManager,
+        userPreferencesRepository = userPreferencesRepository
+    )
 
     @BeforeEach
     fun setUp() {
@@ -95,7 +117,7 @@ class TelegramCatalogViewModelTest {
         cachedCountFlow.value = 2
         variantCountFlow.value = 3
 
-        val vm = TelegramCatalogViewModel(telegramAuthGateway, catalogRepository, codecSupport)
+        val vm = createViewModel()
 
         vm.uiState.test {
             val initial = awaitItem()
@@ -129,6 +151,19 @@ class TelegramCatalogViewModelTest {
             vm.setCodecFilter(CatalogCodecFilter.UNRESOLVED)
             assertThat(awaitItem().filteredTracks.map { it.appleTrackId }).containsExactly("3")
 
+            vm.setCodecFilter(CatalogCodecFilter.ALL)
+            awaitItem()
+            vm.setSearchQuery("Title 2")
+            assertThat(awaitItem().filteredTracks.map { it.appleTrackId }).containsExactly("2")
+
+            vm.setSearchQuery("")
+            awaitItem()
+            vm.setPreferredCodec(TelegramPreferredCodec.ALAC)
+            io.mockk.coVerify { catalogRepository.setPreferredCodecAndRefresh(TelegramPreferredCodec.ALAC) }
+
+            vm.downloadTrack("2", "alac")
+            coVerify { downloadManager.enqueueDownload("2", "alac") }
+
             authState.value = TelegramAuthState.WaitingForPhoneNumber
             assertThat(awaitItem().isTelegramConnected).isFalse()
             cancelAndIgnoreRemainingEvents()
@@ -141,7 +176,7 @@ class TelegramCatalogViewModelTest {
         coEvery { catalogRepository.syncTelegramChat(any(), any()) } returns Result.failure(IllegalStateException("sync failed"))
         coEvery { catalogRepository.fetchMissingMetadata() } throws RuntimeException("rate limited")
 
-        val vm = TelegramCatalogViewModel(telegramAuthGateway, catalogRepository, codecSupport)
+        val vm = createViewModel()
 
         vm.uiState.test {
             awaitItem()

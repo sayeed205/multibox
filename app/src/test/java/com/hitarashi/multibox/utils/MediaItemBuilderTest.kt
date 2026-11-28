@@ -48,4 +48,15 @@ class MediaItemBuilderTest {
 
         assertThat(playbackMimeType).isEqualTo("audio/flac")
     }
+
+    @Test
+    fun shouldPreferDirectLocalFileUri_prefersDownloadedFileForTelegramTracksWithLocalPath() {
+        val shouldPreferFile = MediaItemBuilder.shouldPreferDirectLocalFileUri(
+            contentUriString = "tg://chat/-1001/msg/5?file=10",
+            filePath = "/storage/emulated/0/Download/Multibox/Music/Artist/Album/Track [ALAC].m4a",
+            mimeType = "audio/mp4"
+        )
+
+        assertThat(shouldPreferFile).isTrue()
+    }
 }

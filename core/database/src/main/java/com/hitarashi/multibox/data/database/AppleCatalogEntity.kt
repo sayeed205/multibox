@@ -10,6 +10,7 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
+import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import org.json.JSONArray
 
 @Entity(
@@ -200,13 +201,16 @@ fun AppleMusicAudioVariant.toEntity(): TelegramTrackVariantEntity = TelegramTrac
     addedAt = addedAt
 )
 
-fun AppleTrackWithVariantsRelation.toDomainModel(dolbySupported: Boolean): AppleMusicTrackWithVariants {
+fun AppleTrackWithVariantsRelation.toDomainModel(
+    dolbySupported: Boolean,
+    preferredCodec: TelegramPreferredCodec = TelegramPreferredCodec.AUTO
+): AppleMusicTrackWithVariants {
     val domainVariants = variants.map { it.toDomainModel() }
         .sortedByDescending { AudioCodecVariantSelector.preferenceScore(it.codec) }
     return AppleMusicTrackWithVariants(
         appleTrackId = track.trackId,
         metadata = track.toDomainModel(),
         variants = domainVariants,
-        preferredVariant = AudioCodecVariantSelector.selectDefault(domainVariants, dolbySupported)
+        preferredVariant = AudioCodecVariantSelector.selectDefault(domainVariants, dolbySupported, preferredCodec)
     )
 }

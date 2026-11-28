@@ -72,6 +72,7 @@ class SyncWorkerTest {
                     appContext = appContext,
                     workerParams = workerParameters,
                     musicDao = dao,
+                    appleCatalogDao = mockk(relaxed = true),
                     userPreferencesRepository = preferences,
                     lyricsRepository = mockk(relaxed = true),
                     artistImageRepository = mockk(relaxed = true),

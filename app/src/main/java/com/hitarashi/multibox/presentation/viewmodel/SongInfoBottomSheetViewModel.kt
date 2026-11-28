@@ -14,6 +14,10 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
+import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.toArtist
 import com.hitarashi.multibox.data.media.AudioMetadataReader
@@ -44,6 +48,7 @@ import kotlinx.collections.immutable.toImmutableList
 class SongInfoBottomSheetViewModel @Inject constructor(
     private val musicDao: MusicDao,
     private val musicBrainzRepository: MusicBrainzRepository,
+    private val telegramDownloadManager: TelegramDownloadManager,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -76,13 +81,51 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val _audioMeta = MutableStateFlow<AudioMeta?>(null)
     private val _resolvedArtists = MutableStateFlow<ImmutableList<Artist>>(persistentListOf())
     private val _musicBrainzState = MutableStateFlow<MusicBrainzUiState>(MusicBrainzUiState.Idle)
+    private val _telegramTrack = MutableStateFlow<AppleMusicTrackWithVariants?>(null)
+    private var telegramTrackObserveJob: Job? = null
     val resolvedArtists: StateFlow<ImmutableList<Artist>> = _resolvedArtists.asStateFlow()
 
     val audioMeta: StateFlow<AudioMeta?> = _audioMeta.asStateFlow()
     val musicBrainzState: StateFlow<MusicBrainzUiState> = _musicBrainzState.asStateFlow()
+    val telegramTrack: StateFlow<AppleMusicTrackWithVariants?> = _telegramTrack.asStateFlow()
+    val downloadStates: StateFlow<Map<TelegramVariantKey, TelegramDownloadState>> =
+        telegramDownloadManager.downloadStates
 
     fun bindSong(song: Song) {
         _musicBrainzState.value = MusicBrainzUiState.Idle
+        telegramTrackObserveJob?.cancel()
+        if (!song.contentUriString.startsWith("tg://", ignoreCase = true)) {
+            _telegramTrack.value = null
+            return
+        }
+        val songId = song.id.toLongOrNull() ?: return
+        telegramTrackObserveJob = viewModelScope.launch {
+            telegramDownloadManager.observeTrackBySongId(songId).collect { observed ->
+                _telegramTrack.value = observed ?: telegramDownloadManager.findTrackBySongId(songId)
+            }
+        }
+    }
+
+    fun downloadTelegramTrack(song: Song, codec: String? = null) {
+        val songId = song.id.toLongOrNull() ?: return
+        viewModelScope.launch {
+            val track = _telegramTrack.value ?: telegramDownloadManager.findTrackBySongId(songId)
+                ?: return@launch
+            telegramDownloadManager.enqueueDownload(track.appleTrackId, codec)
+            _telegramTrack.value = telegramDownloadManager.findTrackBySongId(songId)
+        }
+    }
+
+    fun cancelTelegramDownload(trackId: String, codec: String) {
+        telegramDownloadManager.cancelDownload(trackId, codec)
+    }
+
+    fun deleteTelegramDownload(song: Song, trackId: String, codec: String) {
+        val songId = song.id.toLongOrNull() ?: return
+        viewModelScope.launch {
+            telegramDownloadManager.deleteDownload(trackId, codec)
+            _telegramTrack.value = telegramDownloadManager.findTrackBySongId(songId)
+        }
     }
 
     fun searchMusicBrainz(song: Song) {
@@ -169,6 +212,21 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     fun getSongLocationInfo(song: Song): SongLocationInfo {
+        if (song.contentUriString.startsWith("tg://", ignoreCase = true)) {
+            val localFile = song.path.takeIf { it.isNotBlank() && File(it).exists() }
+            if (localFile != null) {
+                return SongLocationInfo(
+                    labelRes = R.string.song_info_label_path,
+                    value = localFile,
+                    isCloud = false,
+                )
+            }
+            return SongLocationInfo(
+                labelRes = R.string.song_info_label_provider,
+                value = "Telegram Music Channel",
+                isCloud = true,
+            )
+        }
         return SongLocationInfo(
             labelRes = R.string.song_info_label_path,
             value = song.path,

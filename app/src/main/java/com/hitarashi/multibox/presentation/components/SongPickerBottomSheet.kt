@@ -639,11 +639,12 @@ private fun SongPickerRow(
         Spacer(Modifier.width(16.dp))
         Column {
             Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                song.displayArtist,
+            ArtistLineWithOfflineBadge(
+                text = song.displayArtist,
+                isDownloaded = song.isOfflineDownloaded,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = 13.dp
             )
         }
     }

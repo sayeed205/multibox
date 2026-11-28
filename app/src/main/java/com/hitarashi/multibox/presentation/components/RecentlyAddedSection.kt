@@ -179,12 +179,13 @@ private fun RecentlyAddedSongCard(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            ArtistLineWithOfflineBadge(
                 text = song.displayArtist,
+                isDownloaded = song.isOfflineDownloaded,
                 style = MaterialTheme.typography.bodySmall,
                 color = artistColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                badgeTint = if (isCurrentSong) titleColor else MaterialTheme.colorScheme.primary,
+                iconSize = 12.dp
             )
         }
     }

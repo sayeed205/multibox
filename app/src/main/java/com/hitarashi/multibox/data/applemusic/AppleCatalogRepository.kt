@@ -3,9 +3,12 @@ package com.hitarashi.multibox.data.applemusic
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
+import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.applemusic.TrackCaptionParser
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
@@ -19,10 +22,17 @@ import com.hitarashi.multibox.data.database.SourceType
 import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
 import com.hitarashi.multibox.data.database.toDomainModel
 import com.hitarashi.multibox.data.database.toEntity
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.utils.MultiboxDirectories
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 import javax.inject.Inject
@@ -33,35 +43,69 @@ data class CatalogSyncReport(
     val parsedVariants: Int,
     val cachedHits: Int,
     val fetchedFromApple: Int,
-    val unresolvedTrackIds: Int
+    val unresolvedTrackIds: Int,
+    val removedVariants: Int = 0
 )
 
 /**
- * Coordinates Telegram audio channel scanning, caption JSON parsing (`codec` + `track_id`),
- * Room caching, batched on-device Apple Music catalog scraping, and projection into [MusicDao]
- * so synced tracks appear natively across Home, Songs, Albums, Artists, and Search.
+ * Coordinates Telegram audio channel scanning, live edit/delete reconciliation, caption JSON parsing
+ * (`codec` + `track_id`), Room caching, batched on-device Apple Music catalog scraping, and
+ * projection into [MusicDao] so synced tracks appear natively across Home, Songs, Albums, Artists,
+ * and Search.
  */
 @Singleton
-class AppleCatalogRepository @Inject constructor(
+class AppleCatalogRepository internal constructor(
     private val telegramCatalogGateway: TelegramMediaCatalogGateway,
     private val appleMusicScraper: AppleMusicScraperService,
     private val appleCatalogDao: AppleCatalogDao,
     private val musicDao: MusicDao,
     private val tokenStore: AppleMusicTokenStore,
-    private val codecSupport: PlatformAudioCodecSupport
+    private val codecSupport: PlatformAudioCodecSupport,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val deleteOfflineFile: (String?) -> Boolean,
+    private val localFileExists: (String) -> Boolean
 ) {
+    @Inject
+    constructor(
+        telegramCatalogGateway: TelegramMediaCatalogGateway,
+        appleMusicScraper: AppleMusicScraperService,
+        appleCatalogDao: AppleCatalogDao,
+        musicDao: MusicDao,
+        tokenStore: AppleMusicTokenStore,
+        codecSupport: PlatformAudioCodecSupport,
+        userPreferencesRepository: UserPreferencesRepository
+    ) : this(
+        telegramCatalogGateway = telegramCatalogGateway,
+        appleMusicScraper = appleMusicScraper,
+        appleCatalogDao = appleCatalogDao,
+        musicDao = musicDao,
+        tokenStore = tokenStore,
+        codecSupport = codecSupport,
+        userPreferencesRepository = userPreferencesRepository,
+        deleteOfflineFile = MultiboxDirectories::deleteManagedAudioFile,
+        localFileExists = { path -> File(path).exists() }
+    )
+
+    private val syncMutex = Mutex()
+
+    suspend fun setPreferredCodecAndRefresh(codec: TelegramPreferredCodec) {
+        userPreferencesRepository.setTelegramPreferredCodec(codec)
+        refreshMusicLibraryProjection()
+    }
+
     fun observeCatalogTracks(): Flow<List<AppleMusicTrackWithVariants>> {
         val dolbySupported = codecSupport.supportsDolbyEac3()
         return combine(
             appleCatalogDao.observeCachedTracksWithVariants(),
-            appleCatalogDao.observeAllVariants()
-        ) { enrichedRelations, allVariants ->
+            appleCatalogDao.observeAllVariants(),
+            userPreferencesRepository.telegramPreferredCodecFlow
+        ) { enrichedRelations, allVariants, preferredCodec ->
             val enrichedMap = enrichedRelations.associateBy { it.track.trackId }
             val variantsByTrack = allVariants.groupBy { it.appleTrackId }
             variantsByTrack.keys.map { trackId ->
                 val relation = enrichedMap[trackId]
                 if (relation != null) {
-                    relation.toDomainModel(dolbySupported)
+                    relation.toDomainModel(dolbySupported, preferredCodec)
                 } else {
                     val domainVariants = variantsByTrack[trackId].orEmpty()
                         .map { it.toDomainModel() }
@@ -72,7 +116,8 @@ class AppleCatalogRepository @Inject constructor(
                         variants = domainVariants,
                         preferredVariant = AudioCodecVariantSelector.selectDefault(
                             domainVariants,
-                            dolbySupported
+                            dolbySupported,
+                            preferredCodec
                         )
                     )
                 }
@@ -131,46 +176,196 @@ class AppleCatalogRepository @Inject constructor(
     suspend fun syncTelegramChat(
         chatId: Long,
         chatTitle: String,
-        maxMessages: Int = 300
+        maxMessages: Int = 2_000
     ): Result<CatalogSyncReport> = withContext(Dispatchers.IO) {
-        runCatching {
-            tokenStore.saveSelectedMusicChat(chatId, chatTitle)
-            val messages = telegramCatalogGateway.scanChatAudioMessages(chatId, maxMessages)
-                .getOrThrow()
+        syncMutex.withLock {
+            runCatching {
+                tokenStore.saveSelectedMusicChat(chatId, chatTitle)
+                val scanResult = telegramCatalogGateway.scanChatAudioHistory(chatId, maxMessages)
+                    .getOrThrow()
+                val messages = scanResult.messages
+                val existingForChat = appleCatalogDao.getVariantsForChat(chatId)
+                val existingByTrackCodec = existingForChat.associateBy { it.appleTrackId to it.codec }
+                val scannedMessageIds = messages.map { it.messageId }.toSet()
 
-            val variants = messages.mapNotNull { msg ->
-                val parsed = TrackCaptionParser.parse(msg.caption) ?: return@mapNotNull null
-                TelegramTrackVariantEntity(
-                    appleTrackId = parsed.trackId,
-                    codec = parsed.codec,
-                    telegramChatId = msg.chatId,
-                    telegramMessageId = msg.messageId,
-                    fileId = msg.fileId,
-                    uniqueFileId = msg.uniqueFileId,
-                    fileName = msg.fileName,
-                    mimeType = msg.mimeType,
-                    fileSizeBytes = msg.fileSizeBytes,
-                    durationSec = msg.durationSec,
-                    localPath = null,
-                    addedAt = msg.dateEpochSec * 1000L
+                val variants = messages.mapNotNull { msg ->
+                    val parsed = TrackCaptionParser.parse(msg.caption) ?: return@mapNotNull null
+                    val existingSameVariant = existingByTrackCodec[parsed.trackId to parsed.codec]
+                    val preservedLocalPath = existingSameVariant?.localPath
+                        ?.takeIf { path ->
+                            path.isNotBlank() &&
+                                localFileExists(path) &&
+                                (existingSameVariant.uniqueFileId.isBlank() ||
+                                    existingSameVariant.uniqueFileId == msg.uniqueFileId ||
+                                    existingSameVariant.fileId == msg.fileId)
+                        }
+                    if (existingSameVariant?.localPath != null && preservedLocalPath == null) {
+                        // Underlying audio file changed in the channel edit; remove stale offline file.
+                        deleteOfflineFile(existingSameVariant.localPath)
+                    }
+                    TelegramTrackVariantEntity(
+                        appleTrackId = parsed.trackId,
+                        codec = parsed.codec,
+                        telegramChatId = msg.chatId,
+                        telegramMessageId = msg.messageId,
+                        fileId = msg.fileId,
+                        uniqueFileId = msg.uniqueFileId,
+                        fileName = msg.fileName,
+                        mimeType = msg.mimeType,
+                        fileSizeBytes = msg.fileSizeBytes,
+                        durationSec = msg.durationSec,
+                        localPath = preservedLocalPath,
+                        addedAt = msg.dateEpochSec * 1000L
+                    )
+                }
+
+                // Reconcile edits/deletions within the scanned window (or entire chat when complete).
+                val newKeys = variants.mapTo(HashSet()) { it.appleTrackId to it.codec }
+                val oldestScanned = scanResult.oldestScannedMessageId
+                val removedVariants = existingForChat.filter { old ->
+                    val keyStillActive = (old.appleTrackId to old.codec) in newKeys
+                    if (keyStillActive) return@filter false
+                    when {
+                        // Case 1: message still exists in channel but caption/codec changed or became non-music.
+                        old.telegramMessageId in scannedMessageIds -> true
+                        // Case 2: complete history scanned -> any missing message was deleted from channel.
+                        scanResult.reachedHistoryEnd -> true
+                        // Case 3: within partial scan window -> message inside scanned ID range is gone.
+                        oldestScanned != null && old.telegramMessageId >= oldestScanned -> true
+                        else -> false
+                    }
+                }
+
+                removedVariants.forEach { stale ->
+                    deleteOfflineFile(stale.localPath)
+                    appleCatalogDao.deleteVariant(stale.appleTrackId, stale.codec)
+                }
+
+                if (variants.isNotEmpty()) {
+                    appleCatalogDao.upsertVariants(variants)
+                }
+                if (removedVariants.isNotEmpty()) {
+                    appleCatalogDao.deleteOrphanAppleTracks()
+                }
+
+                val distinctTrackIds = variants.map { it.appleTrackId }.distinct()
+                val (fetchedCount, unresolvedCount, cachedHits) = fetchMissingMetadata(distinctTrackIds)
+                refreshMusicLibraryProjection()
+
+                CatalogSyncReport(
+                    scannedMessages = messages.size,
+                    parsedVariants = variants.size,
+                    cachedHits = cachedHits,
+                    fetchedFromApple = fetchedCount,
+                    unresolvedTrackIds = unresolvedCount,
+                    removedVariants = removedVariants.size
                 )
             }
+        }
+    }
 
-            if (variants.isNotEmpty()) {
-                appleCatalogDao.upsertVariants(variants)
+    /**
+     * Reconciles a live TDLib [TelegramChannelMutation] (channel message deletion or content/caption edit).
+     * Under strict-mirror mode, deleted or de-cataloged posts also remove their downloaded offline files.
+     */
+    suspend fun applyChannelMutation(mutation: TelegramChannelMutation): Boolean = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            when (mutation) {
+                is TelegramChannelMutation.Deleted -> {
+                    val ids = mutation.messageIds.distinct()
+                    if (ids.isEmpty()) return@withLock false
+                    val existing = ids.chunked(900)
+                        .flatMap { chunk -> appleCatalogDao.getVariantsByMessages(mutation.chatId, chunk) }
+                    if (existing.isEmpty()) return@withLock false
+
+                    existing.forEach { variant ->
+                        deleteOfflineFile(variant.localPath)
+                    }
+                    ids.chunked(900).forEach { chunk ->
+                        appleCatalogDao.deleteVariantsByMessages(mutation.chatId, chunk)
+                    }
+                    appleCatalogDao.deleteOrphanAppleTracks()
+                    refreshMusicLibraryProjection()
+                    Timber.i(
+                        "Reconciled %d deleted channel post(s) for chat=%d",
+                        existing.size,
+                        mutation.chatId
+                    )
+                    true
+                }
+
+                is TelegramChannelMutation.Edited -> {
+                    val existingForMsg = appleCatalogDao.getVariantsByMessages(
+                        chatId = mutation.chatId,
+                        messageIds = listOf(mutation.messageId)
+                    )
+                    val audioMsg = mutation.audioMessage
+                    val parsed = audioMsg?.let { TrackCaptionParser.parse(it.caption) }
+
+                    if (audioMsg == null || parsed == null) {
+                        if (existingForMsg.isEmpty()) return@withLock false
+                        existingForMsg.forEach { stale -> deleteOfflineFile(stale.localPath) }
+                        appleCatalogDao.deleteVariantsByMessages(mutation.chatId, listOf(mutation.messageId))
+                        appleCatalogDao.deleteOrphanAppleTracks()
+                        refreshMusicLibraryProjection()
+                        return@withLock true
+                    }
+
+                    val matchingExisting = existingForMsg.firstOrNull {
+                        it.appleTrackId == parsed.trackId && it.codec == parsed.codec
+                    }
+                    // Delete any prior variant identity tied to this message if trackId or codec changed.
+                    existingForMsg
+                        .filterNot { it.appleTrackId == parsed.trackId && it.codec == parsed.codec }
+                        .forEach { old ->
+                            deleteOfflineFile(old.localPath)
+                            appleCatalogDao.deleteVariant(old.appleTrackId, old.codec)
+                        }
+
+                    val preservedLocalPath = matchingExisting?.localPath?.takeIf { path ->
+                        path.isNotBlank() &&
+                            localFileExists(path) &&
+                            (matchingExisting.uniqueFileId.isBlank() ||
+                                matchingExisting.uniqueFileId == audioMsg.uniqueFileId ||
+                                matchingExisting.fileId == audioMsg.fileId)
+                    }
+                    if (matchingExisting?.localPath != null && preservedLocalPath == null) {
+                        deleteOfflineFile(matchingExisting.localPath)
+                    }
+
+                    appleCatalogDao.upsertVariants(
+                        listOf(
+                            TelegramTrackVariantEntity(
+                                appleTrackId = parsed.trackId,
+                                codec = parsed.codec,
+                                telegramChatId = mutation.chatId,
+                                telegramMessageId = mutation.messageId,
+                                fileId = audioMsg.fileId,
+                                uniqueFileId = audioMsg.uniqueFileId,
+                                fileName = audioMsg.fileName,
+                                mimeType = audioMsg.mimeType,
+                                fileSizeBytes = audioMsg.fileSizeBytes,
+                                durationSec = audioMsg.durationSec,
+                                localPath = preservedLocalPath,
+                                addedAt = matchingExisting?.addedAt ?: (audioMsg.dateEpochSec * 1000L)
+                            )
+                        )
+                    )
+                    if (existingForMsg.any { it.appleTrackId != parsed.trackId }) {
+                        appleCatalogDao.deleteOrphanAppleTracks()
+                    }
+                    fetchMissingMetadata(listOf(parsed.trackId))
+                    refreshMusicLibraryProjection()
+                    Timber.i(
+                        "Reconciled edited channel post chat=%d msg=%d -> track=%s codec=%s",
+                        mutation.chatId,
+                        mutation.messageId,
+                        parsed.trackId,
+                        parsed.codec
+                    )
+                    true
+                }
             }
-
-            val distinctTrackIds = variants.map { it.appleTrackId }.distinct()
-            val (fetchedCount, unresolvedCount, cachedHits) = fetchMissingMetadata(distinctTrackIds)
-            refreshMusicLibraryProjection()
-
-            CatalogSyncReport(
-                scannedMessages = messages.size,
-                parsedVariants = variants.size,
-                cachedHits = cachedHits,
-                fetchedFromApple = fetchedCount,
-                unresolvedTrackIds = unresolvedCount
-            )
         }
     }
 
@@ -225,6 +420,7 @@ class AppleCatalogRepository @Inject constructor(
         val metaByTrackId = enrichedRelations.associate { it.track.trackId to it.track }
         val selectedChatTitle = tokenStore.getSelectedMusicChat()?.second ?: "Telegram Music"
         val dolbySupported = codecSupport.supportsDolbyEac3()
+        val preferredCodec = userPreferencesRepository.telegramPreferredCodecFlow.first()
 
         val songsToUpsert = mutableListOf<SongEntity>()
         val albumsById = LinkedHashMap<Long, AlbumEntity>()
@@ -233,8 +429,15 @@ class AppleCatalogRepository @Inject constructor(
 
         allVariants.groupBy { it.appleTrackId }.forEach { (trackId, variantEntities) ->
             val domainVariants = variantEntities.map { it.toDomainModel() }
-            val preferred = AudioCodecVariantSelector.selectDefault(domainVariants, dolbySupported)
-                ?: return@forEach
+            val preferred = AudioCodecVariantSelector.selectPreferredForPlayback(
+                variants = domainVariants,
+                dolbySupported = dolbySupported,
+                preferredCodec = preferredCodec,
+                isLocalFileAvailable = localFileExists
+            ) ?: return@forEach
+            val validLocalPath = preferred.localPath
+                ?.takeIf { it.isNotBlank() && localFileExists(it) }
+                .orEmpty()
             val meta = metaByTrackId[trackId]?.toDomainModel()
 
             val title = meta?.title?.takeIf { it.isNotBlank() }
@@ -301,7 +504,7 @@ class AppleCatalogRepository @Inject constructor(
                 albumArtUriString = artworkUrl,
                 duration = durationMs,
                 genre = genre,
-                filePath = preferred.localPath ?: "",
+                filePath = validLocalPath,
                 parentDirectoryPath = "",
                 isFavorite = existing?.isFavorite ?: false,
                 lyrics = existing?.lyrics,

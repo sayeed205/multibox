@@ -4,8 +4,10 @@ import com.hitarashi.multibox.core.model.telegram.BotHandshakeConfigParser
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.ParsedBotConnectReply
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
 import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
@@ -46,6 +48,36 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 previewText = preview
             )
         }
+
+    override val channelMutations: Flow<TelegramChannelMutation> = authGateway.updates
+        .mapNotNull { update ->
+            when (update) {
+                is TdApi.UpdateDeleteMessages -> {
+                    if (!update.isPermanent || update.fromCache) return@mapNotNull null
+                    val ids = update.messageIds?.toList().orEmpty()
+                    if (ids.isEmpty()) return@mapNotNull null
+                    TelegramChannelMutation.Deleted(chatId = update.chatId, messageIds = ids)
+                }
+                is TdApi.UpdateMessageContent -> {
+                    val audio = extractAudioFromContent(
+                        chatId = update.chatId,
+                        messageId = update.messageId,
+                        dateEpochSec = System.currentTimeMillis() / 1000L,
+                        content = update.newContent
+                    )
+                    TelegramChannelMutation.Edited(
+                        chatId = update.chatId,
+                        messageId = update.messageId,
+                        audioMessage = audio
+                    )
+                }
+                else -> null
+            }
+        }
+
+    override val fileStreamUpdates: Flow<TelegramFileStreamState> = authGateway.updates
+        .filterIsInstance<TdApi.UpdateFile>()
+        .mapNotNull { update -> update.file?.toStreamState() }
 
     override suspend fun listChats(limit: Int): Result<List<TelegramChatSummary>> =
         withContext(Dispatchers.IO) {
@@ -193,11 +225,19 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     override suspend fun scanChatAudioMessages(
         chatId: Long,
         maxMessages: Int
-    ): Result<List<TelegramCatalogAudioMessage>> = withContext(Dispatchers.IO) {
+    ): Result<List<TelegramCatalogAudioMessage>> =
+        scanChatAudioHistory(chatId, maxMessages).map { it.messages }
+
+    override suspend fun scanChatAudioHistory(
+        chatId: Long,
+        maxMessages: Int
+    ): Result<TelegramAudioScanResult> = withContext(Dispatchers.IO) {
         runCatching {
             val collected = mutableListOf<TelegramCatalogAudioMessage>()
             var fromMessageId = 0L
-            var remaining = maxMessages.coerceIn(1, 1000)
+            var remaining = maxMessages.coerceIn(1, 10_000)
+            var reachedHistoryEnd = false
+            var oldestSeenMessageId: Long? = null
 
             while (remaining > 0) {
                 val pageLimit = minOf(remaining, 100)
@@ -205,18 +245,33 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     TdApi.GetChatHistory(chatId, fromMessageId, 0, pageLimit, false)
                 )
                 val msgs = page.messages
-                if (msgs.isNullOrEmpty()) break
+                if (msgs.isNullOrEmpty()) {
+                    reachedHistoryEnd = true
+                    break
+                }
 
                 msgs.forEach { msg ->
+                    oldestSeenMessageId = oldestSeenMessageId?.let { minOf(it, msg.id) } ?: msg.id
                     extractAudioMessage(chatId, msg)?.let(collected::add)
                 }
 
                 val oldestId = msgs.last().id
-                if (oldestId == fromMessageId || msgs.size < pageLimit) break
+                if (oldestId == fromMessageId) {
+                    reachedHistoryEnd = true
+                    break
+                }
+                if (msgs.size < pageLimit) {
+                    reachedHistoryEnd = true
+                    break
+                }
                 fromMessageId = oldestId
                 remaining -= msgs.size
             }
-            collected
+            TelegramAudioScanResult(
+                messages = collected,
+                reachedHistoryEnd = reachedHistoryEnd,
+                oldestScannedMessageId = oldestSeenMessageId
+            )
         }
     }
 
@@ -328,6 +383,16 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 )
             ).toStreamState()
         }
+    }
+
+    override suspend fun cancelFileDownload(fileId: Int): Boolean = withContext(Dispatchers.IO) {
+        if (fileId <= 0) return@withContext false
+        runCatching {
+            authGateway.sendRequest<TdApi.Ok>(
+                TdApi.CancelDownloadFile(fileId, false)
+            )
+            true
+        }.getOrDefault(false)
     }
 
     override suspend fun awaitFileBytes(
@@ -566,24 +631,37 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         return raw.trim().takeIf { it.isNotEmpty() }?.take(140)
     }
 
-    private fun extractAudioMessage(chatId: Long, msg: TdApi.Message): TelegramCatalogAudioMessage? {
-        return when (val content = msg.content) {
+    private fun extractAudioMessage(chatId: Long, msg: TdApi.Message): TelegramCatalogAudioMessage? =
+        extractAudioFromContent(
+            chatId = chatId,
+            messageId = msg.id,
+            dateEpochSec = msg.date.toLong(),
+            content = msg.content
+        )
+
+    private fun extractAudioFromContent(
+        chatId: Long,
+        messageId: Long,
+        dateEpochSec: Long,
+        content: TdApi.MessageContent?
+    ): TelegramCatalogAudioMessage? {
+        return when (content) {
             is TdApi.MessageAudio -> {
                 val audio = content.audio ?: return null
                 val file = audio.audio ?: return null
                 TelegramCatalogAudioMessage(
                     chatId = chatId,
-                    messageId = msg.id,
+                    messageId = messageId,
                     fileId = file.id,
                     uniqueFileId = file.remote?.uniqueId.orEmpty(),
                     fileName = audio.fileName.orEmpty().ifBlank {
-                        audio.title.orEmpty().ifBlank { "track_${msg.id}.m4a" }
+                        audio.title.orEmpty().ifBlank { "track_${messageId}.m4a" }
                     },
                     mimeType = audio.mimeType,
                     fileSizeBytes = maxOf(file.size, file.expectedSize),
                     durationSec = audio.duration,
                     caption = content.caption?.text.orEmpty(),
-                    dateEpochSec = msg.date.toLong()
+                    dateEpochSec = dateEpochSec
                 )
             }
             is TdApi.MessageDocument -> {
@@ -594,15 +672,15 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 }
                 TelegramCatalogAudioMessage(
                     chatId = chatId,
-                    messageId = msg.id,
+                    messageId = messageId,
                     fileId = file.id,
                     uniqueFileId = file.remote?.uniqueId.orEmpty(),
-                    fileName = doc.fileName.orEmpty().ifBlank { "track_${msg.id}" },
+                    fileName = doc.fileName.orEmpty().ifBlank { "track_${messageId}" },
                     mimeType = doc.mimeType,
                     fileSizeBytes = maxOf(file.size, file.expectedSize),
                     durationSec = 0,
                     caption = content.caption?.text.orEmpty(),
-                    dateEpochSec = msg.date.toLong()
+                    dateEpochSec = dateEpochSec
                 )
             }
             else -> null

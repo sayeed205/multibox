@@ -15,6 +15,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.hitarashi.multibox.data.database.AlbumEntity
+import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.ArtistEntity
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.SongArtistCrossRef
@@ -124,6 +125,7 @@ constructor(
         @Assisted appContext: Context,
         @Assisted workerParams: WorkerParameters,
         private val musicDao: MusicDao,
+        private val appleCatalogDao: AppleCatalogDao,
         private val userPreferencesRepository: UserPreferencesRepository,
         private val lyricsRepository: LyricsRepository,
         private val artistImageRepository: ArtistImageRepository,
@@ -245,10 +247,17 @@ constructor(
                     // point may be missing from this run and gets a follow-up sync.
                     localLibraryChangeTracker.onLocalScanStarted()
 
+                    val excludedTelegramPaths = appleCatalogDao.getDownloadedLocalPaths()
+                        .mapNotNullTo(HashSet()) { path -> normalizeSyncDedupPath(path) }
+
                     var hasUnindexedSongs = false
                     if (syncMode != SyncMode.REBUILD) {
                         val localSongIds = musicDao.getAllMediaStoreSongIds().toHashSet()
-                        val mediaStoreIds = fetchMediaStoreIds(directoryResolver, restrictToMultiboxDir)
+                        val mediaStoreIds = fetchMediaStoreIds(
+                            directoryResolver = directoryResolver,
+                            restrictToMultiboxDir = restrictToMultiboxDir,
+                            excludedPaths = excludedTelegramPaths
+                        )
                         hasUnindexedSongs = mediaStoreIds.any { it !in localSongIds }
 
                         val deletedIds = localSongIds - mediaStoreIds
@@ -313,6 +322,7 @@ constructor(
                         syncPlan.forceMetadata,
                         directoryResolver,
                         restrictToMultiboxDir,
+                        excludedTelegramPaths,
                         syncPlan.forceProcessAll,
                         syncPlan.resetExistingLocalData,
                         metadataCharsetRepairPending,
@@ -859,6 +869,7 @@ constructor(
             forceMetadata: Boolean,
             directoryResolver: DirectoryRuleResolver,
             restrictToMultiboxDir: Boolean,
+            excludedPaths: Set<String>,
             forceProcessAll: Boolean,
             resetExistingLocalData: Boolean,
             metadataCharsetRepairPending: Boolean,
@@ -943,6 +954,10 @@ constructor(
                     while (cursor.moveToNext()) {
                         try {
                             val data = cursor.getString(dataCol) ?: continue
+                            val normalizedDataPath = normalizeSyncDedupPath(data)
+                            if (normalizedDataPath != null && normalizedDataPath in excludedPaths) {
+                                continue
+                            }
                             val lastSlash = data.lastIndexOf('/')
                             if (lastSlash > 0) {
                                 val normalizedParent = data.substring(0, lastSlash)
@@ -1245,7 +1260,8 @@ constructor(
      */
     private fun fetchMediaStoreIds(
         directoryResolver: DirectoryRuleResolver,
-        restrictToMultiboxDir: Boolean
+        restrictToMultiboxDir: Boolean,
+        excludedPaths: Set<String>
     ): Set<Long> {
         val ids = mutableSetOf<Long>()
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA)
@@ -1263,6 +1279,10 @@ constructor(
             while (cursor.moveToNext()) {
                 val data = cursor.getString(dataCol)
                 if (data != null) {
+                    val normalizedDataPath = normalizeSyncDedupPath(data)
+                    if (normalizedDataPath != null && normalizedDataPath in excludedPaths) {
+                        continue
+                    }
                     val parentPath = File(data).parent
                     if (parentPath != null && directoryResolver.isBlocked(File(parentPath).absolutePath)) {
                         continue
@@ -1272,6 +1292,13 @@ constructor(
             }
         } ?: error("Unable to query MediaStore audio IDs")
         return ids
+    }
+
+    private fun normalizeSyncDedupPath(rawPath: String?): String? {
+        if (rawPath.isNullOrBlank()) return null
+        return runCatching { File(rawPath).canonicalPath }.getOrElse { File(rawPath).absolutePath }
+            .replace('\\', '/')
+            .lowercase(Locale.ROOT)
     }
 
     companion object {

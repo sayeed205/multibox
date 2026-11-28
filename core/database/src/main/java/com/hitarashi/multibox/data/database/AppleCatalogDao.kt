@@ -28,6 +28,33 @@ interface AppleCatalogDao {
     @Query("UPDATE telegram_track_variants SET local_path = :localPath WHERE apple_track_id = :trackId AND codec = :codec")
     suspend fun updateVariantLocalPath(trackId: String, codec: String, localPath: String)
 
+    @Query("UPDATE telegram_track_variants SET local_path = NULL WHERE apple_track_id = :trackId AND codec = :codec")
+    suspend fun clearVariantLocalPath(trackId: String, codec: String)
+
+    @Query("UPDATE telegram_track_variants SET local_path = NULL WHERE local_path IS NOT NULL")
+    suspend fun clearAllLocalPaths()
+
+    @Query("SELECT local_path FROM telegram_track_variants WHERE local_path IS NOT NULL AND local_path != ''")
+    suspend fun getDownloadedLocalPaths(): List<String>
+
+    @Query("SELECT local_path FROM telegram_track_variants WHERE local_path IS NOT NULL AND local_path != ''")
+    fun observeDownloadedLocalPaths(): Flow<List<String>>
+
+    @Query("SELECT * FROM telegram_track_variants WHERE telegram_chat_id = :chatId")
+    suspend fun getVariantsForChat(chatId: Long): List<TelegramTrackVariantEntity>
+
+    @Query("SELECT * FROM telegram_track_variants WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
+    suspend fun getVariantsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramTrackVariantEntity>
+
+    @Query("DELETE FROM telegram_track_variants WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
+    suspend fun deleteVariantsByMessages(chatId: Long, messageIds: List<Long>)
+
+    @Query("DELETE FROM telegram_track_variants WHERE apple_track_id = :trackId AND codec = :codec")
+    suspend fun deleteVariant(trackId: String, codec: String)
+
+    @Query("DELETE FROM apple_tracks WHERE track_id NOT IN (SELECT DISTINCT apple_track_id FROM telegram_track_variants)")
+    suspend fun deleteOrphanAppleTracks()
+
     @Transaction
     @Query("SELECT * FROM apple_tracks ORDER BY title COLLATE NOCASE ASC")
     fun observeCachedTracksWithVariants(): Flow<List<AppleTrackWithVariantsRelation>>

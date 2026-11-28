@@ -110,23 +110,87 @@ object TrackCaptionParser {
     }
 }
 
+enum class TelegramPreferredCodec(
+    val storageKey: String,
+    val label: String,
+    val shortLabel: String
+) {
+    AUTO("auto", "Auto (Device Best)", "Auto"),
+    ALAC("alac", "ALAC Lossless", "ALAC"),
+    AAC("aac", "AAC High Quality", "AAC"),
+    EC3("ec-3", "Dolby Atmos (E-AC-3)", "Atmos");
+
+    companion object {
+        fun fromStorageKey(key: String?): TelegramPreferredCodec =
+            entries.firstOrNull { it.storageKey.equals(key?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
 /**
- * Selects the optimal playback/download variant matching device capability:
- * `ec-3` (iff Dolby E-AC-3 supported natively) -> `alac` -> `aac`.
+ * Selects the optimal playback/download variant matching device capability and user codec preference.
  */
 object AudioCodecVariantSelector {
     private val DOLBY_CODECS = setOf("ec-3", "e-ac-3", "dolby", "dolby-atmos", "atmos")
 
     fun selectDefault(
         variants: List<AppleMusicAudioVariant>,
-        dolbySupported: Boolean
+        dolbySupported: Boolean,
+        preferredCodec: TelegramPreferredCodec = TelegramPreferredCodec.AUTO
     ): AppleMusicAudioVariant? {
+        if (variants.isEmpty()) return null
+        when (preferredCodec) {
+            TelegramPreferredCodec.ALAC -> {
+                variants.firstOrNull { normalizeKey(it.codec) == "alac" }?.let { return it }
+            }
+            TelegramPreferredCodec.AAC -> {
+                variants.firstOrNull { normalizeKey(it.codec) == "aac" }?.let { return it }
+            }
+            TelegramPreferredCodec.EC3 -> {
+                if (dolbySupported) {
+                    variants.firstOrNull { isDolbyCodec(it.codec) }?.let { return it }
+                }
+            }
+            TelegramPreferredCodec.AUTO -> Unit
+        }
         return variants
             .asSequence()
             .filterNot { !dolbySupported && isDolbyCodec(it.codec) }
             .maxByOrNull { preferenceScore(it.codec) }
             ?: variants.maxByOrNull { preferenceScore(it.codec) }
     }
+
+    /**
+     * Selects the best playable variant, prioritizing an already-downloaded variant when one matches
+     * the user's codec preference (or any valid offline download when [preferredCodec] is [TelegramPreferredCodec.AUTO]).
+     */
+    fun selectPreferredForPlayback(
+        variants: List<AppleMusicAudioVariant>,
+        dolbySupported: Boolean,
+        preferredCodec: TelegramPreferredCodec = TelegramPreferredCodec.AUTO,
+        isLocalFileAvailable: (String) -> Boolean = { true }
+    ): AppleMusicAudioVariant? {
+        val offline = variants.filter { path ->
+            val local = path.localPath?.takeIf { it.isNotBlank() } ?: return@filter false
+            isLocalFileAvailable(local)
+        }
+        if (offline.isNotEmpty()) {
+            val matchingOffline = selectDefault(offline, dolbySupported, preferredCodec)
+            if (matchingOffline != null &&
+                (preferredCodec == TelegramPreferredCodec.AUTO || matchesPreference(matchingOffline.codec, preferredCodec))
+            ) {
+                return matchingOffline
+            }
+        }
+        return selectDefault(variants, dolbySupported, preferredCodec)
+    }
+
+    fun matchesPreference(codec: String, preferredCodec: TelegramPreferredCodec): Boolean =
+        when (preferredCodec) {
+            TelegramPreferredCodec.AUTO -> true
+            TelegramPreferredCodec.ALAC -> normalizeKey(codec) == "alac"
+            TelegramPreferredCodec.AAC -> normalizeKey(codec) == "aac"
+            TelegramPreferredCodec.EC3 -> isDolbyCodec(codec)
+        }
 
     fun isDolbyCodec(codec: String): Boolean = normalizeKey(codec) in DOLBY_CODECS
 

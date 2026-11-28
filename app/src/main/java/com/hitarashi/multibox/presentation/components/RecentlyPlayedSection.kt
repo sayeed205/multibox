@@ -329,12 +329,13 @@ private fun RecentlyPlayedPill(
                     overflow = TextOverflow.Ellipsis,
                     color = titleColor
                 )
-                Text(
+                ArtistLineWithOfflineBadge(
                     text = item.song.displayArtist,
+                    isDownloaded = item.song.isOfflineDownloaded,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = artistColor
+                    color = artistColor,
+                    badgeTint = titleColor.copy(alpha = 0.9f),
+                    iconSize = 12.dp
                 )
             }
         }

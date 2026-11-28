@@ -88,6 +88,7 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.presentation.components.AlbumArtCollage
+import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.presentation.components.BetaInfoBottomSheet
 import com.hitarashi.multibox.presentation.components.ChangelogBottomSheet
 import com.hitarashi.multibox.presentation.components.DailyMixSection
@@ -1000,6 +1001,7 @@ fun SongListItemFavs(
     albumArtUrl: String?,
     isPlaying: Boolean,
     isCurrentSong: Boolean,
+    isDownloaded: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1042,10 +1044,12 @@ fun SongListItemFavs(
                         color = contentColor,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = artist, style = MaterialTheme.typography.bodyMedium,
+                    ArtistLineWithOfflineBadge(
+                        text = artist,
+                        isDownloaded = isDownloaded,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = contentColor.copy(alpha = 0.7f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        badgeTint = if (isCurrentSong) contentColor else colors.primary
                     )
                 }
             }
@@ -1086,6 +1090,7 @@ fun SongListItemFavsWrapper(
         albumArtUrl = song.albumArtUriString,
         isPlaying = stablePlayerState.isPlaying,
         isCurrentSong = song.id == stablePlayerState.currentSong?.id,
+        isDownloaded = song.isOfflineDownloaded,
         onClick = onClick
     )
 }

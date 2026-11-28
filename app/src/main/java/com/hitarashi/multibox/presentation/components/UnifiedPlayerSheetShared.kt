@@ -142,16 +142,30 @@ internal fun MiniPlayerContentInternal(
                 gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
                 canScroll = canScroll
             )
-            AutoScrollingText(
-                text = if (isPreparingPlayback) {
-                    stringResource(R.string.mini_player_loading_audio)
-                } else {
-                    song.displayArtist
-                },
-                style = artistStyle,
-                gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
-                canScroll = canScroll
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (!isPreparingPlayback && song.isOfflineDownloaded) {
+                    OfflineSongIcon(
+                        isDownloaded = true,
+                        size = 13.dp,
+                        tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                AutoScrollingText(
+                    text = if (isPreparingPlayback) {
+                        stringResource(R.string.mini_player_loading_audio)
+                    } else {
+                        song.displayArtist
+                    },
+                    style = artistStyle,
+                    gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
+                    canScroll = canScroll,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
         Spacer(modifier = Modifier.width(8.dp))
 

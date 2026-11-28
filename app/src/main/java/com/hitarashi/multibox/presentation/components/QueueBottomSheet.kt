@@ -1896,11 +1896,12 @@ fun SaveQueueAsPlaylistSheet(
                                 Spacer(Modifier.width(16.dp))
                                 Column {
                                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        song.displayArtist,
+                                    ArtistLineWithOfflineBadge(
+                                        text = song.displayArtist,
+                                        isDownloaded = song.isOfflineDownloaded,
                                         style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        iconSize = 13.dp
                                     )
                                 }
                             }
@@ -2128,10 +2129,12 @@ fun QueuePlaylistSongItem(
                             fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.Normal,
                             style = MaterialTheme.typography.bodyLarge
                         )
-                        Text(
-                            song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        ArtistLineWithOfflineBadge(
+                            text = song.displayArtist,
+                            isDownloaded = song.isOfflineDownloaded,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                            color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                            badgeTint = if (isCurrentSong) colors.primary else colors.primary
                         )
                     }
 

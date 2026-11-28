@@ -204,6 +204,9 @@ object MediaItemBuilder {
         mimeType: String?
     ): Uri? {
         val normalizedPath = filePath?.takeIf { it.startsWith("/") } ?: return null
+        if (contentUriString.startsWith("tg://", ignoreCase = true) && File(normalizedPath).exists()) {
+            return Uri.fromFile(File(normalizedPath))
+        }
         if (!shouldPreferDirectLocalFileUri(contentUriString, normalizedPath, mimeType)) {
             return null
         }
@@ -217,6 +220,9 @@ object MediaItemBuilder {
         mimeType: String?
     ): Boolean {
         val normalizedPath = filePath?.takeIf { it.startsWith("/") } ?: return false
+        if (contentUriString.startsWith("tg://", ignoreCase = true)) {
+            return true
+        }
         if (!LocalArtworkUri.isLikelyLocalMedia(contentUriString)) {
             return false
         }

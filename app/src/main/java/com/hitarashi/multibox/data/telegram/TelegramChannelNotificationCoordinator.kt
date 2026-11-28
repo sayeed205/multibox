@@ -16,6 +16,7 @@ import com.hitarashi.multibox.R
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
@@ -27,7 +28,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +47,10 @@ private sealed interface TelegramCoordinatorEvent {
     data class BotSyncSignal(
         val bot: TelegramBotSummary,
         val messageId: Long
+    ) : TelegramCoordinatorEvent
+
+    data class ChannelMutation(
+        val mutation: TelegramChannelMutation
     ) : TelegramCoordinatorEvent
 }
 
@@ -93,18 +100,30 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                         }
 
                         val byChatId = binding.channels.associateBy { it.chatId }
+                        val musicChatIds = binding.channels
+                            .filter { it.purpose == TelegramChannelPurpose.MUSIC }
+                            .mapTo(HashSet()) { it.chatId }
                         val botChatId = binding.bot.chatId
-                        telegramGateway.incomingNewMessages.mapNotNull { msg ->
-                            if (botChatId != null &&
-                                msg.chatId == botChatId &&
-                                msg.previewText.startsWith(SYNC_NEEDED_SIGNAL)
-                            ) {
-                                TelegramCoordinatorEvent.BotSyncSignal(binding.bot, msg.messageId)
-                            } else {
-                                val channel = byChatId[msg.chatId] ?: return@mapNotNull null
-                                TelegramCoordinatorEvent.ChannelPost(channel, msg)
+                        merge(
+                            telegramGateway.incomingNewMessages.mapNotNull { msg ->
+                                if (botChatId != null &&
+                                    msg.chatId == botChatId &&
+                                    msg.previewText.startsWith(SYNC_NEEDED_SIGNAL)
+                                ) {
+                                    TelegramCoordinatorEvent.BotSyncSignal(binding.bot, msg.messageId)
+                                } else {
+                                    val channel = byChatId[msg.chatId] ?: return@mapNotNull null
+                                    TelegramCoordinatorEvent.ChannelPost(channel, msg)
+                                }
+                            },
+                            telegramGateway.channelMutations.mapNotNull { mutation ->
+                                if (mutation.chatId in musicChatIds) {
+                                    TelegramCoordinatorEvent.ChannelMutation(mutation)
+                                } else {
+                                    null
+                                }
                             }
-                        }
+                        )
                     }
                 }
                 .collect { event ->
@@ -114,6 +133,13 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                         }
                         is TelegramCoordinatorEvent.ChannelPost -> {
                             handleIncomingChannelPost(event.channel, event.message)
+                        }
+                        is TelegramCoordinatorEvent.ChannelMutation -> {
+                            runCatching {
+                                appleCatalogRepository.applyChannelMutation(event.mutation)
+                            }.onFailure { err ->
+                                Timber.w(err, "Failed reconciling channel mutation")
+                            }
                         }
                     }
                 }

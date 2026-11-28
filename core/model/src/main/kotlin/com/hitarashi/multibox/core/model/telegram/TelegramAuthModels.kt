@@ -148,6 +148,31 @@ data class TelegramIncomingChannelMessage(
     val previewText: String
 )
 
+/**
+ * Live mutation observed from TDLib for an existing channel post (caption/content edit or
+ * permanent server-side deletion).
+ */
+sealed interface TelegramChannelMutation {
+    val chatId: Long
+
+    data class Deleted(
+        override val chatId: Long,
+        val messageIds: List<Long>
+    ) : TelegramChannelMutation
+
+    data class Edited(
+        override val chatId: Long,
+        val messageId: Long,
+        val audioMessage: TelegramCatalogAudioMessage?
+    ) : TelegramChannelMutation
+}
+
+data class TelegramAudioScanResult(
+    val messages: List<TelegramCatalogAudioMessage>,
+    val reachedHistoryEnd: Boolean,
+    val oldestScannedMessageId: Long? = messages.minOfOrNull { it.messageId }
+)
+
 data class TelegramFileStreamState(
     val fileId: Int,
     val totalSize: Long,
@@ -271,8 +296,22 @@ interface TelegramMediaCatalogGateway {
     val incomingNewMessages: Flow<TelegramIncomingChannelMessage>
         get() = emptyFlow()
 
+    val channelMutations: Flow<TelegramChannelMutation>
+        get() = emptyFlow()
+
+    val fileStreamUpdates: Flow<TelegramFileStreamState>
+        get() = emptyFlow()
+
     suspend fun listChats(limit: Int = 50): Result<List<TelegramChatSummary>>
     suspend fun scanChatAudioMessages(chatId: Long, maxMessages: Int = 200): Result<List<TelegramCatalogAudioMessage>>
+
+    suspend fun scanChatAudioHistory(chatId: Long, maxMessages: Int = 2_000): Result<TelegramAudioScanResult> =
+        scanChatAudioMessages(chatId, maxMessages).map { messages ->
+            TelegramAudioScanResult(
+                messages = messages,
+                reachedHistoryEnd = messages.size < maxMessages
+            )
+        }
 
     suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> = Result.success(emptyList())
 
@@ -306,6 +345,8 @@ interface TelegramMediaCatalogGateway {
         offset: Long
     ): Result<TelegramFileStreamState> =
         Result.failure(UnsupportedOperationException("Progressive file streaming is unavailable."))
+
+    suspend fun cancelFileDownload(fileId: Int): Boolean = false
 
     suspend fun awaitFileBytes(
         fileId: Int,

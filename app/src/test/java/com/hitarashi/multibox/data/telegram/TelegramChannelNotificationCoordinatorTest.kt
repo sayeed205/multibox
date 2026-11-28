@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
@@ -35,6 +36,7 @@ class TelegramChannelNotificationCoordinatorTest {
             every { checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_DENIED
         }
         val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 4)
+        val mutationFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 4)
         val bot = TelegramBotSummary(100L, 500L, "Multibox Bot", "multibox_bot")
         val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Multibox - Music")
         val moviesChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.MOVIES, "Multibox - Movies")
@@ -45,6 +47,7 @@ class TelegramChannelNotificationCoordinatorTest {
 
         val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxUnitFun = true) {
             every { incomingNewMessages } returns incomingFlow
+            every { channelMutations } returns mutationFlow
             coEvery { fetchRecentIncomingTexts(500L, 10) } returns emptyList()
             coEvery { deleteChatMessages(any(), any()) } returns true
         }
@@ -86,6 +89,13 @@ class TelegramChannelNotificationCoordinatorTest {
         testScheduler.advanceUntilIdle()
 
         coVerify { repo.syncTelegramChat(-100111L, "Multibox - Music") }
+
+        // Simulate live channel post deletion and verify strict-mirror mutation forwarding
+        val deletion = TelegramChannelMutation.Deleted(-100111L, listOf(99L))
+        mutationFlow.emit(deletion)
+        testScheduler.advanceUntilIdle()
+
+        coVerify { repo.applyChannelMutation(deletion) }
         scope.cancel()
     }
 }

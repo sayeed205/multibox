@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.presentation.components.SmartImage
 import com.hitarashi.multibox.presentation.components.SmartImageListTargetSize
 import com.hitarashi.multibox.utils.formatDuration
@@ -78,16 +79,16 @@ fun ExpressiveSongListItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
+                ArtistLineWithOfflineBadge(
                     text = stringResource(
                         R.string.presentation_batch_g_list_song_artist_album,
                         song.displayArtist,
                         song.album
                     ),
+                    isDownloaded = song.isOfflineDownloaded,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    badgeTint = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
                 )
             }
 

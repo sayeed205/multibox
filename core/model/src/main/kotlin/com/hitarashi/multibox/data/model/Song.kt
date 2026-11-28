@@ -52,6 +52,13 @@ data class Song(
             ?: artists.firstOrNull()
             ?: ArtistRef(id = artistId, name = artist, isPrimary = true)
 
+    val isTelegramTrack: Boolean
+        get() = contentUriString.startsWith("tg://", ignoreCase = true)
+
+    /** True when this cloud/catalog track also has a downloaded offline copy referenced by [path]. */
+    val isOfflineDownloaded: Boolean
+        get() = isTelegramTrack && path.isNotBlank()
+
     companion object {
         fun emptySong(): Song {
             return Song(

@@ -544,7 +544,14 @@ private fun MixPreviewList(
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)), targetSize = coil.size.Size(156, 156))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(song.displayArtist, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    ArtistLineWithOfflineBadge(
+                        text = song.displayArtist,
+                        isDownloaded = song.isOfflineDownloaded,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        iconSize = 13.dp,
+                        maxLines = 2
+                    )
                 }
             }
         }

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
 import coil.size.Size
 import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.presentation.components.AutoScrollingText
 import com.hitarashi.multibox.presentation.components.ShimmerBox
 import androidx.compose.ui.res.stringResource
@@ -408,12 +409,12 @@ fun EnhancedSongListItem(
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    ArtistLineWithOfflineBadge(
                         text = song.displayArtist,
+                        isDownloaded = song.isOfflineDownloaded,
                         style = MaterialTheme.typography.bodyMedium,
                         color = contentColor.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        badgeTint = if (isCurrentSong || isSelected) contentColor else MaterialTheme.colorScheme.primary
                     )
                 }
                 

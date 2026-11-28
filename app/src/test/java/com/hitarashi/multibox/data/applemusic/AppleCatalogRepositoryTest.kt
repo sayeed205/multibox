@@ -3,10 +3,13 @@ package com.hitarashi.multibox.data.applemusic
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
@@ -20,6 +23,7 @@ import com.hitarashi.multibox.data.database.SongArtistCrossRef
 import com.hitarashi.multibox.data.database.SongEntity
 import com.hitarashi.multibox.data.database.SourceType
 import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -35,6 +39,8 @@ class AppleCatalogRepositoryTest {
     private val scraper = mockk<AppleMusicScraperService>()
     private val dao = mockk<AppleCatalogDao>(relaxUnitFun = true) {
         coEvery { getAllVariants() } returns emptyList()
+        coEvery { getVariantsForChat(any()) } returns emptyList()
+        coEvery { getVariantsByMessages(any(), any()) } returns emptyList()
         coEvery { getCachedTracksWithVariants() } returns emptyList()
     }
     private val musicDao = mockk<MusicDao>(relaxUnitFun = true) {
@@ -45,9 +51,25 @@ class AppleCatalogRepositoryTest {
         coEvery { getSelectedMusicChat() } returns (-1001L to "Music")
     }
     private val codecSupport = mockk<PlatformAudioCodecSupport>()
+    private val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxUnitFun = true) {
+        every { telegramPreferredCodecFlow } returns flowOf(TelegramPreferredCodec.AUTO)
+    }
 
-    private fun repository(): AppleCatalogRepository =
-        AppleCatalogRepository(gateway, scraper, dao, musicDao, tokenStore, codecSupport)
+    private fun repository(
+        deleteOfflineFile: (String?) -> Boolean = { true },
+        localFileExists: (String) -> Boolean = { true }
+    ): AppleCatalogRepository =
+        AppleCatalogRepository(
+            telegramCatalogGateway = gateway,
+            appleMusicScraper = scraper,
+            appleCatalogDao = dao,
+            musicDao = musicDao,
+            tokenStore = tokenStore,
+            codecSupport = codecSupport,
+            userPreferencesRepository = userPreferencesRepository,
+            deleteOfflineFile = deleteOfflineFile,
+            localFileExists = localFileExists
+        )
 
     @Test
     fun `observeCatalogTracks combines enriched relations and unresolved variants sorted cleanly`() = runTest {
@@ -122,7 +144,9 @@ class AppleCatalogRepositoryTest {
                 caption = "no json metadata", dateEpochSec = 8L
             )
         )
-        coEvery { gateway.scanChatAudioMessages(-1001L, 300) } returns Result.success(msgs)
+        coEvery { gateway.scanChatAudioHistory(-1001L, 2_000) } returns Result.success(
+            TelegramAudioScanResult(messages = msgs, reachedHistoryEnd = true)
+        )
         coEvery { dao.getCachedTrackIds(listOf("100", "200", "300")) } returns listOf("100")
         coEvery { scraper.fetchSongsByIds(listOf("200", "300")) } returns mapOf(
             "200" to AppleMusicTrackMetadata(trackId = "200", title = "Two", artistName = "A", albumName = "B")
@@ -189,14 +213,16 @@ class AppleCatalogRepositoryTest {
         )
 
         coEvery { gateway.connectBot(bot) } returns Result.success(connectedOutcome)
-        coEvery { gateway.scanChatAudioMessages(-100111L, 300) } returns Result.success(emptyList())
+        coEvery { gateway.scanChatAudioHistory(-100111L, 2_000) } returns Result.success(
+            TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true)
+        )
 
         val repo = repository()
         val result = repo.connectAndConfigureBot(bot).getOrThrow()
 
         assertThat(result).isEqualTo(connectedOutcome)
         coVerify { tokenStore.saveBotBinding(TelegramBotBinding(bot, listOf(moviesChannel, musicChannel))) }
-        coVerify { gateway.scanChatAudioMessages(-100111L, 300) }
+        coVerify { gateway.scanChatAudioHistory(-100111L, 2_000) }
     }
 
     @Test
@@ -262,5 +288,82 @@ class AppleCatalogRepositoryTest {
         assertThat(capturedAlbums).hasSize(1)
         assertThat(capturedArtists).hasSize(1)
         assertThat(capturedCrossRefs).hasSize(1)
+    }
+
+    @Test
+    fun `applyChannelMutation Deleted removes DB variants, offline downloaded files, orphan metadata, and refreshes library`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val deletedPath = "/storage/emulated/0/Download/Multibox/Music/Ed Sheeran/Divide/Shape [ALAC].m4a"
+        val staleVariant = TelegramTrackVariantEntity(
+            appleTrackId = "999",
+            codec = "alac",
+            telegramChatId = -100111L,
+            telegramMessageId = 42L,
+            fileId = 700,
+            uniqueFileId = "u700",
+            fileName = "shape.m4a",
+            localPath = deletedPath
+        )
+        coEvery { dao.getVariantsByMessages(-100111L, listOf(42L)) } returns listOf(staleVariant)
+        val deletedPaths = mutableListOf<String?>()
+
+        val updated = repository(deleteOfflineFile = { path ->
+            deletedPaths += path
+            true
+        }).applyChannelMutation(
+            TelegramChannelMutation.Deleted(chatId = -100111L, messageIds = listOf(42L))
+        )
+
+        assertThat(updated).isTrue()
+        assertThat(deletedPaths).containsExactly(deletedPath)
+        coVerify { dao.deleteVariantsByMessages(-100111L, listOf(42L)) }
+        coVerify { dao.deleteOrphanAppleTracks() }
+        coVerify { musicDao.getSongIdsBySourceType(SourceType.TELEGRAM) }
+    }
+
+    @Test
+    fun `applyChannelMutation Edited updates track mapping and prunes old identity when caption changes`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val oldPath = "/storage/emulated/0/Download/Multibox/Music/Old.m4a"
+        val oldVariant = TelegramTrackVariantEntity(
+            appleTrackId = "100",
+            codec = "aac",
+            telegramChatId = -100111L,
+            telegramMessageId = 55L,
+            fileId = 710,
+            uniqueFileId = "u710",
+            fileName = "song.m4a",
+            localPath = oldPath
+        )
+        coEvery { dao.getVariantsByMessages(-100111L, listOf(55L)) } returns listOf(oldVariant)
+        coEvery { dao.getAllVariantTrackIds() } returns listOf("200")
+        coEvery { dao.getCachedTrackIds(listOf("200")) } returns listOf("200")
+        val deletedPaths = mutableListOf<String?>()
+
+        val editedAudio = TelegramCatalogAudioMessage(
+            chatId = -100111L,
+            messageId = 55L,
+            fileId = 710,
+            uniqueFileId = "u710",
+            fileName = "song.m4a",
+            mimeType = "audio/mp4",
+            fileSizeBytes = 5_000_000L,
+            durationSec = 180,
+            caption = """{"track_id":"200","codec":"alac"}""",
+            dateEpochSec = 1_700_000_000L
+        )
+
+        val updated = repository(deleteOfflineFile = { path ->
+            deletedPaths += path
+            true
+        }).applyChannelMutation(
+            TelegramChannelMutation.Edited(chatId = -100111L, messageId = 55L, audioMessage = editedAudio)
+        )
+
+        assertThat(updated).isTrue()
+        assertThat(deletedPaths).containsExactly(oldPath)
+        coVerify { dao.deleteVariant("100", "aac") }
+        coVerify { dao.upsertVariants(match { it.single().appleTrackId == "200" && it.single().codec == "alac" }) }
+        coVerify { dao.deleteOrphanAppleTracks() }
     }
 }
