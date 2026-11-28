@@ -50,4 +50,14 @@ interface AppleCatalogDao {
 
     @Query("DELETE FROM telegram_track_variants WHERE telegram_chat_id = :chatId")
     suspend fun deleteVariantsForChat(chatId: Long)
+
+    @Query(
+        """
+        SELECT t.* FROM apple_tracks t
+        INNER JOIN telegram_track_variants v ON t.track_id = v.apple_track_id
+        WHERE v.telegram_chat_id = :chatId AND v.telegram_message_id = :messageId
+        LIMIT 1
+        """
+    )
+    suspend fun findTrackByTelegramMessage(chatId: Long, messageId: Long): AppleTrackEntity?
 }

@@ -1,5 +1,6 @@
 package com.hitarashi.multibox.data.database
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -24,8 +25,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppleTrackEntity::class,
         TelegramTrackVariantEntity::class
     ],
-    version = 1,
-    exportSchema = true
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2)
+    ]
 )
 abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun albumArtThemeDao(): AlbumArtThemeDao
