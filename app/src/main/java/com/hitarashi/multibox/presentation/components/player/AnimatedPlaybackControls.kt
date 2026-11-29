@@ -71,6 +71,8 @@ fun AnimatedPlaybackControls(
     tintNextIcon: Color = tintOtherIcons,
     playPauseIconSize: Dp = 36.dp,
     iconSize: Dp = 32.dp,
+    previousEnabled: Boolean = true,
+    nextEnabled: Boolean = true,
 ) {
     val isPlaying = isPlayingProvider()
     var lastClicked by remember { mutableStateOf<PlaybackButtonType?>(null) }
@@ -155,7 +157,7 @@ fun AnimatedPlaybackControls(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colorPreviousButton)
-                    .clickable {
+                    .clickable(enabled = previousEnabled) {
                         lastClicked = PlaybackButtonType.PREVIOUS
                         onPrevious()
                     },
@@ -214,7 +216,7 @@ fun AnimatedPlaybackControls(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colorNextButton)
-                    .clickable {
+                    .clickable(enabled = nextEnabled) {
                         lastClicked = PlaybackButtonType.NEXT
                         onNext()
                     },

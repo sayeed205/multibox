@@ -12,12 +12,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
-import com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import com.hitarashi.multibox.data.service.player.MultiboxMediaDataSourceFactory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
@@ -26,6 +26,9 @@ import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +44,7 @@ data class VideoPlayerUiState(
     val media: MediaTitleWithStreams? = null,
     val episode: MediaEpisodeGroup? = null,
     val bundle: ResolvedPlaybackBundle? = null,
+    val previousEpisode: MediaEpisodeGroup? = null,
     val nextEpisode: MediaEpisodeGroup? = null,
     val initialPositionMs: Long = 0L,
     val isLoading: Boolean = true,
@@ -53,8 +57,7 @@ class VideoPlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
     private val videoCatalogRepository: VideoCatalogRepository,
-    telegramGateway: TelegramMediaCatalogGateway,
-    streamCacheManager: TelegramStreamCacheManager
+    telegramGateway: TelegramMediaCatalogGateway
 ) : ViewModel() {
 
     private val titleKey: String = Uri.decode(savedStateHandle.get<String>("titleKey").orEmpty())
@@ -63,7 +66,7 @@ class VideoPlayerViewModel @Inject constructor(
     private val dataSourceFactory: DataSource.Factory = MultiboxMediaDataSourceFactory(
         context = context,
         telegramGateway = telegramGateway,
-        streamCacheManager = streamCacheManager
+        streamCacheManager = null
     )
 
     private val _uiState = MutableStateFlow(
@@ -102,6 +105,7 @@ class VideoPlayerViewModel @Inject constructor(
                 )
                 return@launch
             }
+            val prev = if (idx > 0) sortedEpisodes[idx - 1] else null
             val next = if (idx >= 0 && idx + 1 < sortedEpisodes.size) sortedEpisodes[idx + 1] else null
             val resumeMs = resumeOverrideMs ?: epGroup.progress?.let { prog ->
                 if (!prog.isWatched && prog.positionMs > 0L) prog.positionMs else 0L
@@ -113,6 +117,7 @@ class VideoPlayerViewModel @Inject constructor(
                 media = media,
                 episode = epGroup,
                 bundle = bundle,
+                previousEpisode = prev,
                 nextEpisode = next,
                 initialPositionMs = resumeMs,
                 isLoading = false,
@@ -175,40 +180,51 @@ class VideoPlayerViewModel @Inject constructor(
     }
 
     /**
-     * Composes split Telegram Video + Audio + Subtitle streams into one synchronized Media3
-     * [MediaSource].
+     * Composes split Telegram Video + Audio + MKS/Subtitle streams into one synchronized
+     * Media3 [MediaSource] backed by libass (`ass-media`) for ASS/SSA and font attachments.
      */
-    fun buildMediaSource(bundle: ResolvedPlaybackBundle): MediaSource {
-        val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
-        val sources = mutableListOf<MediaSource>()
+    fun buildMediaSource(bundle: ResolvedPlaybackBundle, assHandler: AssHandler): MediaSource {
+        val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .withAssMkvSupport(assSubtitleParserFactory, assHandler)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+            .setSubtitleParserFactory(assSubtitleParserFactory)
 
-        sources += progressiveFactory.createMediaSource(
-            MediaItem.fromUri(resolveStreamUri(bundle.videoStream))
+        val sources = mutableListOf<MediaSource>(
+            mediaSourceFactory.createMediaSource(
+                MediaItem.fromUri(resolveStreamUri(bundle.videoStream))
+            )
         )
 
         bundle.audioStream?.let { audio ->
-            sources += progressiveFactory.createMediaSource(
+            sources += mediaSourceFactory.createMediaSource(
                 MediaItem.fromUri(resolveStreamUri(audio))
             )
         }
 
         bundle.subtitleStream?.let { sub ->
             val subUri = resolveStreamUri(sub)
-            val mime = detectSubtitleMimeType(sub.fileName, sub.mimeType.orEmpty())
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
-                .setMimeType(mime)
-                .setLanguage(sub.lang ?: "und")
-                .setLabel(sub.qualityLabel)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            sources += SingleSampleMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(subConfig, C.TIME_UNSET)
+            val lower = sub.fileName.lowercase()
+            if (lower.endsWith(".mks") || lower.endsWith(".mkv")) {
+                // Subtitle-only Matroska container carries tracks + font attachments for AssMatroskaExtractor.
+                sources += mediaSourceFactory.createMediaSource(MediaItem.fromUri(subUri))
+            } else {
+                val mime = detectSubtitleMimeType(sub.fileName, sub.mimeType.orEmpty())
+                val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                    .setMimeType(mime)
+                    .setLanguage(sub.lang ?: "und")
+                    .setLabel(sub.qualityLabel)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                sources += SingleSampleMediaSource.Factory(dataSourceFactory)
+                    .createMediaSource(subConfig, C.TIME_UNSET)
+            }
         }
 
         return if (sources.size == 1) {
             sources.first()
         } else {
-            MergingMediaSource(false, false, *sources.toTypedArray())
+            MergingMediaSource(true, false, *sources.toTypedArray())
         }
     }
 

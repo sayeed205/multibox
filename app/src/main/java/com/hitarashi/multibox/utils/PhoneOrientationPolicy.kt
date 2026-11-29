@@ -15,8 +15,12 @@ private const val LargeScreenSmallestWidthDp = 600
  */
 object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
 
+    @Volatile
+    private var isFullscreenVideoActive: Boolean = false
+
     @SuppressLint("SourceLockedOrientationActivity")
     fun apply(activity: Activity) {
+        if (isFullscreenVideoActive) return
         val isPhone = activity.resources.configuration.smallestScreenWidthDp < LargeScreenSmallestWidthDp
         val orientation = if (isPhone) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -26,6 +30,24 @@ object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
         if (activity.requestedOrientation != orientation) {
             activity.requestedOrientation = orientation
         }
+    }
+
+    @SuppressLint("SourceLockedOrientationActivity")
+    fun applyVideoOrientation(activity: Activity, landscape: Boolean) {
+        isFullscreenVideoActive = true
+        val target = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        if (activity.requestedOrientation != target) {
+            activity.requestedOrientation = target
+        }
+    }
+
+    fun exitVideoOrientation(activity: Activity) {
+        isFullscreenVideoActive = false
+        apply(activity)
     }
 
     // Applied before onCreate so a phone held sideways never lays out in landscape first.
