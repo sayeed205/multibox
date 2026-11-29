@@ -3,10 +3,15 @@ package com.hitarashi.multibox.core.clients.metadata
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
+import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,8 +20,8 @@ import javax.inject.Singleton
  * - **Anime:** AniList GraphQL (+ Sonarr SkyHook episode/still enrichment when TVDB is known), Trakt fallback.
  * - **Movies:** Radarr (`api.radarr.video`) -> Trakt (`extended=full`).
  * - **Shows:** Sonarr SkyHook (`skyhook.sonarr.tv`, bridging missing `tvdbId` via Trakt) -> Trakt (`extended=full`).
- *
- * Requires zero user-supplied TMDB or TVDB API keys.
+ * - **Enrichment:** Cinemeta (IMDb), TVmaze, Jikan (MAL), Kitsu, Bangumi, Shikimori, ARM/Yuna IDs,
+ *   plus Simkl & MDBList public ratings when authenticated.
  */
 @Singleton
 class CompositeMediaMetadataClient @Inject constructor(
@@ -24,7 +29,9 @@ class CompositeMediaMetadataClient @Inject constructor(
     private val sonarrAdapter: SonarrSkyHookMetadataAdapter,
     private val traktAdapter: TraktMetadataAdapter,
     private val aniListAdapter: AniListMetadataAdapter,
-    private val enrichmentAdapter: MultiSourceEnrichmentAdapter
+    private val enrichmentAdapter: MultiSourceEnrichmentAdapter,
+    private val simklClient: SimklClientAdapter,
+    private val mdblistClient: MdblistClientAdapter
 ) : MediaMetadataClient {
 
     override suspend fun resolveMedia(
@@ -47,20 +54,55 @@ class CompositeMediaMetadataClient @Inject constructor(
                 tvdb = primary.tvdbId ?: ids.tvdb
             )
 
-            // Pull Trakt supplemental ratings, episode ratings, and artwork types (banner/logo/thumb/fanart/poster)
-            val traktSupplement = runCatching {
-                traktAdapter.resolve(type, effectiveIds, seasonsNeeded.ifEmpty { setOf(1) })
-            }.getOrNull()
+            val (traktSupplement, webSupplement) = coroutineScope {
+                val traktDef = async {
+                    runCatching {
+                        traktAdapter.resolve(type, effectiveIds, seasonsNeeded.ifEmpty { setOf(1) })
+                    }.getOrNull()
+                }
+                val webDef = async {
+                    runCatching {
+                        enrichmentAdapter.enrich(
+                            type = type,
+                            title = primary.title,
+                            ids = effectiveIds,
+                            seasonsNeeded = seasonsNeeded,
+                            originalTitle = primary.originalTitle,
+                            releaseYear = primary.releaseYear
+                        )
+                    }.getOrNull()
+                }
+                traktDef.await() to webDef.await()
+            }
 
-            // Pull Cinemeta (IMDb), TVmaze, Jikan (MAL), and Kitsu in parallel
-            val webSupplement = runCatching {
-                enrichmentAdapter.enrich(type, primary.title, effectiveIds, seasonsNeeded)
-            }.getOrNull()
+            val enrichedIds = MediaExternalIds(
+                tmdb = effectiveIds.tmdb ?: traktSupplement?.tmdbId ?: webSupplement?.resolvedIds?.tmdb,
+                imdb = effectiveIds.imdb ?: traktSupplement?.imdbId ?: webSupplement?.resolvedIds?.imdb,
+                anilist = effectiveIds.anilist ?: webSupplement?.resolvedIds?.anilist,
+                mal = effectiveIds.mal ?: webSupplement?.resolvedIds?.mal,
+                tvdb = effectiveIds.tvdb ?: traktSupplement?.tvdbId ?: webSupplement?.resolvedIds?.tvdb
+            )
+
+            val (simklRatings, mdblistRatings) = coroutineScope {
+                val simklDef = async {
+                    withTimeoutOrNull(4_000L) {
+                        runCatching { simklClient.fetchPublicRatings(type, enrichedIds) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val mdbDef = async {
+                    withTimeoutOrNull(4_000L) {
+                        runCatching { mdblistClient.fetchPublicRatings(type, enrichedIds) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                simklDef.await() to mdbDef.await()
+            }
 
             val combinedRatings = buildList {
                 addAll(primary.providerRatings)
                 traktSupplement?.providerRatings?.let(::addAll)
                 webSupplement?.ratings?.let(::addAll)
+                addAll(simklRatings)
+                addAll(mdblistRatings)
             }.distinctBy { it.provider }
 
             val combinedArtworks = buildList {
@@ -84,6 +126,11 @@ class CompositeMediaMetadataClient @Inject constructor(
             }
 
             primary.copy(
+                tmdbId = enrichedIds.tmdb,
+                imdbId = enrichedIds.imdb,
+                anilistId = enrichedIds.anilist,
+                malId = enrichedIds.mal,
+                tvdbId = enrichedIds.tvdb,
                 endYear = resolvedEndYear,
                 bannerUrl = primary.bannerUrl
                     ?: traktSupplement?.bannerUrl

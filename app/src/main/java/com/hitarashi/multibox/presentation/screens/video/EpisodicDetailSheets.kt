@@ -1,4 +1,8 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
 
 package com.hitarashi.multibox.presentation.screens.video
 
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,7 +44,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -747,51 +755,51 @@ fun EpisodicProviderRatingsSection(
             fontWeight = FontWeight.SemiBold
         )
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ratingsToShow.forEach { item ->
                 val spec = providerVisualSpec(item.provider)
                 val targetUrl = remember(item, title) { resolveProviderPageUrl(item, title) }
-                Surface(
+                FilledTonalButton(
                     onClick = {
                         if (!targetUrl.isNullOrBlank()) {
                             runCatching { uriHandler.openUri(targetUrl) }
                         }
                     },
                     enabled = !targetUrl.isNullOrBlank(),
-                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
-                    color = spec.brandColor.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, spec.brandColor.copy(alpha = 0.42f))
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = spec.brandColor.copy(alpha = 0.16f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledContainerColor = spec.brandColor.copy(alpha = 0.16f),
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    contentPadding = PaddingValues(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        if (spec.iconRes != null) {
-                            Image(
-                                painter = painterResource(spec.iconRes),
-                                contentDescription = spec.displayName,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = spec.displayName,
-                                tint = spec.accentTextColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Text(
-                            text = item.scoreText,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                    if (spec.iconRes != null) {
+                        Image(
+                            painter = painterResource(spec.iconRes),
+                            contentDescription = spec.displayName,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = spec.displayName,
+                            tint = spec.accentTextColor,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = item.scoreText,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -822,6 +830,11 @@ private fun providerVisualSpec(provider: String): ProviderVisualSpec =
             Color(0xFFFA320A)
         )
         "metacritic" -> ProviderVisualSpec("Metacritic", R.drawable.ic_provider_metacritic, Color(0xFFFFCC34), Color(0xFFFFCC34))
+        "simkl" -> ProviderVisualSpec("Simkl", R.drawable.ic_provider_simkl, Color(0xFF424242), Color(0xFFFFFFFF))
+        "mdblist" -> ProviderVisualSpec("MDBList", R.drawable.ic_provider_mdblist, Color(0xFF4084C8), Color(0xFF64B5F6))
+        "letterboxd" -> ProviderVisualSpec("Letterboxd", R.drawable.ic_provider_letterboxd, Color(0xFF00E054), Color(0xFF00E054))
+        "bangumi" -> ProviderVisualSpec("Bangumi", R.drawable.ic_provider_bangumi, Color(0xFFF09199), Color(0xFFF09199))
+        "shikimori" -> ProviderVisualSpec("Shikimori", R.drawable.ic_provider_shikimori, Color(0xFF545B64), Color(0xFFADB5BD))
         else -> ProviderVisualSpec("Rating", null, Color(0xFFFFD54F), Color(0xFFFFD54F))
     }
 
@@ -841,6 +854,11 @@ private fun resolveProviderPageUrl(
         "tvdb" -> title.tvdbId?.let { "https://thetvdb.com/dereferrer/series/$it" }
         "tvmaze" -> "https://www.tvmaze.com/search?q=$slugTitle"
         "kitsu" -> "https://kitsu.io/anime?text=$slugTitle"
+        "simkl" -> title.imdbId?.let { "https://simkl.com/search/?q=$it" } ?: "https://simkl.com/search/?q=$slugTitle"
+        "mdblist" -> title.imdbId?.let { "https://mdblist.com/${if (isMovie) "movie" else "show"}/$it" }
+        "letterboxd" -> title.imdbId?.let { "https://letterboxd.com/imdb/$it" } ?: "https://letterboxd.com/search/$slugTitle/"
+        "bangumi" -> "https://bgm.tv/subject_search/$slugTitle"
+        "shikimori" -> title.malId?.let { "https://shikimori.one/animes/$it" } ?: "https://shikimori.one/animes?search=$slugTitle"
         "rotten_tomatoes" -> "https://www.rottentomatoes.com/search?search=$slugTitle"
         "metacritic" -> "https://www.metacritic.com/search/$slugTitle/"
         else -> null
