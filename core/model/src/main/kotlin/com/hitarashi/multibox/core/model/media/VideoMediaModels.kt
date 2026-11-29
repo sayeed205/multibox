@@ -119,6 +119,36 @@ data class ParsedMediaCaption(
         }
 }
 
+@Serializable
+enum class MediaArtworkKind(val wireValue: String, val displayLabel: String) {
+    POSTER("poster", "Primary Poster"),
+    BANNER("banner", "Banner"),
+    BACKDROP("backdrop", "Backdrop"),
+    LOGO("logo", "Logo"),
+    THUMB("thumb", "Thumb");
+
+    companion object {
+        fun fromWire(raw: String?): MediaArtworkKind? =
+            entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+@Serializable
+data class MediaArtworkOption(
+    val kind: MediaArtworkKind,
+    val source: String,
+    val url: String
+)
+
+@Serializable
+data class MediaProviderRating(
+    val provider: String,
+    val scoreText: String,
+    val normalizedTenScale: Float? = null,
+    val voteCount: Int? = null,
+    val pageUrl: String? = null
+)
+
 /**
  * Parses compact JSON captions attached to Telegram video/audio/subtitle/font uploads:
  * `{"type":"anime","ids":{"tmdb":1429,"anilist":16498},"s":1,"e":1,"kind":"video","lang":"ja"}`

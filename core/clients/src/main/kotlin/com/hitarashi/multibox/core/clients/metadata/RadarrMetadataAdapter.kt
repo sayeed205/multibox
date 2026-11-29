@@ -6,7 +6,10 @@ import com.hitarashi.multibox.core.clients.internal.executeJsonObject
 import com.hitarashi.multibox.core.clients.internal.executeText
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.internal.stringList
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -17,6 +20,7 @@ import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -86,13 +90,65 @@ class RadarrMetadataAdapter @Inject constructor(
         val rating = extractRatingValue(ratings, "Imdb")
             ?: extractRatingValue(ratings, "Tmdb")
             ?: extractRatingValue(ratings, "Trakt")
+        val poster = extractImage(images, "Poster")
+        val fanart = extractImage(images, "Fanart")
+        val banner = extractImage(images, "Banner")
+        val logo = extractImage(images, "Clearlogo")
+        val artworks = buildList {
+            images?.forEach { elem ->
+                val imgObj = elem as? JsonObject ?: return@forEach
+                val url = imgObj.strOrNull("Url") ?: return@forEach
+                val kind = when (imgObj.strOrNull("CoverType")?.lowercase(Locale.ROOT)) {
+                    "poster" -> MediaArtworkKind.POSTER
+                    "fanart" -> MediaArtworkKind.BACKDROP
+                    "banner" -> MediaArtworkKind.BANNER
+                    "clearlogo" -> MediaArtworkKind.LOGO
+                    else -> null
+                } ?: return@forEach
+                add(MediaArtworkOption(kind = kind, source = "TMDb / Radarr", url = url))
+            }
+        }
+        val resolvedTmdb = (obj["TmdbId"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.tmdb
+        val resolvedImdb = obj.strOrNull("ImdbId") ?: fallbackIds.imdb
+        val titleSlug = obj.strOrNull("TitleSlug")
+        val providerRatings = buildList {
+            fun addRating(sourceKey: String, providerId: String, pageUrl: String? = null, isPercent: Boolean = false) {
+                val srcObj = ratings?.get(sourceKey) as? JsonObject ?: return
+                val value = (srcObj["Value"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0f } ?: return
+                val votes = (srcObj["Votes"] as? JsonPrimitive)?.intOrNull
+                val scoreText = if (isPercent) "${value.toInt()}%" else String.format(Locale.US, "%.1f", value)
+                val normalized = if (isPercent) value / 10f else value
+                add(MediaProviderRating(providerId, scoreText, normalized, votes, pageUrl))
+            }
+            addRating("Imdb", "imdb", resolvedImdb?.let { "https://www.imdb.com/title/$it/" })
+            addRating("Tmdb", "tmdb", resolvedTmdb?.let { "https://www.themoviedb.org/movie/$it" })
+            addRating(
+                "Trakt",
+                "trakt",
+                (titleSlug ?: resolvedImdb)?.let { "https://trakt.tv/movies/$it" }
+            )
+            addRating(
+                "RottenTomatoes",
+                "rotten_tomatoes",
+                "https://www.rottentomatoes.com/search?search=${title.replace(" ", "%20")}",
+                isPercent = true
+            )
+            addRating(
+                "Metacritic",
+                "metacritic",
+                "https://www.metacritic.com/search/${title.replace(" ", "%20")}/",
+                isPercent = true
+            )
+        }
         return ResolvedMediaMetadata(
             title = title,
             originalTitle = obj.strOrNull("OriginalTitle"),
             overview = obj.strOrNull("Overview"),
             releaseYear = (obj["Year"] as? JsonPrimitive)?.intOrNull,
-            posterUrl = extractImage(images, "Poster"),
-            backdropUrl = extractImage(images, "Fanart"),
+            posterUrl = poster,
+            backdropUrl = fanart ?: banner,
+            bannerUrl = banner ?: fanart,
+            logoUrl = logo,
             genres = obj.stringList("Genres"),
             rating = rating,
             status = obj.strOrNull("Status"),
@@ -100,7 +156,9 @@ class RadarrMetadataAdapter @Inject constructor(
             imdbId = obj.strOrNull("ImdbId") ?: fallbackIds.imdb,
             anilistId = fallbackIds.anilist,
             malId = fallbackIds.mal,
-            tvdbId = fallbackIds.tvdb
+            tvdbId = fallbackIds.tvdb,
+            providerRatings = providerRatings,
+            artworkOptions = artworks
         )
     }
 

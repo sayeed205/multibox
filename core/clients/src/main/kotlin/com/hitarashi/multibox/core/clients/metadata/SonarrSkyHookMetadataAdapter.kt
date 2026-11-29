@@ -7,7 +7,10 @@ import com.hitarashi.multibox.core.clients.internal.executeJsonObject
 import com.hitarashi.multibox.core.clients.internal.executeText
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.internal.stringList
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -18,6 +21,7 @@ import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -95,27 +99,81 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
             )
         }.orEmpty()
 
-        val rating = ((obj["rating"] as? JsonObject)?.get("value") as? JsonPrimitive)?.doubleOrNull?.toFloat()
+        val ratingObj = obj["rating"] as? JsonObject
+        val rating = (ratingObj?.get("value") as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0f }
+        val ratingVotes = (ratingObj?.get("count") as? JsonPrimitive)?.intOrNull
         val year = obj.strOrNull("firstAired")?.take(4)?.toIntOrNull()
+        val statusText = obj.strOrNull("status")
+        val resolvedTvdbId = (obj["tvdbId"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.tvdb
+        val slug = obj.strOrNull("slug")
+        val isContinuing = statusText.equals("continuing", ignoreCase = true) ||
+            statusText.equals("upcoming", ignoreCase = true)
+        val endYear = if (isContinuing) {
+            null
+        } else {
+            episodes
+                .filter { it.seasonNumber > 0 }
+                .mapNotNull { it.airDate?.take(4)?.toIntOrNull() }
+                .maxOrNull()
+        }
+        val tvdbUrl = when {
+            !slug.isNullOrBlank() -> "https://thetvdb.com/series/$slug"
+            !resolvedTvdbId.isNullOrBlank() -> "https://thetvdb.com/dereferrer/series/$resolvedTvdbId"
+            else -> null
+        }
         val regularEpisodeCount = episodes.count { it.seasonNumber > 0 }.takeIf { it > 0 }
+        val poster = extractImage(images, "Poster")
+        val fanart = extractImage(images, "Fanart")
+        val banner = extractImage(images, "Banner")
+        val logo = extractImage(images, "Clearlogo")
+        val artworks = buildList {
+            images?.forEach { elem ->
+                val imgObj = elem as? JsonObject ?: return@forEach
+                val url = imgObj.strOrNull("url") ?: return@forEach
+                val kind = when (imgObj.strOrNull("coverType")?.lowercase(Locale.ROOT)) {
+                    "poster" -> MediaArtworkKind.POSTER
+                    "fanart" -> MediaArtworkKind.BACKDROP
+                    "banner" -> MediaArtworkKind.BANNER
+                    "clearlogo" -> MediaArtworkKind.LOGO
+                    "thumb" -> MediaArtworkKind.THUMB
+                    else -> null
+                } ?: return@forEach
+                add(MediaArtworkOption(kind = kind, source = "TVDB", url = url))
+            }
+        }
+        val ratings = rating?.let { r ->
+            listOf(
+                MediaProviderRating(
+                    provider = "tvdb",
+                    scoreText = String.format(Locale.US, "%.1f", r),
+                    normalizedTenScale = r,
+                    voteCount = ratingVotes,
+                    pageUrl = tvdbUrl
+                )
+            )
+        }.orEmpty()
 
         return ResolvedMediaMetadata(
             title = title,
             overview = obj.strOrNull("overview"),
             releaseYear = year,
-            posterUrl = extractImage(images, "Poster"),
-            backdropUrl = extractImage(images, "Fanart")
-                ?: extractImage(images, "Banner"),
+            endYear = endYear,
+            posterUrl = poster,
+            backdropUrl = fanart ?: banner,
+            bannerUrl = banner ?: fanart,
+            logoUrl = logo,
             genres = obj.stringList("genres"),
             rating = rating,
-            status = obj.strOrNull("status"),
+            status = statusText,
             totalEpisodes = regularEpisodeCount,
             tmdbId = (obj["tmdbId"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.tmdb,
             imdbId = obj.strOrNull("imdbId") ?: fallbackIds.imdb,
             anilistId = firstIntString(obj["aniListIds"] as? JsonArray) ?: fallbackIds.anilist,
             malId = firstIntString(obj["malIds"] as? JsonArray) ?: fallbackIds.mal,
-            tvdbId = (obj["tvdbId"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.tvdb,
-            episodes = episodes
+            tvdbId = resolvedTvdbId,
+            episodes = episodes,
+            providerRatings = ratings,
+            artworkOptions = artworks
         )
     }
 

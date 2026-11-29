@@ -80,4 +80,55 @@ interface MediaCatalogDao {
 
     @Query("UPDATE pending_media_scrobbles SET attempts = attempts + 1 WHERE id = :id")
     suspend fun incrementPendingScrobbleAttempts(id: Long)
+
+    @Query("UPDATE media_titles SET is_favorite = :favorite WHERE title_key = :titleKey")
+    suspend fun setTitleFavorite(titleKey: String, favorite: Boolean)
+
+    @Query("UPDATE media_titles SET is_watchlist = :watchlist WHERE title_key = :titleKey")
+    suspend fun setTitleWatchlist(titleKey: String, watchlist: Boolean)
+
+    @Query("UPDATE media_episodes SET is_favorite = :favorite WHERE episode_key = :episodeKey")
+    suspend fun setEpisodeFavorite(episodeKey: String, favorite: Boolean)
+
+    @Query(
+        """
+        UPDATE media_titles
+        SET poster_url = :posterUrl,
+            backdrop_url = :backdropUrl,
+            banner_url = :bannerUrl,
+            logo_url = :logoUrl,
+            thumb_url = :thumbUrl
+        WHERE title_key = :titleKey
+        """
+    )
+    suspend fun updateTitleArtwork(
+        titleKey: String,
+        posterUrl: String?,
+        backdropUrl: String?,
+        bannerUrl: String?,
+        logoUrl: String?,
+        thumbUrl: String?
+    )
+
+    @Query("SELECT * FROM telegram_media_streams WHERE episode_key = :episodeKey")
+    suspend fun getStreamsForEpisode(episodeKey: String): List<TelegramMediaStreamEntity>
+
+    @Transaction
+    @Query("SELECT * FROM video_lists ORDER BY updated_at DESC")
+    fun observeVideoListsWithItems(): Flow<List<VideoListWithItemsRelation>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVideoList(list: VideoListEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addTitleToVideoList(item: VideoListItemEntity)
+
+    @Query("DELETE FROM video_list_items WHERE list_key = :listKey AND title_key = :titleKey")
+    suspend fun removeTitleFromVideoList(listKey: String, titleKey: String)
+
+    @Query("DELETE FROM video_list_items WHERE list_key = :listKey")
+    suspend fun clearVideoListItems(listKey: String)
+
+    @Query("DELETE FROM video_lists WHERE list_key = :listKey")
+    suspend fun deleteVideoList(listKey: String)
 }

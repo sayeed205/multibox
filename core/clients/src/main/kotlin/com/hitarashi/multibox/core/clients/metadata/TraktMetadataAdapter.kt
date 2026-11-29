@@ -8,7 +8,10 @@ import com.hitarashi.multibox.core.clients.internal.executeJsonObject
 import com.hitarashi.multibox.core.clients.internal.executeText
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.internal.stringList
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -137,22 +141,62 @@ class TraktMetadataAdapter @Inject constructor(
         val genres = obj.stringList("genres").map { g ->
             g.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
+        val poster = extractFirstImage(imagesObj, "poster")
+        val fanart = extractFirstImage(imagesObj, "fanart")
+        val banner = extractFirstImage(imagesObj, "banner")
+        val logo = extractFirstImage(imagesObj, "logo")
+        val thumb = extractFirstImage(imagesObj, "thumb")
+        val ratingVal = (obj["rating"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0f }
+        val votes = (obj["votes"] as? JsonPrimitive)?.intOrNull
+        val artworks = buildList {
+            fun addAll(key: String, kind: MediaArtworkKind) {
+                extractAllImages(imagesObj, key).forEach { url ->
+                    add(MediaArtworkOption(kind = kind, source = "Trakt", url = url))
+                }
+            }
+            addAll("poster", MediaArtworkKind.POSTER)
+            addAll("fanart", MediaArtworkKind.BACKDROP)
+            addAll("banner", MediaArtworkKind.BANNER)
+            addAll("logo", MediaArtworkKind.LOGO)
+            addAll("thumb", MediaArtworkKind.THUMB)
+        }
+        val slugOrId = (obj["ids"] as? JsonObject)?.let { idObj ->
+            idObj.strOrNull("slug") ?: (idObj["trakt"] as? JsonPrimitive)?.intOrNull?.toString()
+        }
+        val traktUrl = slugOrId?.let { slug ->
+            "https://trakt.tv/${if (isMovie) "movies" else "shows"}/$slug"
+        }
+        val ratings = ratingVal?.let { r ->
+            listOf(
+                MediaProviderRating(
+                    provider = "trakt",
+                    scoreText = String.format(Locale.US, "%.1f", r),
+                    normalizedTenScale = r,
+                    voteCount = votes,
+                    pageUrl = traktUrl
+                )
+            )
+        }.orEmpty()
         return ResolvedMediaMetadata(
             title = title,
             overview = obj.strOrNull("overview"),
             releaseYear = (obj["year"] as? JsonPrimitive)?.intOrNull,
-            posterUrl = extractFirstImage(imagesObj, "poster"),
-            backdropUrl = extractFirstImage(imagesObj, "fanart")
-                ?: extractFirstImage(imagesObj, "banner"),
+            posterUrl = poster,
+            backdropUrl = fanart ?: banner,
+            bannerUrl = banner ?: fanart,
+            logoUrl = logo,
+            thumbUrl = thumb,
             genres = genres,
-            rating = (obj["rating"] as? JsonPrimitive)?.doubleOrNull?.toFloat(),
+            rating = ratingVal,
             status = obj.strOrNull("status"),
             totalEpisodes = if (!isMovie) (obj["aired_episodes"] as? JsonPrimitive)?.intOrNull else null,
             tmdbId = ids.tmdb ?: fallbackIds.tmdb,
             imdbId = ids.imdb ?: fallbackIds.imdb,
             anilistId = fallbackIds.anilist,
             malId = fallbackIds.mal,
-            tvdbId = ids.tvdb ?: fallbackIds.tvdb
+            tvdbId = ids.tvdb ?: fallbackIds.tvdb,
+            providerRatings = ratings,
+            artworkOptions = artworks
         )
     }
 
@@ -165,6 +209,7 @@ class TraktMetadataAdapter @Inject constructor(
             val ep = (obj["number"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
             val still = extractFirstImage(obj["images"] as? JsonObject, "screenshot")
             val airDate = (obj.strOrNull("first_aired") ?: obj.strOrNull("released"))?.take(10)
+            val epRating = (obj["rating"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0f }
             ResolvedEpisodeMetadata(
                 seasonNumber = season,
                 episodeNumber = ep,
@@ -172,7 +217,8 @@ class TraktMetadataAdapter @Inject constructor(
                 overview = obj.strOrNull("overview"),
                 stillUrl = still,
                 airDate = airDate,
-                runtimeMinutes = (obj["runtime"] as? JsonPrimitive)?.intOrNull
+                runtimeMinutes = (obj["runtime"] as? JsonPrimitive)?.intOrNull,
+                rating = epRating
             )
         }
     }
@@ -193,13 +239,18 @@ class TraktMetadataAdapter @Inject constructor(
         tvdb = (idsObj?.get("tvdb") as? JsonPrimitive)?.intOrNull?.toString()
     )
 
-    private fun extractFirstImage(imagesObj: JsonObject?, key: String): String? {
-        val arr = imagesObj?.get(key) as? JsonArray ?: return null
-        val raw = (arr.firstOrNull() as? JsonPrimitive)?.content?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-            ?: return null
-        return if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+    private fun extractAllImages(imagesObj: JsonObject?, key: String): List<String> {
+        val arr = imagesObj?.get(key) as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { elem ->
+            val raw = (elem as? JsonPrimitive)?.content?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                ?: return@mapNotNull null
+            if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+        }
     }
+
+    private fun extractFirstImage(imagesObj: JsonObject?, key: String): String? =
+        extractAllImages(imagesObj, key).firstOrNull()
 
     private fun traktGet(url: String, clientId: String): Request = Request.Builder()
         .url(url)

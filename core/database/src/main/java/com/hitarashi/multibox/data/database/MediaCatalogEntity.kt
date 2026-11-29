@@ -29,14 +29,26 @@ data class MediaTitleEntity(
     val overview: String? = null,
     @ColumnInfo(name = "release_year")
     val releaseYear: Int? = null,
+    @ColumnInfo(name = "end_year")
+    val endYear: Int? = null,
     @ColumnInfo(name = "poster_url")
     val posterUrl: String? = null,
     @ColumnInfo(name = "backdrop_url")
     val backdropUrl: String? = null,
+    @ColumnInfo(name = "banner_url")
+    val bannerUrl: String? = null,
+    @ColumnInfo(name = "logo_url")
+    val logoUrl: String? = null,
+    @ColumnInfo(name = "thumb_url")
+    val thumbUrl: String? = null,
     @ColumnInfo(name = "genres_json")
     val genresJson: String = "[]",
     @ColumnInfo(name = "rating")
     val rating: Float? = null,
+    @ColumnInfo(name = "ratings_json", defaultValue = "[]")
+    val ratingsJson: String = "[]",
+    @ColumnInfo(name = "artwork_options_json", defaultValue = "[]")
+    val artworkOptionsJson: String = "[]",
     @ColumnInfo(name = "status")
     val status: String? = null,
     @ColumnInfo(name = "total_episodes")
@@ -53,6 +65,10 @@ data class MediaTitleEntity(
     val tvdbId: String? = null,
     @ColumnInfo(name = "lookup_tokens_csv")
     val lookupTokensCsv: String = "",
+    @ColumnInfo(name = "is_favorite", defaultValue = "0")
+    val isFavorite: Boolean = false,
+    @ColumnInfo(name = "is_watchlist", defaultValue = "0")
+    val isWatchlist: Boolean = false,
     @ColumnInfo(name = "metadata_fetched_at")
     val metadataFetchedAt: Long = 0L,
     @ColumnInfo(name = "updated_at")
@@ -86,6 +102,10 @@ data class MediaEpisodeEntity(
     val airDate: String? = null,
     @ColumnInfo(name = "runtime_minutes")
     val runtimeMinutes: Int? = null,
+    @ColumnInfo(name = "rating")
+    val rating: Float? = null,
+    @ColumnInfo(name = "is_favorite", defaultValue = "0")
+    val isFavorite: Boolean = false,
     @ColumnInfo(name = "metadata_fetched_at")
     val metadataFetchedAt: Long = 0L
 )
@@ -234,4 +254,51 @@ data class PendingMediaScrobbleEntity(
     val attempts: Int = 0,
     @ColumnInfo(name = "created_at_ms")
     val createdAtMs: Long
+)
+
+@Entity(
+    tableName = "video_lists",
+    indices = [
+        Index(value = ["updated_at"])
+    ]
+)
+data class VideoListEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "list_key")
+    val listKey: String,
+    @ColumnInfo(name = "name")
+    val name: String,
+    @ColumnInfo(name = "media_type_scope", defaultValue = "all")
+    val mediaTypeScope: String = "all",
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "video_list_items",
+    primaryKeys = ["list_key", "title_key"],
+    indices = [
+        Index(value = ["title_key"]),
+        Index(value = ["list_key", "added_at"])
+    ]
+)
+data class VideoListItemEntity(
+    @ColumnInfo(name = "list_key")
+    val listKey: String,
+    @ColumnInfo(name = "title_key")
+    val titleKey: String,
+    @ColumnInfo(name = "added_at")
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+data class VideoListWithItemsRelation(
+    @Embedded
+    val list: VideoListEntity,
+    @Relation(
+        parentColumn = "list_key",
+        entityColumn = "list_key"
+    )
+    val items: List<VideoListItemEntity>
 )

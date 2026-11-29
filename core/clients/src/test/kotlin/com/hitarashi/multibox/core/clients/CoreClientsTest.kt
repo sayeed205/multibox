@@ -55,6 +55,7 @@ class CoreClientsTest {
         assertThat(movie.title).isEqualTo("Inception")
         assertThat(movie.imdbId).isEqualTo("tt1375666")
         assertThat(movie.rating).isWithin(0.01f).of(8.8f)
+        assertThat(movie.providerRatings.map { it.provider }).containsExactly("imdb", "tmdb")
         assertThat(movie.posterUrl).isEqualTo("https://image.tmdb.org/t/p/original/poster.jpg")
         assertThat(movie.backdropUrl).isEqualTo("https://image.tmdb.org/t/p/original/fanart.jpg")
         assertThat(movie.genres).containsExactly("Action", "Science Fiction")
@@ -100,6 +101,8 @@ class CoreClientsTest {
         assertThat(show.episodes.single().episodeTitle).isEqualTo("Pilot")
         assertThat(show.episodes.single().stillUrl)
             .isEqualTo("https://artworks.thetvdb.com/banners/episodes/81189/349232.jpg")
+        assertThat(show.providerRatings.map { it.provider }).containsExactly("tvdb")
+        assertThat(show.artworkOptions.map { it.source }).contains("TVDB")
     }
 
     @Test

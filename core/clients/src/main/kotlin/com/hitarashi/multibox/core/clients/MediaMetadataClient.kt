@@ -1,6 +1,8 @@
 package com.hitarashi.multibox.core.clients
 
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 
 data class ResolvedEpisodeMetadata(
@@ -10,7 +12,8 @@ data class ResolvedEpisodeMetadata(
     val overview: String? = null,
     val stillUrl: String? = null,
     val airDate: String? = null,
-    val runtimeMinutes: Int? = null
+    val runtimeMinutes: Int? = null,
+    val rating: Float? = null
 )
 
 data class ResolvedMediaMetadata(
@@ -18,8 +21,12 @@ data class ResolvedMediaMetadata(
     val originalTitle: String? = null,
     val overview: String? = null,
     val releaseYear: Int? = null,
+    val endYear: Int? = null,
     val posterUrl: String? = null,
     val backdropUrl: String? = null,
+    val bannerUrl: String? = null,
+    val logoUrl: String? = null,
+    val thumbUrl: String? = null,
     val genres: List<String> = emptyList(),
     val rating: Float? = null,
     val status: String? = null,
@@ -29,7 +36,9 @@ data class ResolvedMediaMetadata(
     val anilistId: String? = null,
     val malId: String? = null,
     val tvdbId: String? = null,
-    val episodes: List<ResolvedEpisodeMetadata> = emptyList()
+    val episodes: List<ResolvedEpisodeMetadata> = emptyList(),
+    val providerRatings: List<MediaProviderRating> = emptyList(),
+    val artworkOptions: List<MediaArtworkOption> = emptyList()
 )
 
 data class MediaSearchHit(

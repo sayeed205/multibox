@@ -7,7 +7,10 @@ import com.hitarashi.multibox.core.clients.internal.JSON_MEDIA_TYPE
 import com.hitarashi.multibox.core.clients.internal.executeJsonObject
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.internal.stringList
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,6 +45,7 @@ class AniListMetadataAdapter @Inject constructor(
                 description(asHtml: false)
                 seasonYear
                 startDate { year }
+                endDate { year }
                 episodes
                 status
                 averageScore
@@ -145,24 +150,60 @@ class AniListMetadataAdapter @Inject constructor(
             )
         }.orEmpty()
 
+        val poster = coverObj?.strOrNull("extraLarge") ?: coverObj?.strOrNull("large")
+        val banner = media.strOrNull("bannerImage")
+        val score10 = (media["averageScore"] as? JsonPrimitive)?.intOrNull?.let { it / 10f }
+        val artworks = buildList {
+            poster?.let { add(MediaArtworkOption(MediaArtworkKind.POSTER, "AniList", it)) }
+            coverObj?.strOrNull("large")?.takeIf { it != poster }?.let {
+                add(MediaArtworkOption(MediaArtworkKind.POSTER, "AniList", it))
+            }
+            banner?.let {
+                add(MediaArtworkOption(MediaArtworkKind.BANNER, "AniList", it))
+                add(MediaArtworkOption(MediaArtworkKind.BACKDROP, "AniList", it))
+            }
+        }
+        val resolvedAniListId = (media["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.anilist
+        val resolvedMalId = (media["idMal"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.mal
+        val ratings = score10?.let { s ->
+            listOf(
+                MediaProviderRating(
+                    provider = "anilist",
+                    scoreText = String.format(Locale.US, "%.1f", s),
+                    normalizedTenScale = s,
+                    pageUrl = resolvedAniListId?.let { "https://anilist.co/anime/$it" }
+                )
+            )
+        }.orEmpty()
+        val statusText = media.strOrNull("status")
+        val endYear = if (statusText.equals("RELEASING", ignoreCase = true)) {
+            null
+        } else {
+            ((media["endDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull
+        }
+
         return ResolvedMediaMetadata(
             title = title,
             originalTitle = originalTitle,
             overview = stripHtml(media.strOrNull("description")),
             releaseYear = (media["seasonYear"] as? JsonPrimitive)?.intOrNull
                 ?: ((media["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull,
-            posterUrl = coverObj?.strOrNull("extraLarge") ?: coverObj?.strOrNull("large"),
-            backdropUrl = media.strOrNull("bannerImage"),
+            endYear = endYear,
+            posterUrl = poster,
+            backdropUrl = banner,
+            bannerUrl = banner,
             genres = media.stringList("genres"),
-            rating = (media["averageScore"] as? JsonPrimitive)?.intOrNull?.let { it / 10f },
-            status = media.strOrNull("status"),
+            rating = score10,
+            status = statusText,
             totalEpisodes = (media["episodes"] as? JsonPrimitive)?.intOrNull,
             tmdbId = fallbackIds.tmdb,
             imdbId = fallbackIds.imdb,
-            anilistId = (media["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.anilist,
-            malId = (media["idMal"] as? JsonPrimitive)?.intOrNull?.toString() ?: fallbackIds.mal,
+            anilistId = resolvedAniListId,
+            malId = resolvedMalId,
             tvdbId = fallbackIds.tvdb,
-            episodes = streamingEpisodes
+            episodes = streamingEpisodes,
+            providerRatings = ratings,
+            artworkOptions = artworks
         )
     }
 

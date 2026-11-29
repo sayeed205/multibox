@@ -23,7 +23,8 @@ class CompositeMediaMetadataClient @Inject constructor(
     private val radarrAdapter: RadarrMetadataAdapter,
     private val sonarrAdapter: SonarrSkyHookMetadataAdapter,
     private val traktAdapter: TraktMetadataAdapter,
-    private val aniListAdapter: AniListMetadataAdapter
+    private val aniListAdapter: AniListMetadataAdapter,
+    private val enrichmentAdapter: MultiSourceEnrichmentAdapter
 ) : MediaMetadataClient {
 
     override suspend fun resolveMedia(
@@ -32,11 +33,71 @@ class CompositeMediaMetadataClient @Inject constructor(
         seasonsNeeded: Set<Int>
     ): Result<ResolvedMediaMetadata?> = withContext(Dispatchers.IO) {
         runCatching {
-            when (type) {
+            val primary = when (type) {
                 VideoMediaType.ANIME -> resolveAnime(ids, seasonsNeeded)
                 VideoMediaType.MOVIE -> resolveMovie(ids)
                 VideoMediaType.SHOW -> resolveShow(ids, seasonsNeeded)
+            } ?: return@runCatching null
+
+            val effectiveIds = MediaExternalIds(
+                tmdb = primary.tmdbId ?: ids.tmdb,
+                imdb = primary.imdbId ?: ids.imdb,
+                anilist = primary.anilistId ?: ids.anilist,
+                mal = primary.malId ?: ids.mal,
+                tvdb = primary.tvdbId ?: ids.tvdb
+            )
+
+            // Pull Trakt supplemental ratings, episode ratings, and artwork types (banner/logo/thumb/fanart/poster)
+            val traktSupplement = runCatching {
+                traktAdapter.resolve(type, effectiveIds, seasonsNeeded.ifEmpty { setOf(1) })
+            }.getOrNull()
+
+            // Pull Cinemeta (IMDb), TVmaze, Jikan (MAL), and Kitsu in parallel
+            val webSupplement = runCatching {
+                enrichmentAdapter.enrich(type, primary.title, effectiveIds, seasonsNeeded)
+            }.getOrNull()
+
+            val combinedRatings = buildList {
+                addAll(primary.providerRatings)
+                traktSupplement?.providerRatings?.let(::addAll)
+                webSupplement?.ratings?.let(::addAll)
+            }.distinctBy { it.provider }
+
+            val combinedArtworks = buildList {
+                addAll(primary.artworkOptions)
+                traktSupplement?.artworkOptions?.let(::addAll)
+                webSupplement?.artworks?.let(::addAll)
+            }.distinctBy { "${it.kind.wireValue}|${it.url}" }
+
+            val mergedEpisodes = MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
+                listOfNotNull(
+                    primary.episodes,
+                    traktSupplement?.episodes,
+                    webSupplement?.episodes
+                )
+            )
+            val resolvedEndYear = when {
+                webSupplement?.isOngoing == true -> null
+                webSupplement?.endYear != null -> maxOf(webSupplement.endYear, primary.endYear ?: 0)
+                    .takeIf { it > 0 }
+                else -> primary.endYear
             }
+
+            primary.copy(
+                endYear = resolvedEndYear,
+                bannerUrl = primary.bannerUrl
+                    ?: traktSupplement?.bannerUrl
+                    ?: webSupplement?.bannerUrl,
+                logoUrl = primary.logoUrl
+                    ?: traktSupplement?.logoUrl
+                    ?: webSupplement?.logoUrl,
+                thumbUrl = primary.thumbUrl
+                    ?: traktSupplement?.thumbUrl
+                    ?: webSupplement?.thumbUrl,
+                episodes = mergedEpisodes,
+                providerRatings = combinedRatings,
+                artworkOptions = combinedArtworks
+            )
         }
     }
 
@@ -73,12 +134,26 @@ class CompositeMediaMetadataClient @Inject constructor(
         if (aniMeta != null) {
             if (effectiveTvdb != null) {
                 val skyhook = sonarrAdapter.resolve(effectiveTvdb, ids)
-                if (skyhook != null && skyhook.episodes.isNotEmpty()) {
+                if (skyhook != null) {
                     return aniMeta.copy(
                         tmdbId = aniMeta.tmdbId ?: skyhook.tmdbId,
                         imdbId = aniMeta.imdbId ?: skyhook.imdbId,
                         tvdbId = aniMeta.tvdbId ?: skyhook.tvdbId,
-                        episodes = skyhook.episodes
+                        endYear = skyhook.endYear ?: aniMeta.endYear,
+                        status = skyhook.status ?: aniMeta.status,
+                        bannerUrl = skyhook.bannerUrl ?: aniMeta.bannerUrl,
+                        logoUrl = skyhook.logoUrl ?: aniMeta.logoUrl,
+                        episodes = if (skyhook.episodes.isNotEmpty()) {
+                            MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
+                                listOf(skyhook.episodes, aniMeta.episodes)
+                            )
+                        } else {
+                            aniMeta.episodes
+                        },
+                        providerRatings = (aniMeta.providerRatings + skyhook.providerRatings)
+                            .distinctBy { it.provider },
+                        artworkOptions = (skyhook.artworkOptions + aniMeta.artworkOptions)
+                            .distinctBy { "${it.kind.wireValue}|${it.url}" }
                     )
                 }
             }
