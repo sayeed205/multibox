@@ -2,19 +2,23 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
-import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
-import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
-import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
 import com.hitarashi.multibox.data.listenbrainz.InvalidServerUrlException
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.preferences.ListenBrainzPreferencesRepository
+import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
+import com.hitarashi.multibox.data.video.TraktAuthCoordinator
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
+import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,14 +34,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
+import javax.inject.Inject
 
 private const val PROFILE_STATS_POLL_MS = 20_000L
 
 enum class ExternalServiceAccount {
-    LISTENBRAINZ
+    LISTENBRAINZ,
+    TRAKT
 }
 
 data class ExternalAccountUiModel(
@@ -57,6 +60,13 @@ data class ListenBrainzUiModel(
     val scrobbleLocal: Boolean
 )
 
+data class TraktAccountUiModel(
+    val username: String,
+    val pendingScrobbles: Int,
+    val isSyncingHistory: Boolean,
+    val statusMessage: String?
+)
+
 sealed interface ListenBrainzStatsUiState {
     /** First fetch is in flight — show skeleton placeholders. */
     data object Loading : ListenBrainzStatsUiState
@@ -64,7 +74,7 @@ sealed interface ListenBrainzStatsUiState {
     /** The connected server doesn't expose profile endpoints (Maloja) — show nothing. */
     data object Unavailable : ListenBrainzStatsUiState
 
-    data class Loaded(val stats: ListenBrainzProfileStats) : ListenBrainzStatsUiState
+    data class Loaded(val stats: com.hitarashi.multibox.core.clients.ListenBrainzProfileStats) : ListenBrainzStatsUiState
 }
 
 sealed interface ListenBrainzConnectState {
@@ -78,6 +88,9 @@ data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: ImmutableList<ExternalServiceAccount> = persistentListOf(),
     val listenBrainz: ListenBrainzUiModel? = null,
+    val trakt: TraktAccountUiModel? = null,
+    val isTraktAuthorizing: Boolean = false,
+    val traktError: String? = null,
     val isTelegramConnected: Boolean = false,
     val telegramAccountLabel: String? = null,
     val telegramUser: TelegramSessionUser? = null,
@@ -92,7 +105,9 @@ class AccountsViewModel @Inject constructor(
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
     private val userPreferencesRepository: com.hitarashi.multibox.data.preferences.UserPreferencesRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
-    private val appleCatalogRepository: AppleCatalogRepository
+    private val appleCatalogRepository: AppleCatalogRepository,
+    private val traktAuthCoordinator: TraktAuthCoordinator,
+    private val scrobbleCoordinator: MediaScrobbleCoordinator
 ) : ViewModel() {
 
     private val botSetupStateHolder = TelegramBotSetupStateHolder(
@@ -102,11 +117,9 @@ class AccountsViewModel @Inject constructor(
     val botSetupState: StateFlow<TelegramBotSetupUiState> = botSetupStateHolder.state
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
+    private val isSyncingTraktHistory = MutableStateFlow(false)
+    private val traktStatusMessage = MutableStateFlow<String?>(null)
 
-    /**
-     * Re-fetched on a fixed cadence, but only while something downstream collects [uiState],
-     * so the polling stops as soon as the Accounts screen goes away.
-     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val listenBrainzStatsFlow = listenBrainzRepository.accountState
         .map { it.isConnected to it.userName }
@@ -117,10 +130,8 @@ class AccountsViewModel @Inject constructor(
             } else {
                 flow<ListenBrainzStatsUiState> {
                     emit(ListenBrainzStatsUiState.Loading)
-                    var lastLoaded: ListenBrainzProfileStats? = null
+                    var lastLoaded: com.hitarashi.multibox.core.clients.ListenBrainzProfileStats? = null
                     while (true) {
-                        // A transient poll failure keeps showing the last good numbers
-                        // instead of collapsing the section.
                         val stats = listenBrainzRepository.fetchProfileStats() ?: lastLoaded
                         if (stats != null) {
                             lastLoaded = stats
@@ -154,6 +165,16 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
+    private val traktSliceFlow = combine(
+        traktAuthCoordinator.authState,
+        traktAuthCoordinator.isAuthorizing,
+        traktAuthCoordinator.lastError,
+        isSyncingTraktHistory,
+        traktStatusMessage
+    ) { authState, isAuth, error, syncing, status ->
+        TraktSlice(authState, isAuth, error, syncing, status)
+    }
+
     private val _listenBrainzConnectState =
         MutableStateFlow<ListenBrainzConnectState>(ListenBrainzConnectState.Idle)
     val listenBrainzConnectState: StateFlow<ListenBrainzConnectState> =
@@ -163,13 +184,24 @@ class AccountsViewModel @Inject constructor(
         listenBrainzStateFlow,
         loggingOutServices,
         telegramAuthGateway.authState,
-        telegramAuthGateway.currentUser,
         combine(
+            telegramAuthGateway.currentUser,
             appleCatalogRepository.observeCachedTrackCount(),
             appleCatalogRepository.observeVariantCount(),
             userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
-        ) { tracks, variants, liveProfileMusic -> Triple(tracks, variants, liveProfileMusic) }
-    ) { listenBrainz, activeLogouts, tgAuthState, tgUser, counts ->
+        ) { user, tracks, variants, liveProfile -> TelegramCountsSlice(user, tracks, variants, liveProfile) },
+        traktSliceFlow
+    ) { listenBrainz, activeLogouts, tgAuthState, tgCounts, trakt ->
+        val traktConnected = trakt.authState as? TrackerAuthState.Connected
+        val traktUiModel = traktConnected?.let {
+            TraktAccountUiModel(
+                username = it.username,
+                pendingScrobbles = 0,
+                isSyncingHistory = trakt.isSyncing,
+                statusMessage = trakt.statusMessage
+            )
+        }
+
         val connectedAccounts = buildList {
             if (listenBrainz != null) {
                 add(
@@ -192,24 +224,73 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
+            if (traktConnected != null) {
+                add(
+                    ExternalAccountUiModel(
+                        service = ExternalServiceAccount.TRAKT,
+                        title = "Trakt",
+                        accountLabel = traktConnected.username,
+                        syncedContentLabel = "Auto-scrobbling shows & movies",
+                        isLoggingOut = ExternalServiceAccount.TRAKT in activeLogouts
+                    )
+                )
+            }
         }
 
         val disconnectedServices = buildList {
             if (listenBrainz == null) add(ExternalServiceAccount.LISTENBRAINZ)
+            if (traktConnected == null && traktAuthCoordinator.hasClientIdConfigured()) {
+                add(ExternalServiceAccount.TRAKT)
+            }
         }
 
         AccountsUiState(
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices.toImmutableList(),
             listenBrainz = listenBrainz,
+            trakt = traktUiModel,
+            isTraktAuthorizing = trakt.isAuthorizing,
+            traktError = trakt.error,
             isTelegramConnected = tgAuthState is TelegramAuthState.Ready,
-            telegramAccountLabel = tgUser?.displayName,
-            telegramUser = tgUser,
-            telegramLiveProfileMusicEnabled = counts.third,
-            cachedAppleTracksCount = counts.first,
-            cachedTelegramVariantsCount = counts.second
+            telegramAccountLabel = tgCounts.user?.displayName,
+            telegramUser = tgCounts.user,
+            telegramLiveProfileMusicEnabled = tgCounts.liveProfileMusic,
+            cachedAppleTracksCount = tgCounts.tracks,
+            cachedTelegramVariantsCount = tgCounts.variants
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    fun requestTraktAuthorizeUrl(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { traktAuthCoordinator.createAuthorizeUrl() }
+                .onSuccess(onReady)
+        }
+    }
+
+    fun syncTraktHistory() {
+        if (isSyncingTraktHistory.value) return
+        viewModelScope.launch {
+            isSyncingTraktHistory.value = true
+            traktStatusMessage.value = null
+            try {
+                scrobbleCoordinator.flushPendingScrobbles()
+                val res = traktAuthCoordinator.syncWatchedHistory()
+                traktStatusMessage.value = res.fold(
+                    onSuccess = { count ->
+                        if (count > 0) "Synced $count newly watched items" else "History is up to date"
+                    },
+                    onFailure = { err -> err.message ?: "Trakt sync failed" }
+                )
+            } finally {
+                isSyncingTraktHistory.value = false
+            }
+        }
+    }
+
+    fun clearTraktMessages() {
+        traktAuthCoordinator.clearError()
+        traktStatusMessage.value = null
+    }
 
     fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -242,6 +323,7 @@ class AccountsViewModel @Inject constructor(
                 runCatching {
                     when (service) {
                         ExternalServiceAccount.LISTENBRAINZ -> listenBrainzRepository.disconnect()
+                        ExternalServiceAccount.TRAKT -> traktAuthCoordinator.logout()
                     }
                 }
             } finally {
@@ -280,4 +362,19 @@ class AccountsViewModel @Inject constructor(
             "$count $plural"
         }
     }
+
+    private data class TelegramCountsSlice(
+        val user: TelegramSessionUser?,
+        val tracks: Int,
+        val variants: Int,
+        val liveProfileMusic: Boolean
+    )
+
+    private data class TraktSlice(
+        val authState: TrackerAuthState,
+        val isAuthorizing: Boolean,
+        val error: String?,
+        val isSyncing: Boolean,
+        val statusMessage: String?
+    )
 }

@@ -2,7 +2,10 @@ package com.hitarashi.multibox.data.video
 
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
 import com.hitarashi.multibox.core.model.media.VideoMediaType
@@ -16,6 +19,8 @@ import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.MediaTitleWithEpisodesRelation
 import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import com.hitarashi.multibox.data.database.VideoListEntity
+import com.hitarashi.multibox.data.database.VideoListItemEntity
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +29,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import timber.log.Timber
 import java.util.Locale
@@ -54,9 +61,19 @@ data class MediaEpisodeGroup(
     val progress: MediaWatchProgressEntity?
 )
 
+data class VideoListSummary(
+    val listKey: String,
+    val name: String,
+    val mediaTypeScope: String,
+    val titleKeys: List<String>,
+    val updatedAt: Long
+)
+
 data class MediaTitleWithStreams(
     val title: MediaTitleEntity,
     val genres: List<String>,
+    val providerRatings: List<MediaProviderRating> = emptyList(),
+    val artworkOptions: List<MediaArtworkOption> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
     val fontStreams: List<TelegramMediaStreamEntity>,
     val latestProgress: MediaWatchProgressEntity?
@@ -210,73 +227,163 @@ class VideoCatalogRepository @Inject constructor(
         if (pending.isEmpty()) return@withContext 0
 
         var updated = 0
-        val now = System.currentTimeMillis()
         for (entity in pending) {
-            val type = VideoMediaType.fromWire(entity.mediaType) ?: continue
-            val ids = MediaExternalIds(
-                tmdb = entity.tmdbId,
-                imdb = entity.imdbId,
-                anilist = entity.anilistId,
-                mal = entity.malId,
-                tvdb = entity.tvdbId
-            )
-            val existingEpisodes = mediaCatalogDao.getEpisodesForTitle(entity.titleKey)
-            val seasonsNeeded = existingEpisodes
-                .map { it.seasonNumber }
-                .filter { it >= 0 }
-                .ifEmpty { listOf(1) }
-                .toSet()
-
-            val meta = metadataClient.resolveMedia(type, ids, seasonsNeeded).getOrNull() ?: continue
-            val mergedIds = MediaExternalIds(
-                tmdb = meta.tmdbId ?: entity.tmdbId,
-                imdb = meta.imdbId ?: entity.imdbId,
-                anilist = meta.anilistId ?: entity.anilistId,
-                mal = meta.malId ?: entity.malId,
-                tvdb = meta.tvdbId ?: entity.tvdbId
-            )
-            val updatedTitle = entity.copy(
-                title = meta.title,
-                originalTitle = meta.originalTitle ?: entity.originalTitle,
-                overview = meta.overview ?: entity.overview,
-                releaseYear = meta.releaseYear ?: entity.releaseYear,
-                posterUrl = meta.posterUrl ?: entity.posterUrl,
-                backdropUrl = meta.backdropUrl ?: entity.backdropUrl,
-                genresJson = JSONArray(meta.genres).toString(),
-                rating = meta.rating ?: entity.rating,
-                status = meta.status ?: entity.status,
-                totalEpisodes = meta.totalEpisodes ?: entity.totalEpisodes,
-                tmdbId = mergedIds.tmdb,
-                imdbId = mergedIds.imdb,
-                anilistId = mergedIds.anilist,
-                malId = mergedIds.mal,
-                tvdbId = mergedIds.tvdb,
-                lookupTokensCsv = mergedIds.lookupTokens(type).joinToString(TOKEN_DELIM, TOKEN_DELIM, TOKEN_DELIM),
-                metadataFetchedAt = now,
-                updatedAt = maxOf(entity.updatedAt, now)
-            )
-            mediaCatalogDao.upsertTitles(listOf(updatedTitle))
-
-            if (meta.episodes.isNotEmpty()) {
-                val metaByPair = meta.episodes.associateBy { it.seasonNumber to it.episodeNumber }
-                val updatedEpisodes = existingEpisodes.mapNotNull { epEntity ->
-                    val epMeta = metaByPair[epEntity.seasonNumber to epEntity.episodeNumber] ?: return@mapNotNull null
-                    epEntity.copy(
-                        episodeTitle = epMeta.episodeTitle ?: epEntity.episodeTitle,
-                        overview = epMeta.overview ?: epEntity.overview,
-                        stillUrl = epMeta.stillUrl ?: epEntity.stillUrl,
-                        airDate = epMeta.airDate ?: epEntity.airDate,
-                        runtimeMinutes = epMeta.runtimeMinutes ?: epEntity.runtimeMinutes,
-                        metadataFetchedAt = now
-                    )
-                }
-                if (updatedEpisodes.isNotEmpty()) {
-                    mediaCatalogDao.upsertEpisodes(updatedEpisodes)
-                }
-            }
-            updated++
+            if (hydrateTitleEntity(entity)) updated++
         }
         updated
+    }
+
+    suspend fun refreshTitleMetadata(titleKey: String): Boolean = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext false
+        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
+        hydrateTitleEntity(entity)
+    }
+
+    private suspend fun hydrateTitleEntity(entity: MediaTitleEntity): Boolean {
+        val now = System.currentTimeMillis()
+        val type = VideoMediaType.fromWire(entity.mediaType) ?: return false
+        val ids = MediaExternalIds(
+            tmdb = entity.tmdbId,
+            imdb = entity.imdbId,
+            anilist = entity.anilistId,
+            mal = entity.malId,
+            tvdb = entity.tvdbId
+        )
+        val existingEpisodes = mediaCatalogDao.getEpisodesForTitle(entity.titleKey)
+        val seasonsNeeded = existingEpisodes
+            .map { it.seasonNumber }
+            .filter { it >= 0 }
+            .ifEmpty { listOf(1) }
+            .toSet()
+
+        val meta = metadataClient.resolveMedia(type, ids, seasonsNeeded).getOrNull() ?: return false
+        val mergedIds = MediaExternalIds(
+            tmdb = meta.tmdbId ?: entity.tmdbId,
+            imdb = meta.imdbId ?: entity.imdbId,
+            anilist = meta.anilistId ?: entity.anilistId,
+            mal = meta.malId ?: entity.malId,
+            tvdb = meta.tvdbId ?: entity.tvdbId
+        )
+        val updatedTitle = entity.copy(
+            title = meta.title,
+            originalTitle = meta.originalTitle ?: entity.originalTitle,
+            overview = meta.overview ?: entity.overview,
+            releaseYear = meta.releaseYear ?: entity.releaseYear,
+            endYear = meta.endYear ?: entity.endYear,
+            posterUrl = meta.posterUrl ?: entity.posterUrl,
+            backdropUrl = meta.backdropUrl ?: entity.backdropUrl,
+            bannerUrl = entity.bannerUrl ?: meta.bannerUrl,
+            logoUrl = entity.logoUrl ?: meta.logoUrl,
+            thumbUrl = entity.thumbUrl ?: meta.thumbUrl,
+            genresJson = JSONArray(meta.genres).toString(),
+            rating = meta.rating ?: entity.rating,
+            ratingsJson = catalogJson.encodeToString(meta.providerRatings),
+            artworkOptionsJson = catalogJson.encodeToString(meta.artworkOptions),
+            status = meta.status ?: entity.status,
+            totalEpisodes = meta.totalEpisodes ?: entity.totalEpisodes,
+            tmdbId = mergedIds.tmdb,
+            imdbId = mergedIds.imdb,
+            anilistId = mergedIds.anilist,
+            malId = mergedIds.mal,
+            tvdbId = mergedIds.tvdb,
+            lookupTokensCsv = mergedIds.lookupTokens(type).joinToString(TOKEN_DELIM, TOKEN_DELIM, TOKEN_DELIM),
+            metadataFetchedAt = now,
+            updatedAt = maxOf(entity.updatedAt, now)
+        )
+        mediaCatalogDao.upsertTitles(listOf(updatedTitle))
+
+        if (meta.episodes.isNotEmpty()) {
+            val metaByPair = meta.episodes.associateBy { it.seasonNumber to it.episodeNumber }
+            val updatedEpisodes = existingEpisodes.mapNotNull { epEntity ->
+                val epMeta = metaByPair[epEntity.seasonNumber to epEntity.episodeNumber] ?: return@mapNotNull null
+                epEntity.copy(
+                    episodeTitle = epMeta.episodeTitle ?: epEntity.episodeTitle,
+                    overview = epMeta.overview ?: epEntity.overview,
+                    stillUrl = epMeta.stillUrl ?: epEntity.stillUrl,
+                    airDate = epMeta.airDate ?: epEntity.airDate,
+                    runtimeMinutes = epMeta.runtimeMinutes ?: epEntity.runtimeMinutes,
+                    rating = epMeta.rating ?: epEntity.rating,
+                    metadataFetchedAt = now
+                )
+            }
+            if (updatedEpisodes.isNotEmpty()) {
+                mediaCatalogDao.upsertEpisodes(updatedEpisodes)
+            }
+        }
+        return true
+    }
+
+    suspend fun toggleTitleFavorite(titleKey: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        mediaCatalogDao.setTitleFavorite(titleKey, favorite)
+    }
+
+    suspend fun toggleTitleWatchlist(titleKey: String, watchlist: Boolean) = withContext(Dispatchers.IO) {
+        mediaCatalogDao.setTitleWatchlist(titleKey, watchlist)
+    }
+
+    suspend fun toggleEpisodeFavorite(episodeKey: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        mediaCatalogDao.setEpisodeFavorite(episodeKey, favorite)
+    }
+
+    suspend fun setArtworkSelection(
+        titleKey: String,
+        kind: MediaArtworkKind,
+        url: String?
+    ) = withContext(Dispatchers.IO) {
+        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext
+        val clean = url?.trim()?.takeIf { it.isNotEmpty() }
+        mediaCatalogDao.updateTitleArtwork(
+            titleKey = titleKey,
+            posterUrl = if (kind == MediaArtworkKind.POSTER) clean else entity.posterUrl,
+            backdropUrl = if (kind == MediaArtworkKind.BACKDROP) clean else entity.backdropUrl,
+            bannerUrl = if (kind == MediaArtworkKind.BANNER) clean else entity.bannerUrl,
+            logoUrl = if (kind == MediaArtworkKind.LOGO) clean else entity.logoUrl,
+            thumbUrl = if (kind == MediaArtworkKind.THUMB) clean else entity.thumbUrl
+        )
+    }
+
+    fun observeVideoLists(): Flow<List<VideoListSummary>> =
+        mediaCatalogDao.observeVideoListsWithItems().map { relations ->
+            relations.map { rel ->
+                VideoListSummary(
+                    listKey = rel.list.listKey,
+                    name = rel.list.name,
+                    mediaTypeScope = rel.list.mediaTypeScope,
+                    titleKeys = rel.items.sortedByDescending { it.addedAt }.map { it.titleKey },
+                    updatedAt = rel.list.updatedAt
+                )
+            }
+        }
+
+    suspend fun createVideoList(name: String, scope: String = "all"): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val listKey = "vlist_${now}_${name.trim().lowercase(Locale.ROOT).hashCode()}"
+        mediaCatalogDao.upsertVideoList(
+            VideoListEntity(
+                listKey = listKey,
+                name = name.trim(),
+                mediaTypeScope = scope,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        listKey
+    }
+
+    suspend fun addTitleToList(listKey: String, titleKey: String) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        mediaCatalogDao.addTitleToVideoList(
+            VideoListItemEntity(listKey = listKey, titleKey = titleKey, addedAt = now)
+        )
+    }
+
+    suspend fun removeTitleFromList(listKey: String, titleKey: String) = withContext(Dispatchers.IO) {
+        mediaCatalogDao.removeTitleFromVideoList(listKey, titleKey)
+    }
+
+    suspend fun deleteVideoList(listKey: String) = withContext(Dispatchers.IO) {
+        mediaCatalogDao.clearVideoListItems(listKey)
+        mediaCatalogDao.deleteVideoList(listKey)
     }
 
     suspend fun saveWatchProgress(
@@ -335,6 +442,44 @@ class VideoCatalogRepository @Inject constructor(
                 )
             }
         }
+    }
+
+    suspend fun setEpisodeWatched(
+        episodeGroup: MediaEpisodeGroup,
+        watched: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val ep = episodeGroup.episode
+        val existing = mediaCatalogDao.getProgressForEpisode(ep.episodeKey)
+        val durationMs = existing?.durationMs?.takeIf { it > 0L }
+            ?: ((episodeGroup.videoStreams.firstOrNull()?.durationSec ?: 0) * 1_000L)
+        if (!watched) {
+            mediaCatalogDao.upsertWatchProgress(
+                MediaWatchProgressEntity(
+                    episodeKey = ep.episodeKey,
+                    titleKey = ep.titleKey,
+                    seasonNumber = ep.seasonNumber,
+                    episodeNumber = ep.episodeNumber,
+                    positionMs = 0L,
+                    durationMs = durationMs,
+                    isWatched = false,
+                    lastWatchedAt = existing?.lastWatchedAt ?: 0L,
+                    preferredVideoQuality = existing?.preferredVideoQuality,
+                    preferredAudioLang = existing?.preferredAudioLang,
+                    preferredSubLang = existing?.preferredSubLang
+                )
+            )
+            return@withContext
+        }
+
+        val targetPos = durationMs.takeIf { it > 0L } ?: 1L
+        saveWatchProgress(
+            episodeKey = ep.episodeKey,
+            titleKey = ep.titleKey,
+            seasonNumber = ep.seasonNumber,
+            episodeNumber = ep.episodeNumber,
+            positionMs = targetPos,
+            durationMs = durationMs.coerceAtLeast(targetPos)
+        )
     }
 
     suspend fun resolvePlaybackBundle(
@@ -427,9 +572,12 @@ class VideoCatalogRepository @Inject constructor(
             allTokens.forEach { tokenToTitle[it] = titleEntity }
 
             val episodeKey = parsed.episodeKey(resolvedKey)
+            val existingEpisodesMap = mediaCatalogDao.getEpisodesForTitle(resolvedKey)
+                .associateBy { it.episodeKey }
+            val prevEpisode = existingEpisodesMap[episodeKey]
             episodesToUpsert.putIfAbsent(
                 episodeKey,
-                MediaEpisodeEntity(
+                prevEpisode ?: MediaEpisodeEntity(
                     episodeKey = episodeKey,
                     titleKey = resolvedKey,
                     seasonNumber = parsed.effectiveSeason,
@@ -491,11 +639,21 @@ class VideoCatalogRepository @Inject constructor(
         return MediaTitleWithStreams(
             title = title,
             genres = parseGenresJson(title.genresJson),
+            providerRatings = parseProviderRatingsJson(title.ratingsJson),
+            artworkOptions = parseArtworkOptionsJson(title.artworkOptionsJson),
             episodes = epGroups,
             fontStreams = fonts,
             latestProgress = progress.maxByOrNull { it.lastWatchedAt }
         )
     }
+
+    private fun parseProviderRatingsJson(raw: String): List<MediaProviderRating> = runCatching {
+        catalogJson.decodeFromString<List<MediaProviderRating>>(raw)
+    }.getOrDefault(emptyList())
+
+    private fun parseArtworkOptionsJson(raw: String): List<MediaArtworkOption> = runCatching {
+        catalogJson.decodeFromString<List<MediaArtworkOption>>(raw)
+    }.getOrDefault(emptyList())
 
     private fun parseGenresJson(raw: String): List<String> = runCatching {
         val arr = JSONArray(raw)
@@ -549,5 +707,6 @@ class VideoCatalogRepository @Inject constructor(
         private const val TOKEN_DELIM = "|"
         private const val WATCHED_THRESHOLD_RATIO = 0.90f
         const val SUB_OFF_SENTINEL = "off"
+        private val catalogJson = Json { ignoreUnknownKeys = true }
     }
 }

@@ -3,8 +3,11 @@ package com.hitarashi.multibox.data.video
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
@@ -162,5 +165,13 @@ class VideoCatalogRepositoryTest {
             latestProgress = ep1.progress
         )
         assertThat(title.nextUpEpisode).isEqualTo(ep2)
+    }
+
+    @Test
+    fun `formatEpisodicDate renders day month year and provider ratings round-trip cleanly`() {
+        assertThat(formatEpisodicDate("2024-07-15")).isEqualTo("15 Jul 2024")
+        assertThat(formatEpisodicDate("2013-04-07")).isEqualTo("7 Apr 2013")
+        assertThat(MediaArtworkKind.fromWire("logo")).isEqualTo(MediaArtworkKind.LOGO)
+        assertThat(MediaProviderRating("imdb", "9.1", 9.1f).provider).isEqualTo("imdb")
     }
 }

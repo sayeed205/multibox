@@ -28,10 +28,12 @@ class MultiboxDirectoriesTest {
         assertThat(MultiboxDirectories.rootDirectory()).isEqualTo(File(downloadsDir, "Multibox"))
         assertThat(MultiboxDirectories.musicDirectory()).isEqualTo(File(downloadsDir, "Multibox/Music"))
         assertThat(MultiboxDirectories.moviesDirectory()).isEqualTo(File(downloadsDir, "Multibox/Movies"))
+        assertThat(MultiboxDirectories.showsDirectory()).isEqualTo(File(downloadsDir, "Multibox/Shows"))
+        assertThat(MultiboxDirectories.animeDirectory()).isEqualTo(File(downloadsDir, "Multibox/Anime"))
         assertThat(MultiboxDirectories.comicsDirectory()).isEqualTo(File(downloadsDir, "Multibox/Comics"))
 
         val created = MultiboxDirectories.ensureAllDirectories()
-        assertThat(created).hasSize(4)
+        assertThat(created).hasSize(6)
         assertThat(created.all { it.exists() && it.isDirectory }).isTrue()
     }
 

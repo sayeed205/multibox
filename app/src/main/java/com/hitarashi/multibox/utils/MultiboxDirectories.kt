@@ -12,11 +12,15 @@ object MultiboxDirectories {
     const val ROOT_DIR_NAME = "Multibox"
     const val MUSIC_DIR_NAME = "Music"
     const val MOVIES_DIR_NAME = "Movies"
+    const val SHOWS_DIR_NAME = "Shows"
+    const val ANIME_DIR_NAME = "Anime"
     const val COMICS_DIR_NAME = "Comics"
 
     const val RELATIVE_ROOT_SEGMENT = "Download/Multibox"
     const val RELATIVE_MUSIC_SEGMENT = "Download/Multibox/Music"
     const val RELATIVE_MOVIES_SEGMENT = "Download/Multibox/Movies"
+    const val RELATIVE_SHOWS_SEGMENT = "Download/Multibox/Shows"
+    const val RELATIVE_ANIME_SEGMENT = "Download/Multibox/Anime"
     const val RELATIVE_COMICS_SEGMENT = "Download/Multibox/Comics"
 
     fun rootDirectory(): File {
@@ -28,10 +32,21 @@ object MultiboxDirectories {
 
     fun moviesDirectory(): File = File(rootDirectory(), MOVIES_DIR_NAME)
 
+    fun showsDirectory(): File = File(rootDirectory(), SHOWS_DIR_NAME)
+
+    fun animeDirectory(): File = File(rootDirectory(), ANIME_DIR_NAME)
+
     fun comicsDirectory(): File = File(rootDirectory(), COMICS_DIR_NAME)
 
     fun ensureAllDirectories(): List<File> {
-        val dirs = listOf(rootDirectory(), musicDirectory(), moviesDirectory(), comicsDirectory())
+        val dirs = listOf(
+            rootDirectory(),
+            musicDirectory(),
+            moviesDirectory(),
+            showsDirectory(),
+            animeDirectory(),
+            comicsDirectory()
+        )
         dirs.forEach { dir ->
             runCatching { if (!dir.exists()) dir.mkdirs() }
         }
@@ -90,6 +105,46 @@ object MultiboxDirectories {
         return deleted
     }
 
+    /**
+     * Resolves a destination path inside `Download/Multibox/<Movies|Shows|Anime>/<Title>/...`
+     * for offline Telegram video, audio, or subtitle stream downloads.
+     */
+    fun offlineVideoStreamFile(
+        mediaType: String,
+        title: String,
+        seasonNumber: Int,
+        episodeNumber: Int,
+        kind: String,
+        lang: String?,
+        originalFileName: String,
+        mimeType: String?
+    ): File {
+        val baseDir = when (mediaType.lowercase()) {
+            "anime" -> animeDirectory()
+            "show", "series" -> showsDirectory()
+            else -> moviesDirectory()
+        }
+        val safeTitle = sanitizePathSegment(title.ifBlank { "Video" })
+        val targetDir = if (seasonNumber > 0 || episodeNumber > 0) {
+            File(File(baseDir, safeTitle), "Season ${seasonNumber.coerceAtLeast(0)}")
+        } else {
+            File(baseDir, safeTitle)
+        }
+        val epPrefix = if (seasonNumber > 0 || episodeNumber > 0) {
+            "S%02dE%02d ".format(seasonNumber.coerceAtLeast(0), episodeNumber.coerceAtLeast(0))
+        } else {
+            ""
+        }
+        val langTag = lang?.trim()?.takeIf { it.isNotEmpty() }?.let { " [${it.uppercase()}]" }.orEmpty()
+        val kindTag = if (kind != "video") " ($kind)" else ""
+        val rawBase = originalFileName.substringBeforeLast('.').ifBlank { safeTitle }
+        val ext = resolveVideoExtension(originalFileName, mimeType, kind)
+        val fileName = sanitizePathSegment("$epPrefix$rawBase$kindTag$langTag")
+        return File(targetDir, "$fileName.$ext")
+    }
+
+    fun deleteManagedVideoFile(path: String?): Boolean = deleteManagedAudioFile(path)
+
     private fun sanitizePathSegment(raw: String): String {
         val cleaned = raw
             .replace(Regex("""[\\/:*?"<>|]"""), "_")
@@ -111,6 +166,24 @@ object MultiboxDirectories {
             "audio/mpeg" -> "mp3"
             "audio/aac", "audio/x-aac" -> "aac"
             else -> "m4a"
+        }
+    }
+
+    private fun resolveVideoExtension(originalFileName: String, mimeType: String?, kind: String): String {
+        val rawExt = originalFileName
+            .substringAfterLast('.', "")
+            .lowercase()
+            .takeIf { it in setOf("mkv", "mp4", "webm", "avi", "mov", "m4v", "mka", "aac", "ac3", "eac3", "opus", "srt", "ass", "ssa", "vtt", "ttf", "otf") }
+        if (rawExt != null) return rawExt
+        return when (kind) {
+            "sub" -> "srt"
+            "audio" -> "mka"
+            "font" -> "ttf"
+            else -> when (mimeType?.trim()?.lowercase()) {
+                "video/webm" -> "webm"
+                "video/mp4" -> "mp4"
+                else -> "mkv"
+            }
         }
     }
 }

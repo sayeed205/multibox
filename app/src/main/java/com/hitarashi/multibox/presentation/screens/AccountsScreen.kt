@@ -45,6 +45,9 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material3.CircularProgressIndicator
+import com.hitarashi.multibox.presentation.viewmodel.TraktAccountUiModel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -204,8 +207,16 @@ fun AccountsScreen(
     }
 
     val onConnectService: (ExternalServiceAccount) -> Unit = { service ->
-        if (service == ExternalServiceAccount.LISTENBRAINZ) {
-            showListenBrainzDialog = true
+        when (service) {
+            ExternalServiceAccount.LISTENBRAINZ -> showListenBrainzDialog = true
+            ExternalServiceAccount.TRAKT -> {
+                viewModel.requestTraktAuthorizeUrl { authUrl ->
+                    safeStartActivity(
+                        context = context,
+                        intent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
+                    )
+                }
+            }
         }
     }
 
@@ -265,17 +276,29 @@ fun AccountsScreen(
                         },
                         onLogout = { viewModel.logout(account.service) },
                         painter = null,
-                        extraContent = if (account.service == ExternalServiceAccount.LISTENBRAINZ) {
-                            {
-                                uiState.listenBrainz?.let { listenBrainz ->
-                                    ListenBrainzCardExtras(
-                                        model = listenBrainz,
-                                        onToggleLocal = viewModel::setListenBrainzScrobbleLocal,
-                                        onReconnect = { showListenBrainzDialog = true }
-                                    )
+                        extraContent = when (account.service) {
+                            ExternalServiceAccount.LISTENBRAINZ -> {
+                                {
+                                    uiState.listenBrainz?.let { listenBrainz ->
+                                        ListenBrainzCardExtras(
+                                            model = listenBrainz,
+                                            onToggleLocal = viewModel::setListenBrainzScrobbleLocal,
+                                            onReconnect = { showListenBrainzDialog = true }
+                                        )
+                                    }
                                 }
                             }
-                        } else null
+                            ExternalServiceAccount.TRAKT -> {
+                                {
+                                    uiState.trakt?.let { trakt ->
+                                        TraktCardExtras(
+                                            model = trakt,
+                                            onSyncHistory = viewModel::syncTraktHistory
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     )
                 }
 
@@ -758,12 +781,21 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFFFFE3D3),
             primaryActionTint = Color(0xFFA84A17)
         )
+        ExternalServiceAccount.TRAKT -> ServicePalette(
+            iconContainer = Color(0xFFED1C24),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFFFDAD8),
+            statusTint = Color(0xFF93000B),
+            primaryActionContainer = Color(0xFFFFDAD8),
+            primaryActionTint = Color(0xFF93000B)
+        )
     }
 }
 
 private fun accountIcon(service: ExternalServiceAccount): ImageVector {
     return when (service) {
         ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.GraphicEq
+        ExternalServiceAccount.TRAKT -> Icons.Rounded.Movie
     }
 }
 
@@ -781,6 +813,7 @@ private fun ServiceIcon(service: ExternalServiceAccount, tint: Color, modifier: 
 private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.LISTENBRAINZ -> stringResource(R.string.accounts_listenbrainz_title)
+        ExternalServiceAccount.TRAKT -> "Trakt"
     }
 }
 
@@ -793,6 +826,12 @@ private fun openService(
             safeStartActivity(
                 context = context,
                 intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://listenbrainz.org"))
+            )
+        }
+        ExternalServiceAccount.TRAKT -> {
+            safeStartActivity(
+                context = context,
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://trakt.tv"))
             )
         }
     }
@@ -848,6 +887,11 @@ private fun ConnectServiceButton(
         when (service) {
             ExternalServiceAccount.LISTENBRAINZ -> Icon(
                 imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            ExternalServiceAccount.TRAKT -> Icon(
+                imageVector = Icons.Rounded.Movie,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
@@ -912,6 +956,43 @@ private fun ListenBrainzCardExtras(
         model.serverUrl?.let { serverUrl ->
             Text(
                 text = stringResource(R.string.accounts_listenbrainz_custom_server, serverUrl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TraktCardExtras(
+    model: TraktAccountUiModel,
+    onSyncHistory: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            onClick = onSyncHistory,
+            enabled = !model.isSyncingHistory,
+            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (model.isSyncingHistory) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(if (model.isSyncingHistory) "Syncing watched history…" else "Sync Trakt Watched History")
+        }
+        model.statusMessage?.let { msg ->
+            Text(
+                text = msg,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

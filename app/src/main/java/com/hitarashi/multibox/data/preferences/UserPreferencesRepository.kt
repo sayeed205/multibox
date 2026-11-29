@@ -156,6 +156,11 @@ constructor(
         val CAROUSEL_STYLE = stringPreferencesKey("carousel_style")
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
         val LAUNCH_TAB = stringPreferencesKey("launch_tab")
+        val ACTIVE_EXPERIENCE = stringPreferencesKey("active_experience")
+        val VIDEO_AUTOPLAY_NEXT = booleanPreferencesKey("video_autoplay_next")
+        val VIDEO_DEFAULT_QUALITY = stringPreferencesKey("video_default_quality")
+        val VIDEO_PREFERRED_AUDIO_LANG = stringPreferencesKey("video_preferred_audio_lang")
+        val VIDEO_PREFERRED_SUB_LANG = stringPreferencesKey("video_preferred_sub_lang")
 
         val GLOBAL_TRANSITION_SETTINGS = stringPreferencesKey("global_transition_settings_json")
         val LIBRARY_TABS_ORDER = stringPreferencesKey("library_tabs_order")
@@ -1718,6 +1723,61 @@ constructor(
 
     suspend fun setLaunchTab(tab: String) {
         dataStore.edit { preferences -> preferences[PreferencesKeys.LAUNCH_TAB] = tab }
+    }
+
+    val activeExperienceFlow: Flow<AppExperience> =
+        dataStore.data.map { preferences ->
+            AppExperience.fromId(preferences[PreferencesKeys.ACTIVE_EXPERIENCE])
+        }
+
+    suspend fun setActiveExperience(experience: AppExperience) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ACTIVE_EXPERIENCE] = experience.id
+        }
+    }
+
+    val videoAutoplayNextFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.VIDEO_AUTOPLAY_NEXT] ?: true
+        }
+
+    suspend fun setVideoAutoplayNext(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_AUTOPLAY_NEXT] = enabled
+        }
+    }
+
+    val videoDefaultQualityFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.VIDEO_DEFAULT_QUALITY] ?: "Auto"
+        }
+
+    suspend fun setVideoDefaultQuality(quality: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_DEFAULT_QUALITY] = quality
+        }
+    }
+
+    val videoPreferredAudioLangFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.VIDEO_PREFERRED_AUDIO_LANG] ?: "Auto"
+        }
+
+    suspend fun setVideoPreferredAudioLang(lang: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_PREFERRED_AUDIO_LANG] = lang
+        }
+    }
+
+    val videoPreferredSubLangFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.VIDEO_PREFERRED_SUB_LANG] ?: "Auto"
+        }
+
+    suspend fun setVideoPreferredSubLang(lang: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_PREFERRED_SUB_LANG] = lang
+        }
     }
 
     suspend fun setKeepPlayingInBackground(enabled: Boolean) {
