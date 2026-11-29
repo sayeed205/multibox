@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
@@ -46,15 +46,18 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +118,10 @@ fun VideoDetailScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 if (media == null) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    EpisodicDetailTopBar(
+                        onBackClick = onBackClick,
+                        onChangeArtworkClick = { showArtworkSheet = true }
+                    )
                 } else {
                     val primaryEp = uiState.primaryEpisode
                     val primaryProg = primaryEp?.progress
@@ -125,14 +132,46 @@ fun VideoDetailScreen(
                         (durationMs - resumePosMs) / 60_000L
                     } else null
                     val hasResume = resumePosMs > 60_000L && primaryProg?.isWatched != true
-                    val scrollState = rememberScrollState()
+                    val listState = rememberLazyListState()
+                    val pullToRefreshState = rememberPullToRefreshState()
+                    val heroScrollUpPx by remember {
+                        derivedStateOf {
+                            if (listState.firstVisibleItemIndex == 0) {
+                                listState.firstVisibleItemScrollOffset.toFloat()
+                            } else {
+                                Float.MAX_VALUE
+                            }
+                        }
+                    }
+                    val pullFraction = pullToRefreshState.distanceFraction.coerceAtLeast(0f)
+                    val bgColor = MaterialTheme.colorScheme.background
+                    val heroPullScrimBrush = remember(bgColor) {
+                        episodicHeroPullRevealBrush(bgColor)
+                    }
 
-                    PullToRefreshBox(
+                    ExpressivePullToRefreshBox(
                         isRefreshing = uiState.isRefreshingMetadata,
                         onRefresh = { viewModel.refreshMetadata() },
+                        respectStatusBarInset = true,
+                        backdropColor = Color.Transparent,
+                        backdropBrush = heroPullScrimBrush,
+                        state = pullToRefreshState,
+                        pinnedBackdrop = { offsetPx, pullFrac ->
+                            EpisodicPinnedHeroBackdrop(
+                                artworkUrl = media.title.bannerUrl
+                                    ?: media.title.backdropUrl
+                                    ?: media.title.posterUrl,
+                                baseHeight = 310.dp,
+                                pullOffsetPx = offsetPx,
+                                pullFraction = pullFrac,
+                                scrollUpPx = heroScrollUpPx
+                            )
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        LazyColumn(
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .navigationBarsPadding(),
@@ -140,13 +179,11 @@ fun VideoDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                         item(key = "reefin_hero_header") {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                EpisodicDetailHeader(
-                                    backdropUrl = media.title.bannerUrl
-                                        ?: media.title.backdropUrl
-                                        ?: media.title.posterUrl,
-                                    scrollState = scrollState
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(310.dp)
+                            ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -439,13 +476,15 @@ fun VideoDetailScreen(
                             )
                         }
                     }
+
+                            EpisodicDetailTopBar(
+                                onBackClick = onBackClick,
+                                onChangeArtworkClick = { showArtworkSheet = true },
+                                scrimAlpha = (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f)
+                            )
+                        }
                     }
                 }
-
-                EpisodicDetailTopBar(
-                    onBackClick = onBackClick,
-                    onChangeArtworkClick = { showArtworkSheet = true }
-                )
             }
         }
 
@@ -464,8 +503,7 @@ fun VideoDetailScreen(
                                 episodeKey = latestEp.episode.episodeKey,
                                 videoStream = vid,
                                 audioStream = latestEp.audioStreams.firstOrNull(),
-                                subtitleStream = latestEp.subtitleStreams.firstOrNull(),
-                                fontStreams = currentMedia.fontStreams
+                                subtitleStream = latestEp.subtitleStreams.firstOrNull()
                             )
                         }
                     }

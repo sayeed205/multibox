@@ -98,6 +98,12 @@ class TelegramAuthModelsTest {
         assertThat(TelegramChannelPurpose.AUDIO.isMusicCatalog).isFalse()
         assertThat(TelegramChannelPurpose.AUDIO.isVideoMediaCatalog).isTrue()
         assertThat(TelegramChannelPurpose.SUBTITLE.isVideoMediaCatalog).isTrue()
+        assertThat(TelegramChannelPurpose.fromWire("movie_video")).isEqualTo(TelegramChannelPurpose.MOVIE_VIDEO)
+        assertThat(TelegramChannelPurpose.fromWire("show_sub")).isEqualTo(TelegramChannelPurpose.SHOW_SUBTITLE)
+        assertThat(TelegramChannelPurpose.fromWire("anime_audio")).isEqualTo(TelegramChannelPurpose.ANIME_AUDIO)
+        assertThat(TelegramChannelPurpose.MOVIE_VIDEO.isVideoMediaCatalog).isTrue()
+        assertThat(TelegramChannelPurpose.SHOW_SUBTITLE.isVideoMediaCatalog).isTrue()
+        assertThat(TelegramChannelPurpose.ANIME_AUDIO.isVideoMediaCatalog).isTrue()
         assertThat(TelegramChannelPurpose.fromWire("other")).isNull()
     }
 }

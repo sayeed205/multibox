@@ -66,7 +66,6 @@ class VideoHubViewModelTest {
             title = MediaTitleEntity("show", "show", "Breaking Bad", rating = 9.5f),
             genres = listOf("Drama"),
             episodes = listOf(showEp1),
-            fontStreams = emptyList(),
             latestProgress = showEp1.progress
         )
         val movieTitle = MediaTitleWithStreams(
@@ -81,7 +80,6 @@ class VideoHubViewModelTest {
                     progress = null
                 )
             ),
-            fontStreams = emptyList(),
             latestProgress = null
         )
 

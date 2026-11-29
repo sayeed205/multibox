@@ -295,38 +295,55 @@ fun EpisodicEpisodeDetailSheet(
                 )
             }
 
-            val audioLangs = episode.audioStreams.mapNotNull { it.lang?.takeIf(String::isNotBlank) }.distinct()
-            val subLangs = episode.subtitleStreams.mapNotNull { it.lang?.takeIf(String::isNotBlank) }.distinct()
-            if (audioLangs.size > 1 || subLangs.isNotEmpty()) {
+            val audioStreams = episode.audioStreams
+            val subStreams = episode.subtitleStreams
+            if (audioStreams.size > 1 || subStreams.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (audioLangs.size > 1) {
+                    if (audioStreams.size > 1) {
                         Text("Audio Track", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            audioLangs.forEach { lang ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            audioStreams.distinctBy { it.lang?.lowercase() ?: it.qualityLabel }.forEach { stream ->
+                                val key = stream.lang ?: stream.qualityLabel
                                 FilterChip(
-                                    selected = bundle?.audioStream?.lang == lang,
-                                    onClick = { onSelectAudioLang(lang) },
-                                    label = { Text(lang.uppercase()) }
+                                    selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
+                                        (bundle?.audioStream?.lang != null && bundle.audioStream.lang == stream.lang),
+                                    onClick = { onSelectAudioLang(key) },
+                                    label = { Text(stream.qualityLabel) }
                                 )
                             }
                         }
                     }
-                    if (subLangs.isNotEmpty()) {
+                    if (subStreams.isNotEmpty()) {
                         Text("Subtitles", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             FilterChip(
                                 selected = bundle?.subtitleStream == null,
                                 onClick = { onSelectSubLang("off") },
                                 label = { Text("Off") }
                             )
-                            subLangs.forEach { lang ->
+                            subStreams.forEach { stream ->
+                                val packGroup = stream.fontTitle?.takeIf {
+                                    it.isNotBlank() && !it.contains("subs,", ignoreCase = true)
+                                }
+                                val chipLabel = if (packGroup != null && !stream.qualityLabel.contains(packGroup, ignoreCase = true)) {
+                                    "$packGroup · ${stream.qualityLabel}"
+                                } else {
+                                    stream.qualityLabel
+                                }
                                 FilterChip(
-                                    selected = bundle?.subtitleStream?.lang == lang,
-                                    onClick = { onSelectSubLang(lang) },
-                                    label = { Text(lang.uppercase()) }
+                                    selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
+                                        (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
+                                    onClick = { onSelectSubLang(stream.lang ?: "und") },
+                                    label = { Text(chipLabel) }
                                 )
                             }
                         }

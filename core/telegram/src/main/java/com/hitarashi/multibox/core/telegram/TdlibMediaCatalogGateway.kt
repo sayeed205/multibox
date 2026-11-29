@@ -253,14 +253,63 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     override suspend fun scanChatMediaHistory(
         chatId: Long,
         maxMessages: Int
-    ): Result<TelegramMediaScanResult> = scanChatHistoryItems(chatId, maxMessages, ::extractMediaMessage)
-        .map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
-            TelegramMediaScanResult(
-                messages = messages,
-                reachedHistoryEnd = reachedHistoryEnd,
-                oldestScannedMessageId = oldestSeenMessageId
-            )
+    ): Result<TelegramMediaScanResult> = withContext(Dispatchers.IO) {
+        val opened = runCatching {
+            authGateway.sendRequest<TdApi.Ok>(TdApi.OpenChat(chatId))
+        }.isSuccess
+        try {
+            // Query server-backed document index so edited captions are always refreshed
+            // even when TDLib already cached older GetChatHistory pages locally.
+            val freshDocs = fetchFreshDocumentMessages(chatId, maxMessages)
+            scanChatHistoryItems(chatId, maxMessages) { cid, msg ->
+                extractMediaMessage(cid, freshDocs[msg.id] ?: msg)
+            }.map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
+                TelegramMediaScanResult(
+                    messages = messages,
+                    reachedHistoryEnd = reachedHistoryEnd,
+                    oldestScannedMessageId = oldestSeenMessageId
+                )
+            }
+        } finally {
+            if (opened) {
+                runCatching { authGateway.sendRequest<TdApi.Ok>(TdApi.CloseChat(chatId)) }
+            }
         }
+    }
+
+    private suspend fun fetchFreshDocumentMessages(
+        chatId: Long,
+        maxMessages: Int
+    ): Map<Long, TdApi.Message> {
+        val fresh = HashMap<Long, TdApi.Message>()
+        var fromMessageId = 0L
+        var remaining = maxMessages.coerceIn(1, 10_000)
+        while (remaining > 0) {
+            val pageLimit = minOf(remaining, 100)
+            val found = runCatching {
+                authGateway.sendRequest<TdApi.FoundChatMessages>(
+                    TdApi.SearchChatMessages(
+                        chatId,
+                        null,
+                        "",
+                        null,
+                        fromMessageId,
+                        0,
+                        pageLimit,
+                        TdApi.SearchMessagesFilterDocument()
+                    )
+                )
+            }.getOrNull() ?: break
+            val msgs = found.messages
+            if (msgs.isNullOrEmpty()) break
+            msgs.forEach { msg -> fresh[msg.id] = msg }
+            val nextId = found.nextFromMessageId
+            if (nextId == 0L || nextId == fromMessageId) break
+            fromMessageId = nextId
+            remaining -= msgs.size
+        }
+        return fresh
+    }
 
     private data class HistoryScanPageResult<T>(
         val items: List<T>,
@@ -380,23 +429,28 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         runCatching {
             if (chatId != null && messageId != null) {
                 val fromMessage = runCatching {
-                    val msg = authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
-                    extractAudioMessage(chatId, msg)
+                    val msg = runCatching {
+                        authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+                    }.getOrElse {
+                        // Load chat into TDLib session if GetMessage raced before GetChat.
+                        runCatching { authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId)) }
+                        authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+                    }
+                    extractMediaMessage(chatId, msg)?.let { it.fileId to it.fileSizeBytes }
+                        ?: extractAudioMessage(chatId, msg)?.let { it.fileId to it.fileSizeBytes }
                 }.getOrNull()
                 if (fromMessage != null) {
                     Timber.d(
-                        "Resolved Telegram audio message chat=%d msg=%d -> fileId=%d (cached=%d, size=%d)",
+                        "Resolved Telegram media message chat=%d msg=%d -> fileId=%d (cached=%d, size=%d)",
                         chatId,
                         messageId,
-                        fromMessage.fileId,
+                        fromMessage.first,
                         fileId,
-                        fromMessage.fileSizeBytes
+                        fromMessage.second
                     )
-                    return@runCatching fromMessage.fileId
+                    return@runCatching fromMessage.first
                 }
-            }
-
-            if (fileId > 0) {
+            } else if (fileId > 0) {
                 val existing = runCatching {
                     authGateway.sendRequest<TdApi.File>(TdApi.GetFile(fileId))
                 }.getOrNull()
@@ -826,9 +880,11 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     ): Boolean {
         if (!caption.isNullOrBlank() && caption.contains("\"kind\"")) return true
         val mime = mimeType.orEmpty().lowercase()
-        if (mime.startsWith("video/") || mime.startsWith("audio/") || mime.contains("font")) return true
+        if (mime.startsWith("video/") || mime.startsWith("audio/")) return true
         val name = fileName.orEmpty().lowercase()
         return name.endsWith(".mkv") ||
+            name.endsWith(".mks") ||
+            name.endsWith(".mka") ||
             name.endsWith(".mp4") ||
             name.endsWith(".webm") ||
             name.endsWith(".mov") ||
@@ -848,11 +904,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             name.endsWith(".ssa") ||
             name.endsWith(".srt") ||
             name.endsWith(".vtt") ||
-            name.endsWith(".sup") ||
-            name.endsWith(".ttf") ||
-            name.endsWith(".otf") ||
-            name.endsWith(".woff") ||
-            name.endsWith(".woff2")
+            name.endsWith(".sup")
     }
 
     private fun looksLikeAudioDocument(fileName: String?, mimeType: String?, caption: String?): Boolean {

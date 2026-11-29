@@ -189,8 +189,7 @@ class VideoDetailViewModel @Inject constructor(
             preferredQualityLabel = preferredQualityLabel,
             selectedAudioLangs = selectedAudioLangs,
             selectedSubLangs = selectedSubLangs,
-            includeVideo = true,
-            includeFonts = if (selectedSubLangs.isNotEmpty()) media.fontStreams else emptyList()
+            includeVideo = true
         )
         statusMessageFlow.value = if (queued > 0) {
             "Queued $queued file${if (queued == 1) "" else "s"} for offline download."

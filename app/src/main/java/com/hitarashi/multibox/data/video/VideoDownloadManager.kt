@@ -99,8 +99,7 @@ class VideoDownloadManager internal constructor(
         preferredQualityLabel: String? = null,
         selectedAudioLangs: Set<String> = emptySet(),
         selectedSubLangs: Set<String> = emptySet(),
-        includeVideo: Boolean = true,
-        includeFonts: List<TelegramMediaStreamEntity> = emptyList()
+        includeVideo: Boolean = true
     ): Int {
         var queued = 0
         val streamsToQueue = buildList {
@@ -124,7 +123,6 @@ class VideoDownloadManager internal constructor(
                         .forEach { add(it) }
                 }
             }
-            addAll(includeFonts)
         }
 
         streamsToQueue.distinctBy { it.telegramChatId to it.telegramMessageId }.forEach { stream ->

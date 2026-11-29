@@ -6,11 +6,10 @@ import org.junit.Test
 class VideoMediaModelsTest {
 
     @Test
-    fun `parses split video, audio, subtitle, and font captions accurately`() {
+    fun `parses split video, audio, and mks subtitle captions accurately`() {
         val videoCap = """{"type":"anime","ids":{"tmdb":1429,"imdb":"tt2560140","anilist":16498,"mal":16498},"s":1,"e":1,"kind":"video","lang":"ja"}"""
         val audioCap = """{"type":"anime","ids":{"anilist":16498},"s":1,"e":1,"kind":"audio","lang":"en"}"""
-        val subCap = """{"type":"show","ids":{"tmdb":1399},"s":2,"e":9,"kind":"sub","lang":"en"}"""
-        val fontCap = """{"type":"anime","ids":{"anilist":16498},"kind":"font","title":"Roboto-Bold.ttf"}"""
+        val subCap = """{"type":"show","ids":{"tmdb":1399},"s":2,"e":9,"kind":"sub","lang":"eng","codec":"mks","title":"Chyuu Fansubs"}"""
         val movieCap = """{"type":"movie","ids":{"tmdb":27205,"imdb":"tt1375666"},"kind":"video","lang":"en"}"""
 
         val v = MediaStreamCaptionParser.parse(videoCap)!!
@@ -31,12 +30,10 @@ class VideoMediaModelsTest {
         val s = MediaStreamCaptionParser.parse(subCap)!!
         assertThat(s.type).isEqualTo(VideoMediaType.SHOW)
         assertThat(s.kind).isEqualTo(MediaStreamKind.SUBTITLE)
+        assertThat(s.lang).isEqualTo("eng")
+        assertThat(s.title).isEqualTo("Chyuu Fansubs")
         assertThat(s.effectiveSeason).isEqualTo(2)
         assertThat(s.effectiveEpisode).isEqualTo(9)
-
-        val f = MediaStreamCaptionParser.parse(fontCap)!!
-        assertThat(f.kind).isEqualTo(MediaStreamKind.FONT)
-        assertThat(f.title).isEqualTo("Roboto-Bold.ttf")
 
         val m = MediaStreamCaptionParser.parse(movieCap)!!
         assertThat(m.type).isEqualTo(VideoMediaType.MOVIE)
@@ -49,5 +46,32 @@ class VideoMediaModelsTest {
         assertThat(MediaStreamCaptionParser.parse("just a plain filename")).isNull()
         assertThat(MediaStreamCaptionParser.parse("""{"type":"movie","kind":"video"}""")).isNull()
         assertThat(MediaStreamCaptionParser.parse("""{"type":"anime","ids":{"anilist":16498},"kind":"video"}""")).isNull()
+    }
+
+    @Test
+    fun `parses rich video, audio channel layout, and mks subtitle metadata`() {
+        val videoCap = """{"type":"anime","ids":{"anilist":16498,"mal":16498,"tmdb":1429,"imdb":"tt2560140","tvdb":267440},"s":1,"e":1,"kind":"video","res":"1080p","codec":"hevc","bit":10,"hdr":"HDR10","group":"Judas"}"""
+        val audioCap = """{"type":"movie","ids":{"tmdb":27205,"imdb":"tt1375666"},"kind":"audio","lang":"eng","codec":"truehd","ch":"7.1","group":"MTBB","title":"Director Commentary"}"""
+        val subCap = """{"type":"show","ids":{"tmdb":1399,"imdb":"tt0944947","tvdb":121361},"s":1,"e":1,"kind":"sub","lang":"eng","langs":["eng","bn"],"group":"Judas","subs":["ENG: Signs-Songs","BN: Full"]}"""
+
+        val v = MediaStreamCaptionParser.parse(videoCap)!!
+        assertThat(v.res).isEqualTo("1080p")
+        assertThat(v.codec).isEqualTo("hevc")
+        assertThat(v.bitDepth).isEqualTo(10)
+        assertThat(v.hdr).isEqualTo("HDR10")
+        assertThat(v.group).isEqualTo("Judas")
+
+        val a = MediaStreamCaptionParser.parse(audioCap)!!
+        assertThat(a.type).isEqualTo(VideoMediaType.MOVIE)
+        assertThat(a.codec).isEqualTo("truehd")
+        assertThat(a.channels).isEqualTo("7.1")
+        assertThat(a.group).isEqualTo("MTBB")
+        assertThat(a.title).isEqualTo("Director Commentary")
+
+        val s = MediaStreamCaptionParser.parse(subCap)!!
+        assertThat(s.type).isEqualTo(VideoMediaType.SHOW)
+        assertThat(s.langs).containsExactly("eng", "bn").inOrder()
+        assertThat(s.subs).containsExactly("ENG: Signs-Songs", "BN: Full").inOrder()
+        assertThat(s.group).isEqualTo("Judas")
     }
 }

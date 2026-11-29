@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test
 class VideoCatalogRepositoryTest {
 
     @Test
-    fun `syncAssignedVideoChannels merges split video, audio, subtitle, and font streams across IDs`() = runTest {
+    fun `syncAssignedVideoChannels merges split video, audio, and mks subtitle streams across IDs`() = runTest {
         val gateway = mockk<TelegramMediaCatalogGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
         val tokenStore = mockk<AppleMusicTokenStore>()
@@ -87,17 +87,10 @@ class VideoCatalogRepositoryTest {
                 messages = listOf(
                     TelegramCatalogMediaMessage(
                         chatId = -1003L, messageId = 301L, fileId = 3, uniqueFileId = "u3",
-                        fileName = "AoT_S01E01_EN.ass", mimeType = "text/x-ssa",
-                        fileSizeBytes = 120_000L, durationSec = 0,
-                        caption = """{"type":"anime","ids":{"tmdb":1429},"s":1,"e":1,"kind":"sub","lang":"en"}""",
+                        fileName = "AoT_S01E01.mks", mimeType = "application/octet-stream",
+                        fileSizeBytes = 320_000L, durationSec = 0,
+                        caption = """{"type":"anime","ids":{"tmdb":1429},"s":1,"e":1,"kind":"sub","lang":"eng","codec":"mks","title":"Judas ASS"}""",
                         dateEpochSec = 1_700_000_200L
-                    ),
-                    TelegramCatalogMediaMessage(
-                        chatId = -1003L, messageId = 302L, fileId = 4, uniqueFileId = "u4",
-                        fileName = "GandhiSans.ttf", mimeType = "font/ttf",
-                        fileSizeBytes = 85_000L, durationSec = 0,
-                        caption = """{"type":"anime","ids":{"anilist":16498},"kind":"font","title":"Gandhi Sans"}""",
-                        dateEpochSec = 1_700_000_300L
                     )
                 ),
                 reachedHistoryEnd = true
@@ -136,13 +129,89 @@ class VideoCatalogRepositoryTest {
         val report = repo.syncAssignedVideoChannels().getOrThrow()
 
         assertThat(report.scannedChannels).isEqualTo(3)
-        assertThat(report.parsedStreams).isEqualTo(4)
+        assertThat(report.parsedStreams).isEqualTo(3)
         assertThat(report.resolvedTitles).isEqualTo(1)
         assertThat(titlesSlot.captured).hasSize(1)
         assertThat(titlesSlot.captured.first().titleKey).isEqualTo("anilist:16498")
-        // All 4 split streams (video, audio, sub matched only by tmdb=1429, and font) collapsed to one titleKey!
+        // All 3 split streams (video, audio, and .mks sub matched only by tmdb=1429) collapsed to one titleKey!
         assertThat(streamsSlot.captured.map { it.titleKey }.distinct()).containsExactly("anilist:16498")
-        assertThat(streamsSlot.captured.first { it.kind == "font" }.fontTitle).isEqualTo("Gandhi Sans")
+        assertThat(streamsSlot.captured.first { it.kind == "sub" }.fontTitle).isEqualTo("Judas ASS")
+    }
+
+    @Test
+    fun `deriveQualityLabel renders rich video, audio channel layout, and mks subtitle details`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>()
+        val resolver = mockk<MediaMetadataClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        every { tokenStore.observeBotBinding() } returns flowOf(
+            TelegramBotBinding(
+                bot = TelegramBotSummary(1L, 10L, "Bot", "bot"),
+                channels = listOf(
+                    TelegramAssignedChannel(-1001L, TelegramChannelPurpose.VIDEO, "Video"),
+                    TelegramAssignedChannel(-1002L, TelegramChannelPurpose.AUDIO, "Audio"),
+                    TelegramAssignedChannel(-1003L, TelegramChannelPurpose.SUBTITLE, "Subs")
+                )
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1001L, messageId = 101L, fileId = 1, uniqueFileId = "u1",
+                        fileName = "Ep01.Video.mkv", mimeType = "video/x-matroska",
+                        fileSizeBytes = 350_000_000L, durationSec = 1440, width = 0, height = 0,
+                        caption = """{"type":"anime","ids":{"anilist":16498},"s":1,"e":1,"kind":"video","res":"1080p","codec":"hevc","bit":10,"group":"Judas"}""",
+                        dateEpochSec = 1_700_000_000L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1002L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1002L, messageId = 201L, fileId = 2, uniqueFileId = "u2",
+                        fileName = "Ep01.eng.eac3.mka", mimeType = "audio/x-matroska",
+                        fileSizeBytes = 40_000_000L, durationSec = 1440,
+                        caption = """{"type":"anime","ids":{"anilist":16498},"s":1,"e":1,"kind":"audio","lang":"eng","codec":"eac3","ch":"7.1"}""",
+                        dateEpochSec = 1_700_000_100L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1003L, messageId = 301L, fileId = 3, uniqueFileId = "u3",
+                        fileName = "Ep01.mks", mimeType = "application/octet-stream",
+                        fileSizeBytes = 320_000L, durationSec = 0,
+                        caption = """{"type":"anime","ids":{"anilist":16498},"s":1,"e":1,"kind":"sub","lang":"eng","langs":["eng","bn"],"group":"Judas","subs":["ENG: Signs-Songs","BN: Full"]}""",
+                        dateEpochSec = 1_700_000_200L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        val streamsSlot = slot<List<TelegramMediaStreamEntity>>()
+        coEvery { dao.getAllTitles() } returns emptyList()
+        coEvery { dao.upsertStreams(capture(streamsSlot)) } returns Unit
+        coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
+        coEvery { dao.getEpisodesForTitle(any()) } returns emptyList()
+
+        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
+        repo.syncAssignedVideoChannels().getOrThrow()
+
+        assertThat(streamsSlot.captured.first { it.kind == "video" }.qualityLabel).isEqualTo("1080p · HEVC 10-bit · Judas")
+        assertThat(streamsSlot.captured.first { it.kind == "audio" }.qualityLabel).isEqualTo("ENG · DDP 7.1")
+        assertThat(streamsSlot.captured.first { it.kind == "sub" }.qualityLabel).isEqualTo("ENG, BN · ENG: Signs-Songs, BN: Full")
+        assertThat(streamsSlot.captured.first { it.kind == "sub" }.fontTitle).isEqualTo("Judas")
     }
 
     @Test
@@ -161,7 +230,6 @@ class VideoCatalogRepositoryTest {
             title = MediaTitleEntity("k", "anime", "Test"),
             genres = emptyList(),
             episodes = listOf(ep1, ep2),
-            fontStreams = emptyList(),
             latestProgress = ep1.progress
         )
         assertThat(title.nextUpEpisode).isEqualTo(ep2)

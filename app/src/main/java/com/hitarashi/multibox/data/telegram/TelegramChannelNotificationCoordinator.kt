@@ -184,13 +184,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                 Timber.w(err, "Auto video catalog refresh failed after incoming post")
             }
         }
-        val titlePrefix = when (channel.purpose) {
-            TelegramChannelPurpose.MUSIC -> "New music in"
-            TelegramChannelPurpose.VIDEO -> "New video in"
-            TelegramChannelPurpose.AUDIO -> "New audio track in"
-            TelegramChannelPurpose.SUBTITLE -> "New subtitle in"
-            TelegramChannelPurpose.COMICS -> "New comic in"
-        }
+        val titlePrefix = channel.purpose.notificationPrefix
         postNotification(
             title = "$titlePrefix ${channel.title}",
             body = msg.previewText,

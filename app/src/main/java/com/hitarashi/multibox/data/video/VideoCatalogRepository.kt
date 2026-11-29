@@ -8,6 +8,7 @@ import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
+import com.hitarashi.multibox.core.model.media.ParsedMediaCaption
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
@@ -49,8 +50,7 @@ data class ResolvedPlaybackBundle(
     val episodeKey: String,
     val videoStream: TelegramMediaStreamEntity,
     val audioStream: TelegramMediaStreamEntity?,
-    val subtitleStream: TelegramMediaStreamEntity?,
-    val fontStreams: List<TelegramMediaStreamEntity>
+    val subtitleStream: TelegramMediaStreamEntity?
 )
 
 data class MediaEpisodeGroup(
@@ -75,7 +75,6 @@ data class MediaTitleWithStreams(
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
-    val fontStreams: List<TelegramMediaStreamEntity>,
     val latestProgress: MediaWatchProgressEntity?
 ) {
     val nextUpEpisode: MediaEpisodeGroup?
@@ -177,6 +176,8 @@ class VideoCatalogRepository @Inject constructor(
                     }
 
                     ingestParsedStreams(collectedStreams, existingLocalPaths)
+                    mediaCatalogDao.deleteStreamsNotInChats(channels.map { it.chatId })
+                    mediaCatalogDao.deleteFontStreams()
                     mediaCatalogDao.deleteOrphanEpisodes()
                     mediaCatalogDao.deleteOrphanTitles()
 
@@ -527,16 +528,20 @@ class VideoCatalogRepository @Inject constructor(
 
         val chosenSub = stickyPrefs?.preferredSubLang?.let { prefSub ->
             if (prefSub == SUB_OFF_SENTINEL) null
-            else episodeGroup.subtitleStreams.firstOrNull { it.lang.equals(prefSub, ignoreCase = true) }
-        } ?: episodeGroup.subtitleStreams.firstOrNull { it.lang == "en" }
+            else if (prefSub.startsWith("msg:")) {
+                val msgId = prefSub.removePrefix("msg:").toLongOrNull()
+                episodeGroup.subtitleStreams.firstOrNull { it.telegramMessageId == msgId }
+            } else {
+                episodeGroup.subtitleStreams.firstOrNull { it.lang.equals(prefSub, ignoreCase = true) }
+            }
+        } ?: episodeGroup.subtitleStreams.firstOrNull { it.lang == "en" || it.lang == "eng" }
             ?: episodeGroup.subtitleStreams.firstOrNull()
 
         return ResolvedPlaybackBundle(
             episodeKey = episodeGroup.episode.episodeKey,
             videoStream = chosenVideo,
             audioStream = chosenAudio,
-            subtitleStream = chosenSub,
-            fontStreams = title.fontStreams
+            subtitleStream = chosenSub
         )
     }
 
@@ -624,7 +629,7 @@ class VideoCatalogRepository @Inject constructor(
                 episodeNumber = parsed.effectiveEpisode,
                 kind = parsed.kind.wireValue,
                 lang = parsed.lang,
-                fontTitle = parsed.title ?: if (parsed.kind == MediaStreamKind.FONT) msg.fileName else null,
+                fontTitle = parsed.group ?: parsed.title,
                 telegramChatId = msg.chatId,
                 telegramMessageId = msg.messageId,
                 fileId = msg.fileId,
@@ -635,7 +640,7 @@ class VideoCatalogRepository @Inject constructor(
                 durationSec = msg.durationSec,
                 width = msg.width,
                 height = msg.height,
-                qualityLabel = deriveQualityLabel(parsed.kind, parsed.lang, msg.height, msg.fileName),
+                qualityLabel = deriveQualityLabel(parsed, msg.height, msg.fileName),
                 localPath = existingLocalPaths[msg.chatId to msg.messageId],
                 dateEpochSec = msg.dateEpochSec
             )
@@ -650,7 +655,7 @@ class VideoCatalogRepository @Inject constructor(
         val progressByEp = progress.associateBy { it.episodeKey }
         val streamsByEp = streams.groupBy { it.episodeKey }
         val epGroups = episodes
-            .filter { ep -> streamsByEp[ep.episodeKey].orEmpty().any { it.kind != MediaStreamKind.FONT.wireValue } }
+            .filter { ep -> streamsByEp[ep.episodeKey].orEmpty().isNotEmpty() }
             .map { ep ->
                 val epStreams = streamsByEp[ep.episodeKey].orEmpty()
                 MediaEpisodeGroup(
@@ -661,14 +666,12 @@ class VideoCatalogRepository @Inject constructor(
                     progress = progressByEp[ep.episodeKey]
                 )
             }
-        val fonts = streams.filter { it.kind == MediaStreamKind.FONT.wireValue }
         return MediaTitleWithStreams(
             title = title,
             genres = parseGenresJson(title.genresJson),
             providerRatings = parseProviderRatingsJson(title.ratingsJson),
             artworkOptions = parseArtworkOptionsJson(title.artworkOptionsJson),
             episodes = epGroups,
-            fontStreams = fonts,
             latestProgress = progress.maxByOrNull { it.lastWatchedAt }
         )
     }
@@ -692,40 +695,93 @@ class VideoCatalogRepository @Inject constructor(
     }
 
     private fun deriveQualityLabel(
-        kind: MediaStreamKind,
-        lang: String?,
+        parsed: ParsedMediaCaption,
         height: Int,
         fileName: String
     ): String {
-        val langTag = lang?.uppercase(Locale.ROOT)
-        return when (kind) {
+        val langTag = parsed.lang?.takeUnless { it == "und" }?.uppercase(Locale.ROOT)
+        return when (parsed.kind) {
             MediaStreamKind.VIDEO -> {
-                val res = when {
+                val res = parsed.res?.takeIf { it.isNotBlank() } ?: when {
                     height >= 2000 || fileName.contains("2160p", ignoreCase = true) -> "2160p"
+                    height >= 1400 || fileName.contains("1440p", ignoreCase = true) -> "1440p"
                     height >= 1000 || fileName.contains("1080p", ignoreCase = true) -> "1080p"
                     height >= 700 || fileName.contains("720p", ignoreCase = true) -> "720p"
                     height > 0 -> "${height}p"
                     else -> "Video"
                 }
-                val codec = when {
+                val codec = prettyCodecName(parsed.codec) ?: when {
                     fileName.contains("hevc", true) || fileName.contains("x265", true) -> "HEVC"
                     fileName.contains("av1", true) -> "AV1"
                     fileName.contains("x264", true) || fileName.contains("h264", true) -> "H.264"
                     else -> null
                 }
-                listOfNotNull(res, codec, langTag).joinToString(" ")
+                val bitSuffix = parsed.bitDepth?.takeIf { it >= 10 }?.let { "${it}-bit" }
+                val techSpec = listOfNotNull(codec, bitSuffix, parsed.hdr).joinToString(" ")
+                    .takeIf { it.isNotBlank() }
+                listOfNotNull(res, techSpec, parsed.group).joinToString(" · ")
             }
             MediaStreamKind.AUDIO -> {
-                val ext = fileName.substringAfterLast('.', "").uppercase(Locale.ROOT)
+                val codec = prettyCodecName(parsed.codec)
+                    ?: fileName.substringAfterLast('.', "").uppercase(Locale.ROOT).takeIf { it.isNotBlank() }
+                val formatSpec = listOfNotNull(codec, parsed.channels).joinToString(" ")
                     .takeIf { it.isNotBlank() }
-                listOfNotNull(langTag, ext).joinToString(" ").ifBlank { "Audio" }
+                listOfNotNull(langTag, formatSpec, parsed.title, parsed.group)
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifBlank { "Audio" }
             }
             MediaStreamKind.SUBTITLE -> {
-                val ext = fileName.substringAfterLast('.', "").uppercase(Locale.ROOT)
-                    .takeIf { it.isNotBlank() }
-                listOfNotNull(langTag, ext).joinToString(" ").ifBlank { "Sub" }
+                val langsList = (if (parsed.langs.isNotEmpty()) parsed.langs else listOfNotNull(parsed.lang))
+                    .map { it.uppercase(Locale.ROOT) }
+                    .distinct()
+                    .takeUnless { it.singleOrNull() == "UND" }
+                    .orEmpty()
+                val langsPart = langsList.takeIf { it.isNotEmpty() }?.joinToString(", ")
+
+                val singleLang = langsList.size <= 1
+                val subNames = parsed.subs.map { entry ->
+                    val stripped = if (singleLang) entry.substringAfter(": ", entry) else entry
+                    stripped.trim()
+                }.filter { it.isNotBlank() }
+
+                val subsSummary = when {
+                    subNames.isNotEmpty() && subNames.size <= 3 -> subNames.joinToString(", ")
+                    subNames.isNotEmpty() -> {
+                        val extra = subNames.size - 3
+                        "${subNames.take(3).joinToString(", ")} (+$extra)"
+                    }
+                    else -> parsed.title?.takeUnless {
+                        Regex("""\d+\s+subs,\s+\d+\s+fonts""", RegexOption.IGNORE_CASE).matches(it)
+                    }
+                }
+                listOfNotNull(langsPart, subsSummary ?: parsed.group).joinToString(" · ").ifBlank {
+                    val ext = fileName.substringAfterLast('.', "").uppercase(Locale.ROOT).takeIf { it.isNotBlank() }
+                    listOfNotNull(langTag, ext).joinToString(" ").ifBlank { "Subtitles" }
+                }
             }
-            MediaStreamKind.FONT -> fileName
+        }
+    }
+
+    private fun prettyCodecName(rawCodec: String?): String? {
+        return when (rawCodec?.trim()?.lowercase(Locale.ROOT)) {
+            null, "" -> null
+            "hevc", "h265", "x265" -> "HEVC"
+            "h264", "avc", "x264" -> "H.264"
+            "av1" -> "AV1"
+            "vp9" -> "VP9"
+            "opus" -> "Opus"
+            "aac" -> "AAC"
+            "eac3" -> "DDP"
+            "ac3" -> "AC3"
+            "truehd", "mlp" -> "TrueHD"
+            "dts", "dca" -> "DTS"
+            "flac" -> "FLAC"
+            "vorbis" -> "Vorbis"
+            "subrip", "srt" -> "SRT"
+            "ass", "ssa" -> "ASS"
+            "mks" -> "MKS"
+            else -> rawCodec.trim().uppercase(Locale.ROOT)
         }
     }
 

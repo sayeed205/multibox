@@ -116,13 +116,31 @@ enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: Strin
     VIDEO("video", "Video"),
     AUDIO("audio", "Audio"),
     SUBTITLE("subtitle", "Subtitles"),
+    MOVIE_VIDEO("movie_video", "Movie Video"),
+    MOVIE_AUDIO("movie_audio", "Movie Audio"),
+    MOVIE_SUBTITLE("movie_subtitle", "Movie Subtitles"),
+    SHOW_VIDEO("show_video", "Show Video"),
+    SHOW_AUDIO("show_audio", "Show Audio"),
+    SHOW_SUBTITLE("show_subtitle", "Show Subtitles"),
+    ANIME_VIDEO("anime_video", "Anime Video"),
+    ANIME_AUDIO("anime_audio", "Anime Audio"),
+    ANIME_SUBTITLE("anime_subtitle", "Anime Subtitles"),
     COMICS("comics", "Comics");
 
     val isMusicCatalog: Boolean
         get() = this == MUSIC
 
     val isVideoMediaCatalog: Boolean
-        get() = this == VIDEO || this == AUDIO || this == SUBTITLE
+        get() = this != MUSIC && this != COMICS
+
+    val notificationPrefix: String
+        get() = when (this) {
+            MUSIC -> "New music in"
+            COMICS -> "New comic in"
+            VIDEO, MOVIE_VIDEO, SHOW_VIDEO, ANIME_VIDEO -> "New video in"
+            AUDIO, MOVIE_AUDIO, SHOW_AUDIO, ANIME_AUDIO -> "New audio track in"
+            SUBTITLE, MOVIE_SUBTITLE, SHOW_SUBTITLE, ANIME_SUBTITLE -> "New subtitle in"
+        }
 
     companion object {
         fun fromWire(raw: String?): TelegramChannelPurpose? =
@@ -131,6 +149,15 @@ enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: Strin
                 "video", "videos" -> VIDEO
                 "audio", "audios" -> AUDIO
                 "subtitle", "subtitles", "sub", "subs" -> SUBTITLE
+                "movie_video", "movies_video" -> MOVIE_VIDEO
+                "movie_audio", "movies_audio" -> MOVIE_AUDIO
+                "movie_subtitle", "movie_subtitles", "movie_sub", "movie_subs", "movies_subtitle" -> MOVIE_SUBTITLE
+                "show_video", "shows_video" -> SHOW_VIDEO
+                "show_audio", "shows_audio" -> SHOW_AUDIO
+                "show_subtitle", "show_subtitles", "show_sub", "show_subs", "shows_subtitle" -> SHOW_SUBTITLE
+                "anime_video" -> ANIME_VIDEO
+                "anime_audio" -> ANIME_AUDIO
+                "anime_subtitle", "anime_subtitles", "anime_sub", "anime_subs" -> ANIME_SUBTITLE
                 "comics", "comic", "manga" -> COMICS
                 else -> null
             }

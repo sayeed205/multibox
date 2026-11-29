@@ -401,13 +401,7 @@ private fun ConnectedBotSummaryCard(
                 StatusChip(icon = Icons.Rounded.FolderShared, label = "Multibox folder")
                 StatusChip(icon = Icons.Rounded.NotificationsOff, label = "Muted in Telegram")
                 binding.channels.forEach { ch ->
-                    val badge = when (ch.purpose) {
-                        TelegramChannelPurpose.MUSIC -> "Music"
-                        TelegramChannelPurpose.VIDEO -> "Video"
-                        TelegramChannelPurpose.AUDIO -> "Audio"
-                        TelegramChannelPurpose.SUBTITLE -> "Subtitles"
-                        TelegramChannelPurpose.COMICS -> "Comics"
-                    }
+                    val badge = ch.purpose.displayLabel
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surface

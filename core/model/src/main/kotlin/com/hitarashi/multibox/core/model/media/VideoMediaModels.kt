@@ -2,6 +2,7 @@ package com.hitarashi.multibox.core.model.media
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -32,8 +33,7 @@ enum class VideoMediaType(val wireValue: String, val displayLabel: String) {
 enum class MediaStreamKind(val wireValue: String, val displayLabel: String) {
     VIDEO("video", "Video"),
     AUDIO("audio", "Audio"),
-    SUBTITLE("sub", "Subtitle"),
-    FONT("font", "Font");
+    SUBTITLE("sub", "Subtitle");
 
     companion object {
         fun fromWire(raw: String?): MediaStreamKind? =
@@ -41,7 +41,6 @@ enum class MediaStreamKind(val wireValue: String, val displayLabel: String) {
                 "video", "v" -> VIDEO
                 "audio", "a", "dub" -> AUDIO
                 "sub", "subs", "subtitle", "subtitles", "s" -> SUBTITLE
-                "font", "fonts", "f" -> FONT
                 else -> null
             }
     }
@@ -103,7 +102,15 @@ data class ParsedMediaCaption(
     val episode: Int?,
     val kind: MediaStreamKind,
     val lang: String?,
-    val title: String?
+    val title: String?,
+    val res: String? = null,
+    val codec: String? = null,
+    val bitDepth: Int? = null,
+    val hdr: String? = null,
+    val channels: String? = null,
+    val langs: List<String> = emptyList(),
+    val subs: List<String> = emptyList(),
+    val group: String? = null
 ) {
     val effectiveSeason: Int
         get() = if (type == VideoMediaType.MOVIE) 0 else (season ?: 1).coerceAtLeast(0)
@@ -150,9 +157,10 @@ data class MediaProviderRating(
 )
 
 /**
- * Parses compact JSON captions attached to Telegram video/audio/subtitle/font uploads:
- * `{"type":"anime","ids":{"tmdb":1429,"anilist":16498},"s":1,"e":1,"kind":"video","lang":"ja"}`
- * Fonts may omit season/episode or include `"title":"FontFamily.ttf"`.
+ * Parses compact JSON captions attached to Telegram split-media uploads:
+ * - Video: `{"type":"anime","ids":{"anilist":16498,...},"s":1,"e":1,"kind":"video","res":"1080p","codec":"hevc","bit":10,"group":"Judas"}`
+ * - Audio: `{"type":"anime","ids":{...},"s":1,"e":1,"kind":"audio","lang":"eng","codec":"opus","ch":"2.0","group":"Judas"}`
+ * - Subtitle (.mks): `{"type":"anime","ids":{...},"s":1,"e":1,"kind":"sub","lang":"eng","group":"Judas","subs":["Signs-Songs","Full"]}`
  */
 object MediaStreamCaptionParser {
     private val lenientJson = Json {
@@ -189,21 +197,20 @@ object MediaStreamCaptionParser {
         val rawEpisode = (obj["e"] as? JsonPrimitive)?.intOrNull
             ?: (obj["episode"] as? JsonPrimitive)?.intOrNull
 
-        if (type.isEpisodic && kind != MediaStreamKind.FONT && rawEpisode == null && rawSeason == null) {
+        if (type.isEpisodic && rawEpisode == null && rawSeason == null) {
             return null
         }
 
-        val lang = (obj["lang"] as? JsonPrimitive)?.contentOrNull
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.lowercase(Locale.ROOT)
-        val fontTitle = if (kind == MediaStreamKind.FONT) {
-            (obj["title"] as? JsonPrimitive)?.contentOrNull
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-        } else {
-            null
-        }
+        val lang = readString(obj, "lang")?.lowercase(Locale.ROOT)
+        val title = readString(obj, "title")
+        val res = readString(obj, "res")
+        val codec = readString(obj, "codec")?.lowercase(Locale.ROOT)
+        val bitDepth = (obj["bit"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        val hdr = readString(obj, "hdr")
+        val channels = readChannels(obj["ch"])
+        val langs = readStringList(obj["langs"]).map { it.lowercase(Locale.ROOT) }.distinct()
+        val subs = readStringList(obj["subs"])
+        val group = readString(obj, "group")
 
         return ParsedMediaCaption(
             type = type,
@@ -212,8 +219,43 @@ object MediaStreamCaptionParser {
             episode = rawEpisode,
             kind = kind,
             lang = lang,
-            title = fontTitle
+            title = title,
+            res = res,
+            codec = codec,
+            bitDepth = bitDepth,
+            hdr = hdr,
+            channels = channels,
+            langs = langs,
+            subs = subs,
+            group = group
         )
+    }
+
+    private fun readString(obj: JsonObject, key: String): String? =
+        (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun readStringList(element: kotlinx.serialization.json.JsonElement?): List<String> {
+        val arr = element as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+    }
+
+    private fun readChannels(element: kotlinx.serialization.json.JsonElement?): String? {
+        val primitive = element as? JsonPrimitive ?: return null
+        val intVal = primitive.intOrNull
+        if (intVal != null) {
+            return when (intVal) {
+                1 -> "1.0"
+                2 -> "2.0"
+                3 -> "2.1"
+                4 -> "4.0"
+                5 -> "5.0"
+                6 -> "5.1"
+                7 -> "6.1"
+                8 -> "7.1"
+                else -> "${intVal}ch"
+            }
+        }
+        return primitive.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     private fun readId(obj: JsonObject, key: String): String? {

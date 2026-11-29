@@ -43,6 +43,9 @@ interface MediaCatalogDao {
     @Query("DELETE FROM telegram_media_streams WHERE telegram_chat_id = :chatId")
     suspend fun deleteStreamsForChat(chatId: Long)
 
+    @Query("DELETE FROM telegram_media_streams WHERE telegram_chat_id NOT IN (:chatIds)")
+    suspend fun deleteStreamsNotInChats(chatIds: List<Long>)
+
     @Query("DELETE FROM media_episodes WHERE episode_key NOT IN (SELECT DISTINCT episode_key FROM telegram_media_streams)")
     suspend fun deleteOrphanEpisodes()
 
@@ -69,8 +72,8 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_watch_progress WHERE is_watched = 1")
     suspend fun getAllWatchedProgress(): List<MediaWatchProgressEntity>
 
-    @Query("SELECT * FROM telegram_media_streams WHERE title_key = :titleKey AND kind = 'font'")
-    suspend fun getFontStreamsForTitle(titleKey: String): List<TelegramMediaStreamEntity>
+    @Query("DELETE FROM telegram_media_streams WHERE kind = 'font'")
+    suspend fun deleteFontStreams()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingScrobble(item: PendingMediaScrobbleEntity): Long

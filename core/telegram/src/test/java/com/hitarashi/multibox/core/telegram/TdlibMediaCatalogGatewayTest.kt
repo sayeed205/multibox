@@ -411,4 +411,43 @@ class TdlibMediaCatalogGatewayTest {
             authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.RemoveProfileAudio && it.fileId == 99 })
         }
     }
+
+    @Test
+    fun `scanChatMediaHistory prefers server-fresh SearchChatMessages document captions over cached GetChatHistory`() = runTest {
+        val authGateway = stubAuthGateway()
+        val staleMsg = TdApi.Message().apply {
+            id = 200L
+            date = 1_700_000_000
+            content = TdApi.MessageDocument().apply {
+                document = TdApi.Document().apply {
+                    fileName = "ep01.mks"
+                    mimeType = "application/octet-stream"
+                    this.document = makeRemoteFile(id = 7, uniqueId = "u7")
+                }
+                caption = TdApi.FormattedText().apply { text = """{"type":"anime","ids":{"anilist":1},"s":1,"e":1,"kind":"sub","lang":"eng"}""" }
+            }
+        }
+        val freshMsg = TdApi.Message().apply {
+            id = 200L
+            date = 1_700_000_000
+            content = TdApi.MessageDocument().apply {
+                document = TdApi.Document().apply {
+                    fileName = "ep01.mks"
+                    mimeType = "application/octet-stream"
+                    this.document = makeRemoteFile(id = 7, uniqueId = "u7")
+                }
+                caption = TdApi.FormattedText().apply { text = """{"type":"anime","ids":{"anilist":1},"s":1,"e":1,"kind":"sub","lang":"eng","subs":["ENG: Full"]}""" }
+            }
+        }
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.OpenChat>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.CloseChat>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.FoundChatMessages>(any<TdApi.SearchChatMessages>()) } returns TdApi.FoundChatMessages(1, arrayOf(freshMsg), 0L)
+        coEvery { authGateway.sendRequest<TdApi.Messages>(any<TdApi.GetChatHistory>()) } returns TdApi.Messages(1, arrayOf(staleMsg))
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val result = gateway.scanChatMediaHistory(chatId = -1001L, maxMessages = 50).getOrThrow()
+
+        assertThat(result.messages).hasSize(1)
+        assertThat(result.messages.single().caption).contains(""""subs":["ENG: Full"]""")
+    }
 }
