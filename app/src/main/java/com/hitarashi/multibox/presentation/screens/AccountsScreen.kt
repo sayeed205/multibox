@@ -43,11 +43,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.CircularProgressIndicator
-import com.hitarashi.multibox.presentation.viewmodel.TraktAccountUiModel
+import com.hitarashi.multibox.core.clients.MediaTrackerProvider
+import com.hitarashi.multibox.data.video.ActiveDeviceAuthSession
+import com.hitarashi.multibox.presentation.viewmodel.VideoTrackerAccountUiModel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -133,6 +136,7 @@ fun AccountsScreen(
     val botSetupState by viewModel.botSetupState.collectAsStateWithLifecycle()
     val listenBrainzConnectState by viewModel.listenBrainzConnectState.collectAsStateWithLifecycle()
     var showListenBrainzDialog by remember { mutableStateOf(false) }
+    var showSimklAuthChoice by remember { mutableStateOf(false) }
     var showBotManagerSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(listenBrainzConnectState) {
@@ -210,13 +214,15 @@ fun AccountsScreen(
         when (service) {
             ExternalServiceAccount.LISTENBRAINZ -> showListenBrainzDialog = true
             ExternalServiceAccount.TRAKT -> {
-                viewModel.requestTraktAuthorizeUrl { authUrl ->
+                viewModel.requestTrackerAuthorizeUrl(service) { authUrl ->
                     safeStartActivity(
                         context = context,
                         intent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
                     )
                 }
             }
+            ExternalServiceAccount.SIMKL -> showSimklAuthChoice = true
+            ExternalServiceAccount.MDBLIST -> viewModel.startDeviceCodeAuth(service)
         }
     }
 
@@ -288,12 +294,19 @@ fun AccountsScreen(
                                     }
                                 }
                             }
-                            ExternalServiceAccount.TRAKT -> {
+                            ExternalServiceAccount.TRAKT,
+                            ExternalServiceAccount.SIMKL,
+                            ExternalServiceAccount.MDBLIST -> {
                                 {
-                                    uiState.trakt?.let { trakt ->
-                                        TraktCardExtras(
-                                            model = trakt,
-                                            onSyncHistory = viewModel::syncTraktHistory
+                                    uiState.videoTrackers[account.service]?.let { model ->
+                                        VideoTrackerCardExtras(
+                                            model = model,
+                                            onSyncHistory = { viewModel.syncTrackerHistory(account.service) },
+                                            onToggleScrobble = { viewModel.setTrackerScrobbleEnabled(model.provider, it) },
+                                            onTogglePushWatched = { viewModel.setTrackerPushWatchedEnabled(model.provider, it) },
+                                            onToggleTwoWayPull = { viewModel.setTrackerTwoWayWatchedPull(model.provider, it) },
+                                            onToggleWatchlistSync = { viewModel.setTrackerWatchlistSyncEnabled(model.provider, it) },
+                                            onToggleRatingSync = { viewModel.setTrackerRatingSyncEnabled(model.provider, it) }
                                         )
                                     }
                                 }
@@ -347,6 +360,58 @@ fun AccountsScreen(
                     showListenBrainzDialog = false
                     viewModel.resetListenBrainzConnectState()
                 }
+            )
+        }
+
+        if (showSimklAuthChoice) {
+            AlertDialog(
+                onDismissRequest = { showSimklAuthChoice = false },
+                title = { Text("Connect Simkl") },
+                text = {
+                    Text("Sign in directly in your browser (PKCE) or use a PIN code on simkl.com/pin (ideal for TVs & shared devices).")
+                },
+                confirmButton = {
+                    FilledTonalButton(
+                        onClick = {
+                            showSimklAuthChoice = false
+                            viewModel.requestTrackerAuthorizeUrl(ExternalServiceAccount.SIMKL) { authUrl ->
+                                safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                            }
+                        }
+                    ) {
+                        Text("Browser Sign-In")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showSimklAuthChoice = false
+                            viewModel.startDeviceCodeAuth(ExternalServiceAccount.SIMKL)
+                        }
+                    ) {
+                        Text("Use Device PIN")
+                    }
+                }
+            )
+        }
+
+        uiState.deviceAuthSession?.let { activeSession ->
+            DeviceCodeAuthDialog(
+                activeSession = activeSession,
+                onOpenUrl = { url ->
+                    safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                },
+                onRetry = {
+                    viewModel.startDeviceCodeAuth(
+                        when (activeSession.provider) {
+                            MediaTrackerProvider.SIMKL -> ExternalServiceAccount.SIMKL
+                            MediaTrackerProvider.MDBLIST -> ExternalServiceAccount.MDBLIST
+                            MediaTrackerProvider.TRAKT -> ExternalServiceAccount.TRAKT
+                            MediaTrackerProvider.ANILIST -> ExternalServiceAccount.TRAKT
+                        }
+                    )
+                },
+                onDismiss = viewModel::cancelDeviceCodeAuth
             )
         }
 
@@ -789,24 +854,59 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFFFFDAD8),
             primaryActionTint = Color(0xFF93000B)
         )
+        ExternalServiceAccount.SIMKL -> ServicePalette(
+            iconContainer = Color(0xFF1F2329),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFE0E5EC),
+            statusTint = Color(0xFF1F2329),
+            primaryActionContainer = Color(0xFFE0E5EC),
+            primaryActionTint = Color(0xFF1F2329)
+        )
+        ExternalServiceAccount.MDBLIST -> ServicePalette(
+            iconContainer = Color(0xFF4084C8),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFD6E9FF),
+            statusTint = Color(0xFF154273),
+            primaryActionContainer = Color(0xFFD6E9FF),
+            primaryActionTint = Color(0xFF154273)
+        )
     }
 }
 
 private fun accountIcon(service: ExternalServiceAccount): ImageVector {
     return when (service) {
         ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.GraphicEq
-        ExternalServiceAccount.TRAKT -> Icons.Rounded.Movie
+        ExternalServiceAccount.TRAKT,
+        ExternalServiceAccount.SIMKL,
+        ExternalServiceAccount.MDBLIST -> Icons.Rounded.Movie
     }
 }
 
 @Composable
 private fun ServiceIcon(service: ExternalServiceAccount, tint: Color, modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = accountIcon(service),
-        contentDescription = null,
-        tint = tint,
-        modifier = modifier
-    )
+    when (service) {
+        ExternalServiceAccount.TRAKT -> androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.ic_provider_trakt),
+            contentDescription = null,
+            modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+        )
+        ExternalServiceAccount.SIMKL -> androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.ic_provider_simkl),
+            contentDescription = null,
+            modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+        )
+        ExternalServiceAccount.MDBLIST -> androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.ic_provider_mdblist),
+            contentDescription = null,
+            modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+        )
+        ExternalServiceAccount.LISTENBRAINZ -> Icon(
+            imageVector = accountIcon(service),
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier
+        )
+    }
 }
 
 @Composable
@@ -814,6 +914,8 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.LISTENBRAINZ -> stringResource(R.string.accounts_listenbrainz_title)
         ExternalServiceAccount.TRAKT -> "Trakt"
+        ExternalServiceAccount.SIMKL -> "Simkl"
+        ExternalServiceAccount.MDBLIST -> "MDBList"
     }
 }
 
@@ -832,6 +934,18 @@ private fun openService(
             safeStartActivity(
                 context = context,
                 intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://trakt.tv"))
+            )
+        }
+        ExternalServiceAccount.SIMKL -> {
+            safeStartActivity(
+                context = context,
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://simkl.com"))
+            )
+        }
+        ExternalServiceAccount.MDBLIST -> {
+            safeStartActivity(
+                context = context,
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://mdblist.com"))
             )
         }
     }
@@ -890,10 +1004,20 @@ private fun ConnectServiceButton(
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
-            ExternalServiceAccount.TRAKT -> Icon(
-                imageVector = Icons.Rounded.Movie,
+            ExternalServiceAccount.TRAKT -> androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.ic_provider_trakt),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+            )
+            ExternalServiceAccount.SIMKL -> androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.ic_provider_simkl),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+            )
+            ExternalServiceAccount.MDBLIST -> androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.ic_provider_mdblist),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
             )
         }
         Spacer(modifier = Modifier.size(8.dp))
@@ -964,11 +1088,53 @@ private fun ListenBrainzCardExtras(
 }
 
 @Composable
-private fun TraktCardExtras(
-    model: TraktAccountUiModel,
-    onSyncHistory: () -> Unit
+private fun VideoTrackerCardExtras(
+    model: VideoTrackerAccountUiModel,
+    onSyncHistory: () -> Unit,
+    onToggleScrobble: (Boolean) -> Unit,
+    onTogglePushWatched: (Boolean) -> Unit,
+    onToggleTwoWayPull: (Boolean) -> Unit,
+    onToggleWatchlistSync: (Boolean) -> Unit,
+    onToggleRatingSync: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val caps = model.capabilities
+        val prefs = model.preferences
+        if (caps.supportsScrobble) {
+            ScrobbleSourceToggleRow(
+                label = "Auto-scrobble playback",
+                checked = prefs.scrobbleEnabled,
+                onCheckedChange = onToggleScrobble
+            )
+        }
+        if (caps.supportsWatchedPush) {
+            ScrobbleSourceToggleRow(
+                label = "Push watched episodes & movies",
+                checked = prefs.pushWatchedEnabled,
+                onCheckedChange = onTogglePushWatched
+            )
+        }
+        if (caps.supportsTwoWayWatchedPull) {
+            ScrobbleSourceToggleRow(
+                label = "Two-way sync (pull watched history)",
+                checked = prefs.twoWayWatchedPull,
+                onCheckedChange = onToggleTwoWayPull
+            )
+        }
+        if (caps.supportsWatchlistSync) {
+            ScrobbleSourceToggleRow(
+                label = "Sync watchlist",
+                checked = prefs.watchlistSyncEnabled,
+                onCheckedChange = onToggleWatchlistSync
+            )
+        }
+        if (caps.supportsRatingSync) {
+            ScrobbleSourceToggleRow(
+                label = "Sync personal ratings",
+                checked = prefs.ratingSyncEnabled,
+                onCheckedChange = onToggleRatingSync
+            )
+        }
         FilledTonalButton(
             onClick = onSyncHistory,
             enabled = !model.isSyncingHistory,
@@ -988,7 +1154,13 @@ private fun TraktCardExtras(
                 )
             }
             Spacer(modifier = Modifier.size(8.dp))
-            Text(if (model.isSyncingHistory) "Syncing watched history…" else "Sync Trakt Watched History")
+            Text(
+                if (model.isSyncingHistory) {
+                    "Syncing ${model.provider.displayName}…"
+                } else {
+                    "Sync ${model.provider.displayName} Now"
+                }
+            )
         }
         model.statusMessage?.let { msg ->
             Text(
@@ -998,6 +1170,102 @@ private fun TraktCardExtras(
             )
         }
     }
+}
+
+@Composable
+private fun DeviceCodeAuthDialog(
+    activeSession: ActiveDeviceAuthSession,
+    onOpenUrl: (String) -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+    val session = activeSession.session
+    val targetUrl = session.verificationUriComplete ?: session.verificationUri
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Connect ${activeSession.provider.displayName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Open the verification page, sign in to ${activeSession.provider.displayName}, and confirm this code:",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = session.userCode,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(
+                            onClick = {
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(session.userCode))
+                                Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copy")
+                        }
+                    }
+                }
+                Text(
+                    text = session.verificationUri,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (activeSession.errorMessage != null) {
+                    Text(
+                        text = activeSession.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (activeSession.isPolling) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Waiting for authorization…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (activeSession.errorMessage != null) {
+                FilledTonalButton(onClick = onRetry) {
+                    Text("Retry Code")
+                }
+            } else {
+                FilledTonalButton(onClick = { onOpenUrl(targetUrl) }) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open Page")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

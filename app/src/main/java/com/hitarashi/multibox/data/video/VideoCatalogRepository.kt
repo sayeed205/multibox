@@ -239,6 +239,17 @@ class VideoCatalogRepository @Inject constructor(
         hydrateTitleEntity(entity)
     }
 
+    suspend fun ensureLatestEnrichment(titleKey: String): Boolean = withContext(Dispatchers.IO) {
+        if (titleKey.isBlank() || userPreferencesRepository.offlineModeEnabledFlow.first()) {
+            return@withContext false
+        }
+        if (userPreferencesRepository.isTitleEnrichedAtLatest(titleKey)) {
+            return@withContext false
+        }
+        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
+        hydrateTitleEntity(entity)
+    }
+
     private suspend fun hydrateTitleEntity(entity: MediaTitleEntity): Boolean {
         val now = System.currentTimeMillis()
         val type = VideoMediaType.fromWire(entity.mediaType) ?: return false
@@ -310,6 +321,7 @@ class VideoCatalogRepository @Inject constructor(
                 mediaCatalogDao.upsertEpisodes(updatedEpisodes)
             }
         }
+        userPreferencesRepository.markTitleEnrichedAtLatest(entity.titleKey)
         return true
     }
 
@@ -319,6 +331,20 @@ class VideoCatalogRepository @Inject constructor(
 
     suspend fun toggleTitleWatchlist(titleKey: String, watchlist: Boolean) = withContext(Dispatchers.IO) {
         mediaCatalogDao.setTitleWatchlist(titleKey, watchlist)
+        val title = mediaCatalogDao.getTitleByKey(titleKey)
+        val type = title?.let { VideoMediaType.fromWire(it.mediaType) }
+        if (title != null && type != null) {
+            val ids = MediaExternalIds(
+                tmdb = title.tmdbId,
+                imdb = title.imdbId,
+                anilist = title.anilistId,
+                mal = title.malId,
+                tvdb = title.tvdbId
+            )
+            if (ids.hasAnyId) {
+                scrobbleCoordinator.syncWatchlistAcrossConnected(type, ids, watchlist)
+            }
+        }
     }
 
     suspend fun toggleEpisodeFavorite(episodeKey: String, favorite: Boolean) = withContext(Dispatchers.IO) {

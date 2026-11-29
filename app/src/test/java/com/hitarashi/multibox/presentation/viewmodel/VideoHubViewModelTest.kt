@@ -95,11 +95,12 @@ class VideoHubViewModelTest {
         val traktCoordinator = mockk<TraktAuthCoordinator> {
             every { authState } returns MutableStateFlow(TrackerAuthState.Connected("alice"))
         }
+        val externalTrackerCoordinator = mockk<com.hitarashi.multibox.data.video.ExternalTrackerCoordinator>(relaxed = true)
         val prefs = mockk<UserPreferencesRepository> {
             every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
         }
 
-        val vm = VideoHubViewModel(repo, tokenStore, traktCoordinator, prefs)
+        val vm = VideoHubViewModel(repo, tokenStore, traktCoordinator, externalTrackerCoordinator, prefs)
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 
         assertThat(vm.uiState.value.shows).containsExactly(showTitle)

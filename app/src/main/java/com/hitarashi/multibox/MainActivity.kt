@@ -231,6 +231,8 @@ class MainActivity : ComponentActivity() {
     lateinit var syncManager: SyncManager
     @Inject
     lateinit var traktAuthCoordinator: com.hitarashi.multibox.data.video.TraktAuthCoordinator
+    @Inject
+    lateinit var externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -527,8 +529,11 @@ class MainActivity : ComponentActivity() {
             intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
                     val uriStr = uri.toString()
+                    val trackerProvider = externalTrackerCoordinator.providerForRedirectUri(uriStr)
                     if (traktAuthCoordinator.isTraktRedirectUri(uriStr)) {
                         traktAuthCoordinator.handleOAuthCallback(uriStr)
+                    } else if (trackerProvider != null) {
+                        externalTrackerCoordinator.handleOAuthCallback(trackerProvider, uriStr)
                     } else {
                         persistUriPermissionIfNeeded(intent, uri)
                         playerViewModel.playExternalUri(uri)

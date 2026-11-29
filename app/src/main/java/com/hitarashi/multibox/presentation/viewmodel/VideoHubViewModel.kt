@@ -7,6 +7,7 @@ import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
@@ -62,6 +63,7 @@ class VideoHubViewModel @Inject constructor(
     private val videoCatalogRepository: VideoCatalogRepository,
     private val tokenStore: AppleMusicTokenStore,
     private val traktAuthCoordinator: TraktAuthCoordinator,
+    private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
@@ -230,15 +232,12 @@ class VideoHubViewModel @Inject constructor(
                 val reportResult = videoCatalogRepository.syncAssignedVideoChannels()
                 if (reportResult.isSuccess) {
                     val report = reportResult.getOrThrow()
-                    val traktSynced = if (traktAuthCoordinator.authState.value is TrackerAuthState.Connected) {
-                        traktAuthCoordinator.syncWatchedHistory().getOrDefault(0)
-                    } else {
-                        0
-                    }
+                    val trackerSync = externalTrackerCoordinator.syncAllConnectedTwoWay()
                     statusMessage.value = buildString {
                         append("Scanned ${report.scannedChannels} channels · ${report.parsedStreams} streams")
                         if (report.resolvedTitles > 0) append(" · ${report.resolvedTitles} enriched")
-                        if (traktSynced > 0) append(" · $traktSynced synced from Trakt")
+                        val totalTrackerChanges = trackerSync.pulledWatched + trackerSync.pushedWatched
+                        if (totalTrackerChanges > 0) append(" · $totalTrackerChanges synced with trackers")
                     }
                 } else {
                     statusMessage.value = reportResult.exceptionOrNull()?.message ?: "Video sync failed"

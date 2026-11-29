@@ -66,6 +66,9 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_watch_progress WHERE title_key = :titleKey ORDER BY last_watched_at DESC LIMIT 1")
     suspend fun getLatestProgressForTitle(titleKey: String): MediaWatchProgressEntity?
 
+    @Query("SELECT * FROM media_watch_progress WHERE is_watched = 1")
+    suspend fun getAllWatchedProgress(): List<MediaWatchProgressEntity>
+
     @Query("SELECT * FROM telegram_media_streams WHERE title_key = :titleKey AND kind = 'font'")
     suspend fun getFontStreamsForTitle(titleKey: String): List<TelegramMediaStreamEntity>
 

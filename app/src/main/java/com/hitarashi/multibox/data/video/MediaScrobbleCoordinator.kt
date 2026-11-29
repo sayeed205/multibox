@@ -8,6 +8,7 @@ import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.PendingMediaScrobbleEntity
+import com.hitarashi.multibox.data.preferences.TrackerPreferencesRepository
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -19,25 +20,32 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Offline-safe scrobble outbox & history sync coordinator across all connected
- * [MediaScrobbleClient] adapters (`Trakt`, `AniList`), modeled on `ListenBrainzPendingListenEntity`.
+ * Offline-safe scrobble outbox & sync coordinator across all connected
+ * [MediaScrobbleClient] adapters (`Trakt`, `Simkl`, `MDBList`, `AniList`), honoring
+ * per-provider capabilities and [TrackerPreferencesRepository] toggles.
  */
 @Singleton
 class MediaScrobbleCoordinator @Inject constructor(
     private val clients: Set<@JvmSuppressWildcards MediaScrobbleClient>,
     private val mediaCatalogDao: MediaCatalogDao,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val trackerPreferencesRepository: TrackerPreferencesRepository
 ) {
     private val flushMutex = Mutex()
     private val clientByProvider = clients.associateBy { it.provider }
 
     fun clientFor(provider: MediaTrackerProvider): MediaScrobbleClient? = clientByProvider[provider]
 
+    fun allClients(): Collection<MediaScrobbleClient> = clients
+
     suspend fun enqueueScrobble(event: MediaScrobbleEvent): Int = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         var queued = 0
         for (client in clients) {
             if (client.authState.value !is TrackerAuthState.Connected) continue
+            if (!client.provider.capabilities.supportsScrobble) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.scrobbleEnabled) continue
             mediaCatalogDao.enqueuePendingScrobble(
                 PendingMediaScrobbleEntity(
                     provider = client.provider.id,
@@ -61,6 +69,38 @@ class MediaScrobbleCoordinator @Inject constructor(
             flushPendingScrobbles()
         }
         queued
+    }
+
+    suspend fun syncWatchlistAcrossConnected(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        inWatchlist: Boolean
+    ) = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
+        for (client in clients) {
+            if (client.authState.value !is TrackerAuthState.Connected) continue
+            if (!client.provider.capabilities.supportsWatchlistSync) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.watchlistSyncEnabled) continue
+            runCatching { client.syncWatchlistItem(type, ids, inWatchlist).getOrThrow() }
+                .onFailure { Timber.w(it, "Watchlist sync failed for %s", client.provider.id) }
+        }
+    }
+
+    suspend fun pushRatingAcrossConnected(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ) = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
+        for (client in clients) {
+            if (client.authState.value !is TrackerAuthState.Connected) continue
+            if (!client.provider.capabilities.supportsRatingSync) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.ratingSyncEnabled) continue
+            runCatching { client.pushRating(type, ids, ratingOutOfTen).getOrThrow() }
+                .onFailure { Timber.w(it, "Rating sync failed for %s", client.provider.id) }
+        }
     }
 
     suspend fun flushPendingScrobbles(): Int = withContext(Dispatchers.IO) {

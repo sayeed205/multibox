@@ -2,7 +2,9 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hitarashi.multibox.core.clients.MediaTrackerProvider
 import com.hitarashi.multibox.core.clients.TrackerAuthState
+import com.hitarashi.multibox.core.clients.TrackerCapabilities
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
@@ -11,6 +13,10 @@ import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.listenbrainz.InvalidServerUrlException
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.preferences.ListenBrainzPreferencesRepository
+import com.hitarashi.multibox.data.preferences.TrackerPreferencesRepository
+import com.hitarashi.multibox.data.preferences.TrackerProviderPreferences
+import com.hitarashi.multibox.data.video.ActiveDeviceAuthSession
+import com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
 import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
@@ -40,7 +46,16 @@ private const val PROFILE_STATS_POLL_MS = 20_000L
 
 enum class ExternalServiceAccount {
     LISTENBRAINZ,
-    TRAKT
+    TRAKT,
+    SIMKL,
+    MDBLIST;
+
+    fun toTrackerProvider(): MediaTrackerProvider? = when (this) {
+        LISTENBRAINZ -> null
+        TRAKT -> MediaTrackerProvider.TRAKT
+        SIMKL -> MediaTrackerProvider.SIMKL
+        MDBLIST -> MediaTrackerProvider.MDBLIST
+    }
 }
 
 data class ExternalAccountUiModel(
@@ -60,9 +75,12 @@ data class ListenBrainzUiModel(
     val scrobbleLocal: Boolean
 )
 
-data class TraktAccountUiModel(
+data class VideoTrackerAccountUiModel(
+    val service: ExternalServiceAccount,
+    val provider: MediaTrackerProvider,
     val username: String,
-    val pendingScrobbles: Int,
+    val capabilities: TrackerCapabilities,
+    val preferences: TrackerProviderPreferences,
     val isSyncingHistory: Boolean,
     val statusMessage: String?
 )
@@ -88,9 +106,10 @@ data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: ImmutableList<ExternalServiceAccount> = persistentListOf(),
     val listenBrainz: ListenBrainzUiModel? = null,
-    val trakt: TraktAccountUiModel? = null,
-    val isTraktAuthorizing: Boolean = false,
-    val traktError: String? = null,
+    val videoTrackers: Map<ExternalServiceAccount, VideoTrackerAccountUiModel> = emptyMap(),
+    val authorizingTracker: ExternalServiceAccount? = null,
+    val deviceAuthSession: ActiveDeviceAuthSession? = null,
+    val trackerError: String? = null,
     val isTelegramConnected: Boolean = false,
     val telegramAccountLabel: String? = null,
     val telegramUser: TelegramSessionUser? = null,
@@ -103,10 +122,12 @@ data class AccountsUiState(
 class AccountsViewModel @Inject constructor(
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
+    private val trackerPreferencesRepository: TrackerPreferencesRepository,
     private val userPreferencesRepository: com.hitarashi.multibox.data.preferences.UserPreferencesRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
     private val appleCatalogRepository: AppleCatalogRepository,
     private val traktAuthCoordinator: TraktAuthCoordinator,
+    private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val scrobbleCoordinator: MediaScrobbleCoordinator
 ) : ViewModel() {
 
@@ -117,8 +138,8 @@ class AccountsViewModel @Inject constructor(
     val botSetupState: StateFlow<TelegramBotSetupUiState> = botSetupStateHolder.state
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
-    private val isSyncingTraktHistory = MutableStateFlow(false)
-    private val traktStatusMessage = MutableStateFlow<String?>(null)
+    private val syncingTrackers = MutableStateFlow<Set<MediaTrackerProvider>>(emptySet())
+    private val trackerStatusMessages = MutableStateFlow<Map<MediaTrackerProvider, String>>(emptyMap())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val listenBrainzStatsFlow = listenBrainzRepository.accountState
@@ -165,14 +186,36 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
-    private val traktSliceFlow = combine(
+    private val trackerAuthSliceFlow = combine(
         traktAuthCoordinator.authState,
-        traktAuthCoordinator.isAuthorizing,
-        traktAuthCoordinator.lastError,
-        isSyncingTraktHistory,
-        traktStatusMessage
-    ) { authState, isAuth, error, syncing, status ->
-        TraktSlice(authState, isAuth, error, syncing, status)
+        externalTrackerCoordinator.simklAuthState,
+        externalTrackerCoordinator.mdblistAuthState,
+        combine(
+            traktAuthCoordinator.isAuthorizing,
+            externalTrackerCoordinator.authorizingProvider,
+            traktAuthCoordinator.lastError,
+            externalTrackerCoordinator.lastError,
+            externalTrackerCoordinator.deviceAuthSession
+        ) { traktAuth, extAuth, traktErr, extErr, deviceSession ->
+            AuthMetaSlice(traktAuth, extAuth, traktErr, extErr, deviceSession)
+        },
+        combine(
+            trackerPreferencesRepository.allPreferencesFlow,
+            syncingTrackers,
+            trackerStatusMessages
+        ) { prefs, syncing, status ->
+            SyncMetaSlice(prefs, syncing, status)
+        }
+    ) { traktAuth, simklAuth, mdblistAuth, authMeta, syncMeta ->
+        TrackersSlice(
+            authStates = mapOf(
+                MediaTrackerProvider.TRAKT to traktAuth,
+                MediaTrackerProvider.SIMKL to simklAuth,
+                MediaTrackerProvider.MDBLIST to mdblistAuth
+            ),
+            authMeta = authMeta,
+            syncMeta = syncMeta
+        )
     }
 
     private val _listenBrainzConnectState =
@@ -190,16 +233,31 @@ class AccountsViewModel @Inject constructor(
             appleCatalogRepository.observeVariantCount(),
             userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
         ) { user, tracks, variants, liveProfile -> TelegramCountsSlice(user, tracks, variants, liveProfile) },
-        traktSliceFlow
-    ) { listenBrainz, activeLogouts, tgAuthState, tgCounts, trakt ->
-        val traktConnected = trakt.authState as? TrackerAuthState.Connected
-        val traktUiModel = traktConnected?.let {
-            TraktAccountUiModel(
-                username = it.username,
-                pendingScrobbles = 0,
-                isSyncingHistory = trakt.isSyncing,
-                statusMessage = trakt.statusMessage
-            )
+        trackerAuthSliceFlow
+    ) { listenBrainz, activeLogouts, tgAuthState, tgCounts, trackers ->
+        val trackerServices = listOf(
+            ExternalServiceAccount.TRAKT,
+            ExternalServiceAccount.SIMKL,
+            ExternalServiceAccount.MDBLIST
+        )
+
+        val videoTrackerModels = buildMap {
+            for (service in trackerServices) {
+                val provider = service.toTrackerProvider() ?: continue
+                val connected = trackers.authStates[provider] as? TrackerAuthState.Connected ?: continue
+                put(
+                    service,
+                    VideoTrackerAccountUiModel(
+                        service = service,
+                        provider = provider,
+                        username = connected.username,
+                        capabilities = provider.capabilities,
+                        preferences = trackers.syncMeta.prefs[provider] ?: TrackerProviderPreferences(),
+                        isSyncingHistory = provider in trackers.syncMeta.syncing,
+                        statusMessage = trackers.syncMeta.status[provider]
+                    )
+                )
+            }
         }
 
         val connectedAccounts = buildList {
@@ -224,14 +282,27 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
-            if (traktConnected != null) {
+            for (service in trackerServices) {
+                val model = videoTrackerModels[service] ?: continue
+                val prefs = model.preferences
+                val activeFeatures = buildList {
+                    if (prefs.scrobbleEnabled) add("scrobble")
+                    if (prefs.pushWatchedEnabled || prefs.twoWayWatchedPull) add("watched")
+                    if (prefs.watchlistSyncEnabled) add("watchlist")
+                    if (prefs.ratingSyncEnabled) add("ratings")
+                }
+                val summary = if (activeFeatures.isEmpty()) {
+                    "Connected (sync paused)"
+                } else {
+                    "Syncing ${activeFeatures.joinToString(" · ")}"
+                }
                 add(
                     ExternalAccountUiModel(
-                        service = ExternalServiceAccount.TRAKT,
-                        title = "Trakt",
-                        accountLabel = traktConnected.username,
-                        syncedContentLabel = "Auto-scrobbling shows & movies",
-                        isLoggingOut = ExternalServiceAccount.TRAKT in activeLogouts
+                        service = service,
+                        title = model.provider.displayName,
+                        accountLabel = model.username,
+                        syncedContentLabel = summary,
+                        isLoggingOut = service in activeLogouts
                     )
                 )
             }
@@ -239,18 +310,29 @@ class AccountsViewModel @Inject constructor(
 
         val disconnectedServices = buildList {
             if (listenBrainz == null) add(ExternalServiceAccount.LISTENBRAINZ)
-            if (traktConnected == null && traktAuthCoordinator.hasClientIdConfigured()) {
-                add(ExternalServiceAccount.TRAKT)
+            for (service in trackerServices) {
+                val provider = service.toTrackerProvider() ?: continue
+                if (service !in videoTrackerModels && externalTrackerCoordinator.hasClientIdConfigured(provider)) {
+                    add(service)
+                }
             }
+        }
+
+        val authProvider = when {
+            trackers.authMeta.traktAuthorizing -> ExternalServiceAccount.TRAKT
+            trackers.authMeta.extAuthorizing == MediaTrackerProvider.SIMKL -> ExternalServiceAccount.SIMKL
+            trackers.authMeta.extAuthorizing == MediaTrackerProvider.MDBLIST -> ExternalServiceAccount.MDBLIST
+            else -> null
         }
 
         AccountsUiState(
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices.toImmutableList(),
             listenBrainz = listenBrainz,
-            trakt = traktUiModel,
-            isTraktAuthorizing = trakt.isAuthorizing,
-            traktError = trakt.error,
+            videoTrackers = videoTrackerModels,
+            authorizingTracker = authProvider,
+            deviceAuthSession = trackers.authMeta.deviceSession,
+            trackerError = trackers.authMeta.traktError ?: trackers.authMeta.extError?.second,
             isTelegramConnected = tgAuthState is TelegramAuthState.Ready,
             telegramAccountLabel = tgCounts.user?.displayName,
             telegramUser = tgCounts.user,
@@ -260,36 +342,78 @@ class AccountsViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
 
-    fun requestTraktAuthorizeUrl(onReady: (String) -> Unit) {
+    fun requestTrackerAuthorizeUrl(service: ExternalServiceAccount, onReady: (String) -> Unit) {
         viewModelScope.launch {
-            runCatching { traktAuthCoordinator.createAuthorizeUrl() }
-                .onSuccess(onReady)
+            val provider = service.toTrackerProvider() ?: return@launch
+            runCatching {
+                if (provider == MediaTrackerProvider.TRAKT) {
+                    traktAuthCoordinator.createAuthorizeUrl()
+                } else {
+                    externalTrackerCoordinator.createAuthorizeUrl(provider)
+                }
+            }.onSuccess(onReady)
         }
     }
 
-    fun syncTraktHistory() {
-        if (isSyncingTraktHistory.value) return
+    fun startDeviceCodeAuth(service: ExternalServiceAccount) {
+        val provider = service.toTrackerProvider() ?: return
+        externalTrackerCoordinator.startDeviceAuthorization(provider)
+    }
+
+    fun cancelDeviceCodeAuth() {
+        externalTrackerCoordinator.cancelDeviceAuthorization()
+    }
+
+    fun syncTrackerHistory(service: ExternalServiceAccount) {
+        val provider = service.toTrackerProvider() ?: return
+        if (provider in syncingTrackers.value) return
         viewModelScope.launch {
-            isSyncingTraktHistory.value = true
-            traktStatusMessage.value = null
+            syncingTrackers.update { it + provider }
+            trackerStatusMessages.update { it - provider }
             try {
                 scrobbleCoordinator.flushPendingScrobbles()
-                val res = traktAuthCoordinator.syncWatchedHistory()
-                traktStatusMessage.value = res.fold(
-                    onSuccess = { count ->
-                        if (count > 0) "Synced $count newly watched items" else "History is up to date"
+                val res = externalTrackerCoordinator.syncProviderTwoWay(provider)
+                val message = res.fold(
+                    onSuccess = { summary ->
+                        val parts = buildList {
+                            if (summary.pulledWatched > 0) add("pulled ${summary.pulledWatched} watched")
+                            if (summary.pushedWatched > 0) add("pushed ${summary.pushedWatched} watched")
+                            if (summary.pulledWatchlist > 0) add("+${summary.pulledWatchlist} watchlist")
+                        }
+                        if (parts.isEmpty()) "Everything is up to date" else parts.joinToString(" · ").replaceFirstChar { it.uppercase() }
                     },
-                    onFailure = { err -> err.message ?: "Trakt sync failed" }
+                    onFailure = { err -> err.message ?: "${provider.displayName} sync failed" }
                 )
+                trackerStatusMessages.update { it + (provider to message) }
             } finally {
-                isSyncingTraktHistory.value = false
+                syncingTrackers.update { it - provider }
             }
         }
     }
 
-    fun clearTraktMessages() {
+    fun setTrackerScrobbleEnabled(provider: MediaTrackerProvider, enabled: Boolean) {
+        viewModelScope.launch { trackerPreferencesRepository.setScrobbleEnabled(provider, enabled) }
+    }
+
+    fun setTrackerPushWatchedEnabled(provider: MediaTrackerProvider, enabled: Boolean) {
+        viewModelScope.launch { trackerPreferencesRepository.setPushWatchedEnabled(provider, enabled) }
+    }
+
+    fun setTrackerTwoWayWatchedPull(provider: MediaTrackerProvider, enabled: Boolean) {
+        viewModelScope.launch { trackerPreferencesRepository.setTwoWayWatchedPull(provider, enabled) }
+    }
+
+    fun setTrackerWatchlistSyncEnabled(provider: MediaTrackerProvider, enabled: Boolean) {
+        viewModelScope.launch { trackerPreferencesRepository.setWatchlistSyncEnabled(provider, enabled) }
+    }
+
+    fun setTrackerRatingSyncEnabled(provider: MediaTrackerProvider, enabled: Boolean) {
+        viewModelScope.launch { trackerPreferencesRepository.setRatingSyncEnabled(provider, enabled) }
+    }
+
+    fun clearTrackerError() {
         traktAuthCoordinator.clearError()
-        traktStatusMessage.value = null
+        externalTrackerCoordinator.clearError()
     }
 
     fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
@@ -324,6 +448,8 @@ class AccountsViewModel @Inject constructor(
                     when (service) {
                         ExternalServiceAccount.LISTENBRAINZ -> listenBrainzRepository.disconnect()
                         ExternalServiceAccount.TRAKT -> traktAuthCoordinator.logout()
+                        ExternalServiceAccount.SIMKL -> externalTrackerCoordinator.logout(MediaTrackerProvider.SIMKL)
+                        ExternalServiceAccount.MDBLIST -> externalTrackerCoordinator.logout(MediaTrackerProvider.MDBLIST)
                     }
                 }
             } finally {
@@ -370,11 +496,23 @@ class AccountsViewModel @Inject constructor(
         val liveProfileMusic: Boolean
     )
 
-    private data class TraktSlice(
-        val authState: TrackerAuthState,
-        val isAuthorizing: Boolean,
-        val error: String?,
-        val isSyncing: Boolean,
-        val statusMessage: String?
+    private data class AuthMetaSlice(
+        val traktAuthorizing: Boolean,
+        val extAuthorizing: MediaTrackerProvider?,
+        val traktError: String?,
+        val extError: Pair<MediaTrackerProvider, String>?,
+        val deviceSession: ActiveDeviceAuthSession?
+    )
+
+    private data class SyncMetaSlice(
+        val prefs: Map<MediaTrackerProvider, TrackerProviderPreferences>,
+        val syncing: Set<MediaTrackerProvider>,
+        val status: Map<MediaTrackerProvider, String>
+    )
+
+    private data class TrackersSlice(
+        val authStates: Map<MediaTrackerProvider, TrackerAuthState>,
+        val authMeta: AuthMetaSlice,
+        val syncMeta: SyncMetaSlice
     )
 }

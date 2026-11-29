@@ -157,6 +157,7 @@ constructor(
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
         val LAUNCH_TAB = stringPreferencesKey("launch_tab")
         val ACTIVE_EXPERIENCE = stringPreferencesKey("active_experience")
+        val ENRICHED_V2_TITLES = stringSetPreferencesKey("enriched_v2_title_keys")
         val VIDEO_AUTOPLAY_NEXT = booleanPreferencesKey("video_autoplay_next")
         val VIDEO_DEFAULT_QUALITY = stringPreferencesKey("video_default_quality")
         val VIDEO_PREFERRED_AUDIO_LANG = stringPreferencesKey("video_preferred_audio_lang")
@@ -2505,6 +2506,18 @@ constructor(
         dataStore.edit {
             it.remove(PreferencesKeys.LAST_PLAYLIST_ID)
             it.remove(PreferencesKeys.LAST_PLAYLIST_NAME)
+        }
+    }
+
+    suspend fun isTitleEnrichedAtLatest(titleKey: String): Boolean =
+        titleKey in (dataStore.data.first()[PreferencesKeys.ENRICHED_V2_TITLES] ?: emptySet())
+
+    suspend fun markTitleEnrichedAtLatest(titleKey: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[PreferencesKeys.ENRICHED_V2_TITLES] ?: emptySet()
+            if (titleKey !in current) {
+                prefs[PreferencesKeys.ENRICHED_V2_TITLES] = current + titleKey
+            }
         }
     }
 }

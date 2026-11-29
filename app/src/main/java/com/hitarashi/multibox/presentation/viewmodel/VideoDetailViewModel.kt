@@ -71,6 +71,12 @@ class VideoDetailViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+
+        if (titleKey.isNotBlank()) {
+            viewModelScope.launch {
+                runCatching { videoCatalogRepository.ensureLatestEnrichment(titleKey) }
+            }
+        }
     }
 
     val uiState: StateFlow<VideoDetailUiState> = combine(
