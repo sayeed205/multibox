@@ -5,10 +5,12 @@ import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
 import com.hitarashi.multibox.core.clients.AppleMusicStorefrontProvider
 import com.hitarashi.multibox.core.clients.ListenBrainzClient
+import com.hitarashi.multibox.core.clients.MdblistClientIdProvider
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MusicBrainzClient
 import com.hitarashi.multibox.core.clients.MusicBrainzUserAgentProvider
+import com.hitarashi.multibox.core.clients.SimklClientIdProvider
 import com.hitarashi.multibox.core.clients.TrackerTokenStore
 import com.hitarashi.multibox.core.clients.TraktClientIdProvider
 import com.hitarashi.multibox.core.clients.metadata.CompositeMediaMetadataClient
@@ -16,6 +18,8 @@ import com.hitarashi.multibox.core.clients.music.AppleMusicClientAdapter
 import com.hitarashi.multibox.core.clients.music.ListenBrainzClientAdapter
 import com.hitarashi.multibox.core.clients.music.MusicBrainzClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.AniListTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.data.applemusic.AndroidAppleMusicStorefrontProvider
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
@@ -70,6 +74,14 @@ abstract class CoreClientsModule {
 
     @Binds
     @IntoSet
+    abstract fun bindSimklScrobbleClient(impl: SimklClientAdapter): MediaScrobbleClient
+
+    @Binds
+    @IntoSet
+    abstract fun bindMdblistScrobbleClient(impl: MdblistClientAdapter): MediaScrobbleClient
+
+    @Binds
+    @IntoSet
     abstract fun bindAniListScrobbleClient(impl: AniListTrackerClientAdapter): MediaScrobbleClient
 
     companion object {
@@ -84,5 +96,15 @@ abstract class CoreClientsModule {
         @Singleton
         fun provideTraktClientIdProvider(): TraktClientIdProvider =
             TraktClientIdProvider { BuildConfig.TRAKT_CLIENT_ID }
+
+        @Provides
+        @Singleton
+        fun provideSimklClientIdProvider(): SimklClientIdProvider =
+            SimklClientIdProvider { BuildConfig.SIMKL_CLIENT_ID }
+
+        @Provides
+        @Singleton
+        fun provideMdblistClientIdProvider(): MdblistClientIdProvider =
+            MdblistClientIdProvider { BuildConfig.MDBLIST_CLIENT_ID }
     }
 }

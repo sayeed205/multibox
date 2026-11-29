@@ -17,12 +17,16 @@ val localProperties = Properties().apply {
     }
 }
 
-val resolvedTraktClientId: String = (
-    (project.findProperty("TRAKT_CLIENT_ID") as? String)?.takeIf { it.isNotBlank() }
-        ?: localProperties.getProperty("TRAKT_CLIENT_ID")?.takeIf { it.isNotBlank() }
-        ?: System.getenv("TRAKT_CLIENT_ID")?.takeIf { it.isNotBlank() }
+fun resolveLocalCredential(name: String): String = (
+    (project.findProperty(name) as? String)?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
         ?: ""
 ).replace("\\", "\\\\").replace("\"", "\\\"")
+
+val resolvedTraktClientId: String = resolveLocalCredential("TRAKT_CLIENT_ID")
+val resolvedSimklClientId: String = resolveLocalCredential("SIMKL_CLIENT_ID")
+val resolvedMdblistClientId: String = resolveLocalCredential("MDBLIST_CLIENT_ID")
 
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
@@ -96,6 +100,8 @@ android {
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "0.0.1"
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$resolvedTraktClientId\"")
+        buildConfigField("String", "SIMKL_CLIENT_ID", "\"$resolvedSimklClientId\"")
+        buildConfigField("String", "MDBLIST_CLIENT_ID", "\"$resolvedMdblistClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

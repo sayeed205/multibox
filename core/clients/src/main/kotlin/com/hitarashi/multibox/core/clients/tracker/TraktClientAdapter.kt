@@ -5,6 +5,7 @@ import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
 import com.hitarashi.multibox.core.clients.MultiboxClientDefaults
 import com.hitarashi.multibox.core.clients.RemoteWatchedEntry
+import com.hitarashi.multibox.core.clients.RemoteWatchlistEntry
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.clients.TrackerOAuthClientConfig
 import com.hitarashi.multibox.core.clients.TrackerTokenBundle
@@ -191,11 +192,167 @@ class TraktClientAdapter @Inject constructor(
             val clientId = resolvedClientId()
             val payload = buildScrobblePayload(event)
                 ?: throw IllegalArgumentException("Track lacks TMDB/IMDb/TVDB identifiers for Trakt.")
-            val endpoint = if (event.isCompleted) "scrobble/stop" else "scrobble/start"
+            val endpoint = when {
+                event.isCompleted -> "scrobble/stop"
+                event.isPaused -> "scrobble/pause"
+                else -> "scrobble/start"
+            }
             authClient.executeText(
                 Request.Builder()
                     .url("$API_BASE/$endpoint")
                     .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .applyTraktHeaders(clientId, token.accessToken)
+                    .build()
+            ).getOrThrow()
+            Unit
+        }
+    }
+
+    override suspend fun pushWatchedHistory(entries: List<RemoteWatchedEntry>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (entries.isEmpty()) return@runCatching 0
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("Trakt account is not connected.")
+            val clientId = resolvedClientId()
+            val movies = mutableListOf<JsonObject>()
+            val showGrouped = LinkedHashMap<MediaExternalIds, MutableMap<Int, MutableList<Pair<Int, Long>>>>()
+            for (entry in entries) {
+                if (!entry.ids.hasAnyId) continue
+                val ts = Instant.ofEpochSecond(entry.watchedAtEpochSec.coerceAtLeast(1L)).toString()
+                if (entry.type == VideoMediaType.MOVIE) {
+                    val idsObj = TrackerOAuthSupport.buildMediaIdsObject(entry.ids, includeAnimeIds = false)
+                    if (idsObj.isNotEmpty()) {
+                        movies += buildJsonObject {
+                            put("ids", idsObj)
+                            put("watched_at", ts)
+                        }
+                    }
+                } else {
+                    val season = entry.seasonNumber ?: continue
+                    val ep = entry.episodeNumber ?: continue
+                    showGrouped.getOrPut(entry.ids) { linkedMapOf() }
+                        .getOrPut(season) { mutableListOf() }
+                        .add(ep to entry.watchedAtEpochSec)
+                }
+            }
+            val shows = showGrouped.mapNotNull { (ids, seasons) ->
+                val idsObj = TrackerOAuthSupport.buildMediaIdsObject(ids, includeAnimeIds = false)
+                if (idsObj.isEmpty()) return@mapNotNull null
+                buildJsonObject {
+                    put("ids", idsObj)
+                    put("seasons", buildJsonArray {
+                        for ((seasonNum, eps) in seasons) {
+                            add(buildJsonObject {
+                                put("number", seasonNum)
+                                put("episodes", buildJsonArray {
+                                    for ((epNum, epTs) in eps) {
+                                        add(buildJsonObject {
+                                            put("number", epNum)
+                                            put("watched_at", Instant.ofEpochSecond(epTs.coerceAtLeast(1L)).toString())
+                                        })
+                                    }
+                                })
+                            })
+                        }
+                    })
+                }
+            }
+            if (movies.isEmpty() && shows.isEmpty()) return@runCatching 0
+            val body = buildJsonObject {
+                if (movies.isNotEmpty()) put("movies", buildJsonArray { movies.forEach(::add) })
+                if (shows.isNotEmpty()) put("shows", buildJsonArray { shows.forEach(::add) })
+            }.toString()
+            authClient.executeText(
+                Request.Builder()
+                    .url("$API_BASE/sync/history")
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                    .applyTraktHeaders(clientId, token.accessToken)
+                    .build()
+            ).getOrThrow()
+            entries.size
+        }
+    }
+
+    override suspend fun pullWatchlist(): Result<List<RemoteWatchlistEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("Trakt account is not connected.")
+            val clientId = resolvedClientId()
+            val text = authClient.executeText(
+                Request.Builder()
+                    .url("$API_BASE/sync/watchlist/movies,shows")
+                    .applyTraktHeaders(clientId, token.accessToken)
+                    .get()
+                    .build()
+            ).getOrThrow()
+            val arr = runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull().orEmpty()
+            arr.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val kind = obj.strOrNull("type")
+                val node = (obj["movie"] ?: obj["show"]) as? JsonObject ?: return@mapNotNull null
+                val ids = parseTraktIds(node["ids"] as? JsonObject ?: return@mapNotNull null)
+                if (!ids.hasAnyId) return@mapNotNull null
+                RemoteWatchlistEntry(
+                    ids = ids,
+                    type = if (kind == "movie") VideoMediaType.MOVIE else VideoMediaType.SHOW,
+                    addedAtEpochSec = parseIsoEpochSec(obj.strOrNull("listed_at"))
+                )
+            }
+        }
+    }
+
+    override suspend fun syncWatchlistItem(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        inWatchlist: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("Trakt account is not connected.")
+            val clientId = resolvedClientId()
+            val idsObj = TrackerOAuthSupport.buildMediaIdsObject(ids, includeAnimeIds = false)
+            if (idsObj.isEmpty()) return@runCatching
+            val bucket = if (type == VideoMediaType.MOVIE) "movies" else "shows"
+            val body = buildJsonObject {
+                put(bucket, buildJsonArray { add(buildJsonObject { put("ids", idsObj) }) })
+            }.toString()
+            val endpoint = if (inWatchlist) "sync/watchlist" else "sync/watchlist/remove"
+            authClient.executeText(
+                Request.Builder()
+                    .url("$API_BASE/$endpoint")
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                    .applyTraktHeaders(clientId, token.accessToken)
+                    .build()
+            ).getOrThrow()
+            Unit
+        }
+    }
+
+    override suspend fun pushRating(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("Trakt account is not connected.")
+            val clientId = resolvedClientId()
+            val idsObj = TrackerOAuthSupport.buildMediaIdsObject(ids, includeAnimeIds = false)
+            if (idsObj.isEmpty()) return@runCatching
+            val bucket = if (type == VideoMediaType.MOVIE) "movies" else "shows"
+            val body = buildJsonObject {
+                put(bucket, buildJsonArray {
+                    add(buildJsonObject {
+                        put("ids", idsObj)
+                        if (ratingOutOfTen != null) put("rating", ratingOutOfTen.coerceIn(1, 10))
+                    })
+                })
+            }.toString()
+            val endpoint = if (ratingOutOfTen != null) "sync/ratings" else "sync/ratings/remove"
+            authClient.executeText(
+                Request.Builder()
+                    .url("$API_BASE/$endpoint")
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
                     .applyTraktHeaders(clientId, token.accessToken)
                     .build()
             ).getOrThrow()

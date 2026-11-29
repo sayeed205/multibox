@@ -7,6 +7,8 @@ import com.hitarashi.multibox.core.clients.metadata.RadarrMetadataAdapter
 import com.hitarashi.multibox.core.clients.metadata.SonarrSkyHookMetadataAdapter
 import com.hitarashi.multibox.core.clients.metadata.TraktMetadataAdapter
 import com.hitarashi.multibox.core.clients.tracker.AniListTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.VideoMediaType
@@ -267,5 +269,77 @@ class CoreClientsTest {
         assertThat(dns.lookup("192.168.1.1")).containsExactly(systemIp)
         assertThat(dns.lookup("printer.local")).containsExactly(systemIp)
         assertThat(MultiboxClientDefaults.TRAKT_REDIRECT_URI).isEqualTo("multibox://oauth/callback/trakt")
+        assertThat(MultiboxClientDefaults.SIMKL_REDIRECT_URI).isEqualTo("multibox://oauth/callback/simkl")
+    }
+
+    @Test
+    fun `SimklClientAdapter generates PKCE URL, builds scrobble payloads, and parses sync all-items`() = runTest {
+        val tokenStore = mockk<TrackerTokenStore>(relaxed = true)
+        val simkl = SimklClientAdapter(okHttp, tokenStore, json)
+        val config = TrackerOAuthClientConfig(
+            clientId = "simkl_client_123",
+            redirectUri = MultiboxClientDefaults.SIMKL_REDIRECT_URI
+        )
+
+        val authUrl = simkl.createAuthorizeUrl(config)
+        coVerify { tokenStore.savePkceVerifier(MediaTrackerProvider.SIMKL, any()) }
+        assertThat(authUrl).contains("client_id=simkl_client_123")
+        assertThat(authUrl).contains("code_challenge_method=S256")
+
+        val animePayload = simkl.buildScrobblePayload(
+            MediaScrobbleEvent(
+                type = VideoMediaType.ANIME,
+                ids = MediaExternalIds(mal = "16498", anilist = "16498"),
+                seasonNumber = 1,
+                episodeNumber = 3,
+                progressPercent = 91f
+            )
+        )!!
+        assertThat(animePayload["anime"]?.toString()).contains("\"mal\":16498")
+        assertThat(animePayload["episode"]?.toString()).contains("\"number\":3")
+
+        val watched = simkl.parseWatchedHistory(
+            """
+            {
+              "movies": [{"status":"completed","last_watched_at":"2026-11-20T10:00:00Z","movie":{"ids":{"imdb":"tt1375666","tmdb":27205}}}],
+              "anime": [{"last_watched_at":"2026-11-21T10:00:00Z","anime":{"ids":{"mal":16498}},"seasons":[{"number":1,"episodes":[{"number":2}]}]}]
+            }
+            """.trimIndent()
+        )
+        assertThat(watched).hasSize(2)
+        assertThat(watched[0].ids.tmdb).isEqualTo("27205")
+        assertThat(watched[1].ids.mal).isEqualTo("16498")
+        assertThat(watched[1].episodeNumber).isEqualTo(2)
+    }
+
+    @Test
+    fun `MdblistClientAdapter builds episode scrobble payloads and parses sync watched`() = runTest {
+        val tokenStore = mockk<TrackerTokenStore>(relaxed = true)
+        val mdblist = MdblistClientAdapter(okHttp, tokenStore, json)
+
+        val showPayload = mdblist.buildScrobblePayload(
+            MediaScrobbleEvent(
+                type = VideoMediaType.SHOW,
+                ids = MediaExternalIds(imdb = "tt0903747", tmdb = "1396"),
+                seasonNumber = 2,
+                episodeNumber = 5,
+                progressPercent = 42.5f
+            )
+        )!!
+        assertThat(showPayload["show"]?.toString()).contains("\"imdb\":\"tt0903747\"")
+        assertThat(showPayload["show"]?.toString()).contains("\"season\":{\"number\":2,\"episode\":{\"number\":5}}")
+
+        val watched = mdblist.parseWatchedHistory(
+            """
+            {
+              "movies": [{"last_watched_at":"2026-11-20T12:00:00Z","movie":{"ids":{"imdb":"tt0111161","tmdb":278}}}],
+              "episodes": [{"last_watched_at":"2026-11-21T12:00:00Z","episode":{"season":1,"number":4,"show":{"ids":{"imdb":"tt0903747","tmdb":1396}}}}]
+            }
+            """.trimIndent()
+        )
+        assertThat(watched).hasSize(2)
+        assertThat(watched[0].ids.imdb).isEqualTo("tt0111161")
+        assertThat(watched[1].seasonNumber).isEqualTo(1)
+        assertThat(watched[1].episodeNumber).isEqualTo(4)
     }
 }

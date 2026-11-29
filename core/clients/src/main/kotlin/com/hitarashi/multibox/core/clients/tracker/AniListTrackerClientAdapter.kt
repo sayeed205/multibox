@@ -4,6 +4,7 @@ import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
 import com.hitarashi.multibox.core.clients.RemoteWatchedEntry
+import com.hitarashi.multibox.core.clients.RemoteWatchlistEntry
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.clients.TrackerOAuthClientConfig
 import com.hitarashi.multibox.core.clients.TrackerTokenBundle
@@ -248,6 +249,137 @@ class AniListTrackerClientAdapter @Inject constructor(
             }
         }
         return results
+    }
+
+    override suspend fun pullWatchlist(): Result<List<RemoteWatchlistEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("AniList account is not connected.")
+            val username = token.username ?: fetchViewer(token.accessToken).getOrNull()?.first
+                ?: throw IllegalStateException("Unable to determine AniList username.")
+
+            val query = """
+                query (${'$'}userName: String) {
+                  MediaListCollection(userName: ${'$'}userName, type: ANIME, status: PLANNING) {
+                    lists {
+                      entries {
+                        updatedAt
+                        media { id idMal format }
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val payload = buildJsonObject {
+                put("query", query)
+                putJsonObject("variables") { put("userName", username) }
+            }.toString()
+            val root = authClient.executeJsonObject(
+                Request.Builder()
+                    .url(GRAPHQL_URL)
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .header("Authorization", "Bearer ${token.accessToken}")
+                    .header("Accept", "application/json")
+                    .build(),
+                json
+            ).getOrThrow()
+            val lists = (((root["data"] as? JsonObject)
+                ?.get("MediaListCollection") as? JsonObject)
+                ?.get("lists") as? JsonArray).orEmpty()
+            buildList {
+                for (listElem in lists) {
+                    val entries = (listElem as? JsonObject)?.get("entries") as? JsonArray ?: continue
+                    for (entryElem in entries) {
+                        val entry = entryElem as? JsonObject ?: continue
+                        val media = entry["media"] as? JsonObject ?: continue
+                        val alId = (media["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: continue
+                        val malId = (media["idMal"] as? JsonPrimitive)?.intOrNull?.toString()
+                        val updatedAt = (entry["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
+                        val type = if (media.strOrNull("format").equals("MOVIE", true)) {
+                            VideoMediaType.MOVIE
+                        } else {
+                            VideoMediaType.ANIME
+                        }
+                        add(
+                            RemoteWatchlistEntry(
+                                ids = MediaExternalIds(anilist = alId, mal = malId),
+                                type = type,
+                                addedAtEpochSec = updatedAt
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun syncWatchlistItem(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        inWatchlist: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("AniList account is not connected.")
+            val mediaId = resolveAniListMediaId(ids) ?: return@runCatching
+            val mutation = """
+                mutation SaveWatchlist(${'$'}mediaId: Int, ${'$'}status: MediaListStatus) {
+                  SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) { id }
+                }
+            """.trimIndent()
+            val payload = buildJsonObject {
+                put("query", mutation)
+                putJsonObject("variables") {
+                    put("mediaId", mediaId)
+                    put("status", if (inWatchlist) "PLANNING" else "DROPPED")
+                }
+            }.toString()
+            authClient.executeJsonObject(
+                Request.Builder()
+                    .url(GRAPHQL_URL)
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .header("Authorization", "Bearer ${token.accessToken}")
+                    .header("Accept", "application/json")
+                    .build(),
+                json
+            ).getOrThrow()
+            Unit
+        }
+    }
+
+    override suspend fun pushRating(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = tokenStore.loadToken(provider)
+                ?: throw IllegalStateException("AniList account is not connected.")
+            val mediaId = resolveAniListMediaId(ids) ?: return@runCatching
+            val mutation = """
+                mutation SaveScore(${'$'}mediaId: Int, ${'$'}scoreRaw: Int) {
+                  SaveMediaListEntry(mediaId: ${'$'}mediaId, scoreRaw: ${'$'}scoreRaw) { id }
+                }
+            """.trimIndent()
+            val score100 = (ratingOutOfTen ?: 0).coerceIn(0, 10) * 10
+            val payload = buildJsonObject {
+                put("query", mutation)
+                putJsonObject("variables") {
+                    put("mediaId", mediaId)
+                    put("scoreRaw", score100)
+                }
+            }.toString()
+            authClient.executeJsonObject(
+                Request.Builder()
+                    .url(GRAPHQL_URL)
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .header("Authorization", "Bearer ${token.accessToken}")
+                    .header("Accept", "application/json")
+                    .build(),
+                json
+            ).getOrThrow()
+            Unit
+        }
     }
 
     private fun resolveAniListMediaId(ids: MediaExternalIds): Int? {
