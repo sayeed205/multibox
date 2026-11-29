@@ -23,9 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,8 +78,6 @@ fun LibraryFavoritesTab(
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
     onMoreOptionsClick: (Song) -> Unit,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedSongIds: Set<String> = emptySet(),
     onSongLongPress: (Song) -> Unit = {},
@@ -216,22 +211,7 @@ fun LibraryFavoritesTab(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val songsPullToRefreshState = rememberPullToRefreshState()
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                state = songsPullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = songsPullToRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
+            LazyColumn(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(start = 12.dp, end = animatedScrollbarInset(LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward), 22.dp, 12.dp), bottom = 6.dp)
@@ -303,8 +283,6 @@ fun LibraryFavoritesTab(
                         listState = listState,
                         dragLabelProvider = favoriteFastScrollLabelProvider
                     )
-                }
-            }
         }
     }
 }
@@ -316,13 +294,10 @@ fun LibrarySongsTabPaginated(
     stablePlayerState: StablePlayerState,
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
-    onMoreOptionsClick: (Song) -> Unit,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit
+    onMoreOptionsClick: (Song) -> Unit
 ) {
     val listState = rememberLazyListState()
     val dummyListState = rememberLazyListState()
-    val pullToRefreshState = rememberPullToRefreshState()
 
     when {
         paginatedSongs.loadState.refresh is LoadState.Loading && paginatedSongs.itemCount == 0 -> {
@@ -399,24 +374,7 @@ fun LibrarySongsTabPaginated(
 
         else -> {
             Box(modifier = Modifier.fillMaxSize()) {
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = {
-                        onRefresh()
-                        paginatedSongs.refresh()
-                    },
-                    state = pullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = pullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val activeListState = if (paginatedSongs.itemCount > 0) listState else dummyListState
+                val activeListState = if (paginatedSongs.itemCount > 0) listState else dummyListState
                         LazyColumn(
                             modifier = Modifier
                                 .padding(start = 12.dp, end = animatedScrollbarInset(LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward), 22.dp, 12.dp), bottom = 6.dp)
@@ -494,8 +452,6 @@ fun LibrarySongsTabPaginated(
                                 .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
                             listState = activeListState
                         )
-                    }
-                }
 
                 Box(
                     modifier = Modifier

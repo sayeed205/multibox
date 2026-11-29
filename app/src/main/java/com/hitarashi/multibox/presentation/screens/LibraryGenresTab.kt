@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,8 +38,6 @@ fun LibraryGenresTab(
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
     onGenreClick: (Genre) -> Unit,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedGenreIds: Set<String> = emptySet(),
     onGenreLongPress: (Genre) -> Unit = {},
@@ -73,38 +68,23 @@ fun LibraryGenresTab(
         )
 
         else -> {
-            val pullToRefreshState = rememberPullToRefreshState()
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                state = pullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = pullToRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-            ) {
-                GenreCategoriesGrid(
-                    genres = state.genres,
-                    onGenreClick = onGenreClick,
-                    playerViewModel = playerViewModel,
-                    isSelectionMode = isSelectionMode,
-                    selectedGenreIds = selectedGenreIds,
-                    onGenreLongPress = onGenreLongPress,
-                    onGenreSelectionToggle = onGenreSelectionToggle,
-                    getSelectionIndex = getSelectionIndex,
-                    showHeader = false,
-                    showSongCount = true,
-                    horizontalPadding = 12.dp,
-                    contentPadding = PaddingValues(
-                        bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap
-                    ),
-                    gridState = gridState
-                )
-            }
+            GenreCategoriesGrid(
+                genres = state.genres,
+                onGenreClick = onGenreClick,
+                playerViewModel = playerViewModel,
+                isSelectionMode = isSelectionMode,
+                selectedGenreIds = selectedGenreIds,
+                onGenreLongPress = onGenreLongPress,
+                onGenreSelectionToggle = onGenreSelectionToggle,
+                getSelectionIndex = getSelectionIndex,
+                showHeader = false,
+                showSongCount = true,
+                horizontalPadding = 12.dp,
+                contentPadding = PaddingValues(
+                    bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap
+                ),
+                gridState = gridState
+            )
         }
     }
 }

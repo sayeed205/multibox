@@ -58,9 +58,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,8 +112,6 @@ import kotlinx.collections.immutable.toImmutableList
 @Composable
 fun PlaylistContainer(
     playlistUiState: PlaylistUiState,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     bottomBarHeight: Dp,
     navController: NavController?,
     playerViewModel: PlayerViewModel,
@@ -212,26 +207,7 @@ fun PlaylistContainer(
                     )
                 }
             }
-            if (isAddingToPlaylist) {
-                playlistItems()
-            } else {
-                val playlistPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = playlistPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = playlistPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    playlistItems()
-                }
-            }
+            playlistItems()
 
             Box(
                 modifier = Modifier

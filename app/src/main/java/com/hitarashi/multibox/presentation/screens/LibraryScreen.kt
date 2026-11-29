@@ -246,9 +246,8 @@ import kotlinx.coroutines.CancellationException
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.graphics.compositeOver
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -836,7 +835,25 @@ fun LibraryScreen(
     val currentTabTitle = visibleCurrentTabId.displayTitle()
 
     val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+    val pullRefreshBackdropColor = headerContainerColor.compositeOver(MaterialTheme.colorScheme.background)
+    var songsPagingRefreshNonce by remember { mutableStateOf(0) }
+    var favoritesPagingRefreshNonce by remember { mutableStateOf(0) }
 
+    ExpressivePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = {
+            onRefresh()
+            when (visibleCurrentTabId) {
+                LibraryTabId.SONGS -> songsPagingRefreshNonce++
+                LibraryTabId.LIKED -> favoritesPagingRefreshNonce++
+                else -> Unit
+            }
+        },
+        enabled = !hasSelectionInCurrentTab,
+        respectStatusBarInset = true,
+        backdropColor = pullRefreshBackdropColor,
+        modifier = Modifier.fillMaxSize()
+    ) {
     Scaffold(
         modifier = Modifier.background(brush = gradientBrush),
         topBar = {
@@ -1578,17 +1595,17 @@ fun LibraryScreen(
                                         // collecting; the flows are cachedIn the view model, so a page that comes back
                                         // starts from the cached items.
                                         val allSongsLazyPagingItems = libraryViewModel.songsPagingFlow.collectAsLazyPagingItems()
+                                        LaunchedEffect(songsPagingRefreshNonce) {
+                                            if (songsPagingRefreshNonce > 0) {
+                                                allSongsLazyPagingItems.refresh()
+                                            }
+                                        }
                                         LibrarySongsTab(
                                             songs = allSongsLazyPagingItems,
                                             isLoading = isLibraryLoading,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = {
-                                                onRefresh()
-                                                allSongsLazyPagingItems.refresh()
-                                            },
                                             isSelectionMode = isSelectionMode,
                                             selectedSongIds = selectedSongIds,
                                             onSongLongPress = onSongLongPress,
@@ -1625,8 +1642,6 @@ fun LibraryScreen(
                                             isListView = playerUiState.isAlbumsListView,
                                             currentAlbumSortOption = playerUiState.currentAlbumSortOption,
                                             onAlbumClick = stableOnAlbumClick,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
                                             isSelectionMode = isAlbumSelectionMode,
                                             selectedAlbumIds = selectedAlbumIds,
                                             onAlbumLongPress = onAlbumLongPress,
@@ -1652,8 +1667,6 @@ fun LibraryScreen(
                                                     patternToPop = Screen.ArtistDetail.route
                                                 )
                                             },
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
                                             isSelectionMode = isArtistSelectionMode,
                                             selectedArtistIds = selectedArtistIds,
                                             onArtistLongPress = onArtistLongPress,
@@ -1670,8 +1683,6 @@ fun LibraryScreen(
                                             navController = navController,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
                                             isSelectionMode = isPlaylistSelectionMode,
                                             selectedPlaylistIds = selectedPlaylistIds,
                                             onPlaylistLongPress = onPlaylistLongPress,
@@ -1683,16 +1694,16 @@ fun LibraryScreen(
 
                                     LibraryTabId.LIKED -> {
                                         val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
+                                        LaunchedEffect(favoritesPagingRefreshNonce) {
+                                            if (favoritesPagingRefreshNonce > 0) {
+                                                favoritePagingItems.refresh()
+                                            }
+                                        }
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = {
-                                                onRefresh()
-                                                favoritePagingItems.refresh()
-                                            },
                                             isSelectionMode = isSelectionMode,
                                             selectedSongIds = selectedSongIds,
                                             onSongLongPress = onSongLongPress,
@@ -1743,8 +1754,6 @@ fun LibraryScreen(
                                             isPlaylistGridView = playerUiState.isPlaylistsGridView,
                                             currentSortOption = playerUiState.currentFolderSortOption,
                                             songSortOption = playerUiState.currentFolderSongSortOption,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
                                             isSelectionMode = isSelectionMode,
                                             selectedSongIds = selectedSongIds,
                                             onSongLongPress = onSongLongPress,
@@ -1780,8 +1789,6 @@ fun LibraryScreen(
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onGenreClick = stableOnGenreClick,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
                                             isSelectionMode = isGenreSelectionMode,
                                             selectedGenreIds = selectedGenreIds,
                                             onGenreLongPress = onGenreLongPress,
@@ -1842,6 +1849,7 @@ fun LibraryScreen(
                 )
             }
         }
+    }
     }
 
 
@@ -2942,8 +2950,6 @@ fun LibraryFoldersTab(
     isPlaylistGridView: Boolean = false,
     currentSortOption: SortOption = SortOption.FolderNameAZ,
     songSortOption: SortOption = SortOption.FolderSongTitleAZ,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedSongIds: Set<String> = emptySet(),
     onSongLongPress: (Song) -> Unit = {},
@@ -3155,44 +3161,15 @@ fun LibraryFoldersTab(
                 }
 
                 showPlaylistCards && isPlaylistGridView -> {
-                    val foldersPullToRefreshState = rememberPullToRefreshState()
-                    PullToRefreshBox(
-                        isRefreshing = isRefreshing,
-                        onRefresh = onRefresh,
-                        state = foldersPullToRefreshState,
-                        modifier = Modifier.fillMaxSize(),
-                        indicator = {
-                            PullToRefreshDefaults.LoadingIndicator(
-                                state = foldersPullToRefreshState,
-                                isRefreshing = isRefreshing,
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
-                        }
-                    ) {
-                        FolderPlaylistGrid(
-                            folders = itemsToShow,
-                            hasCurrentSong = hasCurrentSong,
-                            bottomBarHeight = bottomBarHeight,
-                            onFolderClick = onFolderAsPlaylistClick
-                        )
-                    }
+                    FolderPlaylistGrid(
+                        folders = itemsToShow,
+                        hasCurrentSong = hasCurrentSong,
+                        bottomBarHeight = bottomBarHeight,
+                        onFolderClick = onFolderAsPlaylistClick
+                    )
                 }
 
                 else -> {
-                    val foldersPullToRefreshState = rememberPullToRefreshState()
-                    PullToRefreshBox(
-                        isRefreshing = isRefreshing,
-                        onRefresh = onRefresh,
-                        state = foldersPullToRefreshState,
-                        modifier = Modifier.fillMaxSize(),
-                        indicator = {
-                            PullToRefreshDefaults.LoadingIndicator(
-                                state = foldersPullToRefreshState,
-                                isRefreshing = isRefreshing,
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
-                        }
-                    ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             LazyColumn(
                                 modifier = Modifier
@@ -3271,10 +3248,8 @@ fun LibraryFoldersTab(
                     }
                 }
             }
-
         }
     }
-}
 
 @Composable
 fun FolderPlaylistItem(

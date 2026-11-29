@@ -88,6 +88,7 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
 import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.viewmodel.CatalogCodecFilter
 import com.hitarashi.multibox.presentation.viewmodel.TelegramCatalogViewModel
 import com.hitarashi.multibox.ui.theme.RoundedSans
@@ -107,12 +108,19 @@ fun TelegramCatalogScreen(
         inspectTrackId?.let { id -> uiState.tracks.firstOrNull { it.appleTrackId == id } }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .statusBarsPadding()
+    ExpressivePullToRefreshBox(
+        isRefreshing = uiState.isSyncingCatalog,
+        onRefresh = viewModel::resyncSelectedChat,
+        respectStatusBarInset = true,
+        backdropColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxSize()
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .statusBarsPadding()
+        ) {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -330,6 +338,7 @@ fun TelegramCatalogScreen(
                     )
                 }
             }
+        }
         }
     }
 

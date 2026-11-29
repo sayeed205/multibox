@@ -26,9 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,8 +94,6 @@ fun LibraryAlbumsTab(
     isListView: Boolean,
     currentAlbumSortOption: SortOption,
     onAlbumClick: (Long) -> Unit,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedAlbumIds: Set<Long> = emptySet(),
     onAlbumLongPress: (Album) -> Unit = {},
@@ -294,21 +289,6 @@ fun LibraryAlbumsTab(
 
         else -> {
             Box(modifier = Modifier.fillMaxSize()) {
-                val albumsPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = albumsPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = albumsPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
                         if (isListView) {
                             val activeListState = if (albums.itemCount > 0) listState else dummyListState
                             LazyColumn(
@@ -461,8 +441,6 @@ fun LibraryAlbumsTab(
                                 dragLabelProvider = albumFastScrollLabelProvider
                             )
                         }
-                    }
-                }
             }
         }
     }
@@ -477,8 +455,6 @@ fun LibraryArtistsTab(
     bottomBarHeight: Dp,
     currentArtistSortOption: SortOption,
     onArtistClick: (Long) -> Unit,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedArtistIds: Set<Long> = emptySet(),
     onArtistLongPress: (Artist) -> Unit = {},
@@ -562,21 +538,6 @@ fun LibraryArtistsTab(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                val genresPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = genresPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = genresPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
                         val activeListState = if (artists.itemCount > 0) listState else dummyListState
                         LazyColumn(
                             modifier = Modifier
@@ -641,8 +602,6 @@ fun LibraryArtistsTab(
                             listState = activeListState,
                             dragLabelProvider = artistFastScrollLabelProvider
                         )
-                    }
-                }
             }
         }
     }
@@ -656,8 +615,6 @@ fun LibraryPlaylistsTab(
     navController: NavController,
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
     selectedPlaylistIds: Set<String> = emptySet(),
     onPlaylistLongPress: (com.hitarashi.multibox.data.model.Playlist) -> Unit = {},
@@ -669,8 +626,6 @@ fun LibraryPlaylistsTab(
         playlistUiState = playlistUiState,
         filteredPlaylists = filteredPlaylists,
         currentSortOption = playlistUiState.currentPlaylistSortOption,
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
         bottomBarHeight = bottomBarHeight,
         navController = navController,
         playerViewModel = playerViewModel,

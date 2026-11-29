@@ -201,8 +201,6 @@ fun PlaylistBottomSheet(
 
                 PlaylistContainer(
                     playlistUiState = playlistUiState,
-                    isRefreshing = false,
-                    onRefresh = { },
                     bottomBarHeight = bottomBarHeight,
                     navController = null,
                     playerViewModel = playerViewModel,

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -34,15 +36,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,17 +87,61 @@ fun WatchHomeScreen(
     val experience = uiState.activeExperience
     val isAnime = experience == AppExperience.ANIME
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
+    val listState = rememberLazyListState()
+    val pullToRefreshState = rememberPullToRefreshState()
+    val heroItems = uiState.heroCarouselItems
+    val hasHeroBackdrop = uiState.spaceTitles.isNotEmpty() && heroItems.isNotEmpty()
+    val heroPagerState = rememberPagerState(pageCount = { heroItems.size })
+    val heroScrollUpPx by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset.toFloat()
+            } else {
+                Float.MAX_VALUE
+            }
+        }
+    }
+    val pullFraction = pullToRefreshState.distanceFraction.coerceAtLeast(0f)
+    val bgColor = MaterialTheme.colorScheme.background
+    val heroPullScrimBrush = remember(bgColor) {
+        episodicHeroPullRevealBrush(bgColor)
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = bgColor
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            PullToRefreshBox(
-                isRefreshing = uiState.isSyncing,
-                onRefresh = { viewModel.syncCatalog() }
-            ) {
+        ExpressivePullToRefreshBox(
+            isRefreshing = uiState.isSyncing,
+            onRefresh = { viewModel.syncCatalog() },
+            respectStatusBarInset = true,
+            backdropColor = if (hasHeroBackdrop) Color.Transparent else bgColor,
+            backdropBrush = if (hasHeroBackdrop) heroPullScrimBrush else null,
+            state = pullToRefreshState,
+            pinnedBackdrop = if (hasHeroBackdrop) {
+                { offsetPx, pullFrac ->
+                    val currentMedia = heroItems.getOrNull(heroPagerState.currentPage)
+                    EpisodicPinnedHeroBackdrop(
+                        artworkUrl = currentMedia?.title?.bannerUrl
+                            ?: currentMedia?.title?.backdropUrl
+                            ?: currentMedia?.title?.posterUrl,
+                        baseHeight = 390.dp,
+                        pullOffsetPx = offsetPx,
+                        pullFraction = pullFrac,
+                        scrollUpPx = heroScrollUpPx,
+                        topScrimAlpha = 0.25f,
+                        midScrimStop = 0.5f,
+                        midScrimAlpha = 0.45f,
+                        endScrimStop = 0.9f,
+                        endScrimAlpha = 0.94f
+                    )
+                }
+            } else null,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(22.dp)
@@ -114,7 +163,9 @@ fun WatchHomeScreen(
                     } else {
                         item(key = "hero_pager") {
                             EpisodicReefinHeroPager(
-                                items = uiState.heroCarouselItems,
+                                items = heroItems,
+                                pagerState = heroPagerState,
+                                showArtwork = pullFraction <= 0.005f,
                                 onPlayClick = { media ->
                                     val nextEp = media.nextUpEpisode
                                     if (nextEp != null) {
@@ -211,17 +262,18 @@ fun WatchHomeScreen(
                         }
                     }
                 }
-            }
 
-            EpisodicTopBar(
-                experience = experience,
-                isSyncing = uiState.isSyncing,
-                onMenuClick = onOpenSidebar,
-                onSpacePillClick = { showSpaceSheet = true },
-                onSyncClick = { viewModel.syncCatalog() },
-                onAccountsClick = onOpenAccounts,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
+                EpisodicTopBar(
+                    experience = experience,
+                    isSyncing = uiState.isSyncing,
+                    onMenuClick = onOpenSidebar,
+                    onSpacePillClick = { showSpaceSheet = true },
+                    onSyncClick = { viewModel.syncCatalog() },
+                    onAccountsClick = onOpenAccounts,
+                    scrimAlpha = if (hasHeroBackdrop) (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f) else 1f,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
         }
     }
 

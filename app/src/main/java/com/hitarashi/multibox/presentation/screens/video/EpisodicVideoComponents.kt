@@ -5,7 +5,6 @@ package com.hitarashi.multibox.presentation.screens.video
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,13 +69,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -107,20 +110,22 @@ fun EpisodicTopBar(
     onSpacePillClick: () -> Unit,
     onSyncClick: () -> Unit,
     onAccountsClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrimAlpha: Float = 1f
 ) {
     val label = if (experience == AppExperience.ANIME) "Anime" else "Series"
     val icon = if (experience == AppExperience.ANIME) Icons.Rounded.AutoAwesome else Icons.Rounded.Tv
     val pillColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
 
     val bgScrim = MaterialTheme.colorScheme.background
+    val clampedScrim = scrimAlpha.coerceIn(0f, 1f)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to bgScrim.copy(alpha = 0.72f),
-                    0.7f to bgScrim.copy(alpha = 0.35f),
+                    0.0f to bgScrim.copy(alpha = 0.72f * clampedScrim),
+                    0.7f to bgScrim.copy(alpha = 0.35f * clampedScrim),
                     1.0f to Color.Transparent
                 )
             )
@@ -218,12 +223,13 @@ fun EpisodicTopBar(
 fun EpisodicReefinHeroPager(
     items: List<MediaTitleWithStreams>,
     onPlayClick: (MediaTitleWithStreams) -> Unit,
-    onDetailsClick: (MediaTitleWithStreams) -> Unit
+    onDetailsClick: (MediaTitleWithStreams) -> Unit,
+    pagerState: PagerState = rememberPagerState(pageCount = { items.size }),
+    showArtwork: Boolean = true
 ) {
     if (items.isEmpty()) return
     val context = LocalContext.current
     val backgroundColor = MaterialTheme.colorScheme.background
-    val pagerState = rememberPagerState(pageCount = { items.size })
     val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
 
     if (!isDragged && items.size > 1) {
@@ -253,31 +259,33 @@ fun EpisodicReefinHeroPager(
                     .fillMaxSize()
                     .clickable { onDetailsClick(media) }
             ) {
-                if (!artwork.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(artwork).crossfade(true).build(),
-                        contentDescription = media.title.title,
-                        contentScale = ContentScale.Crop,
-                        onError = { Timber.w(it.result.throwable, "Hero art failed: %s", artwork) },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    )
-                }
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.25f),
-                            0.5f to backgroundColor.copy(alpha = 0.45f),
-                            0.9f to backgroundColor.copy(alpha = 0.94f),
-                            1.0f to backgroundColor
+                if (showArtwork) {
+                    if (!artwork.isNullOrBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(artwork).crossfade(true).build(),
+                            contentDescription = media.title.title,
+                            contentScale = ContentScale.Crop,
+                            onError = { Timber.w(it.result.throwable, "Hero art failed: %s", artwork) },
+                            modifier = Modifier.fillMaxSize()
                         )
-                    )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        )
+                    }
+
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.25f),
+                                0.5f to backgroundColor.copy(alpha = 0.45f),
+                                0.9f to backgroundColor.copy(alpha = 0.94f),
+                                1.0f to backgroundColor
+                            )
+                        )
+                    }
                 }
 
                 Column(
@@ -693,28 +701,67 @@ fun EpisodicPosterCard(
     }
 }
 
+/**
+ * Soft vertical gradient used behind the reveal loader so it stays legible over bright hero art
+ * without creating a hard horizontal cut line.
+ */
+fun episodicHeroPullRevealBrush(backgroundColor: Color): Brush = Brush.verticalGradient(
+    0.0f to backgroundColor.copy(alpha = 0.78f),
+    0.55f to backgroundColor.copy(alpha = 0.36f),
+    1.0f to Color.Transparent
+)
+
+/**
+ * Full-bleed hero artwork anchored at y = 0 that expands and zooms gently on pull-to-refresh
+ * while parallax-clipping cleanly away as the user scrolls down the page.
+ */
 @Composable
-fun EpisodicDetailHeader(
-    backdropUrl: String?,
-    scrollState: ScrollState
+fun EpisodicPinnedHeroBackdrop(
+    artworkUrl: String?,
+    baseHeight: Dp,
+    pullOffsetPx: Float,
+    pullFraction: Float,
+    scrollUpPx: Float,
+    modifier: Modifier = Modifier,
+    parallaxFactor: Float = 0.45f,
+    topScrimAlpha: Float = 0.22f,
+    midScrimStop: Float = 0.55f,
+    midScrimAlpha: Float = 0.55f,
+    endScrimStop: Float = 0.92f,
+    endScrimAlpha: Float = 0.96f
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val backgroundColor = MaterialTheme.colorScheme.background
+    val baseHeightPx = with(density) { baseHeight.toPx() }
+    val clampedScrollUpPx = scrollUpPx.coerceAtLeast(0f)
+    val visibleHeightPx = (baseHeightPx + pullOffsetPx - clampedScrollUpPx).coerceAtLeast(0f)
+    if (visibleHeightPx <= 1f) return
+
+    val visibleHeightDp = with(density) { visibleHeightPx.toDp() }
+    val expandedHeightDp = with(density) { (baseHeightPx + pullOffsetPx).toDp() }
+    val zoom = 1f + (pullFraction.coerceIn(0f, 1.4f) * 0.06f)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(310.dp)
+            .height(visibleHeightDp)
             .clipToBounds()
     ) {
-        if (!backdropUrl.isNullOrBlank()) {
+        if (!artworkUrl.isNullOrBlank()) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
+                model = ImageRequest.Builder(context).data(artworkUrl).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { translationY = scrollState.value * 0.45f }
+                    .fillMaxWidth()
+                    .height(expandedHeightDp)
+                    .graphicsLayer {
+                        translationY = -(clampedScrollUpPx * parallaxFactor)
+                        scaleX = zoom
+                        scaleY = zoom
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    }
             )
         } else {
             Box(
@@ -727,9 +774,9 @@ fun EpisodicDetailHeader(
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color.Black.copy(alpha = 0.22f),
-                    0.55f to backgroundColor.copy(alpha = 0.55f),
-                    0.92f to backgroundColor.copy(alpha = 0.96f),
+                    0.0f to Color.Black.copy(alpha = topScrimAlpha),
+                    midScrimStop to backgroundColor.copy(alpha = midScrimAlpha),
+                    endScrimStop to backgroundColor.copy(alpha = endScrimAlpha),
                     1.0f to backgroundColor
                 )
             )
@@ -740,17 +787,19 @@ fun EpisodicDetailHeader(
 @Composable
 fun EpisodicDetailTopBar(
     onBackClick: () -> Unit,
-    onChangeArtworkClick: () -> Unit
+    onChangeArtworkClick: () -> Unit,
+    scrimAlpha: Float = 1f
 ) {
     val bgScrim = MaterialTheme.colorScheme.background
+    val clampedScrim = scrimAlpha.coerceIn(0f, 1f)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to bgScrim.copy(alpha = 0.68f),
-                    0.7f to bgScrim.copy(alpha = 0.30f),
+                    0.0f to bgScrim.copy(alpha = 0.68f * clampedScrim),
+                    0.7f to bgScrim.copy(alpha = 0.30f * clampedScrim),
                     1.0f to Color.Transparent
                 )
             )

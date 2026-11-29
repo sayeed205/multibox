@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.preferences.AppExperience
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
 import java.io.File
 
@@ -119,12 +122,18 @@ fun WatchLibraryScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
+    ExpressivePullToRefreshBox(
+        isRefreshing = uiState.isSyncing,
+        onRefresh = { viewModel.syncCatalog() },
+        respectStatusBarInset = true,
+        modifier = Modifier.fillMaxSize()
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,6 +203,7 @@ fun WatchLibraryScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = bottomPadding),
                 contentAlignment = Alignment.Center
             ) {
@@ -223,6 +233,7 @@ fun WatchLibraryScreen(
                     )
                 }
             }
+        }
         }
     }
 
@@ -271,46 +282,53 @@ fun WatchCollectionScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = collectionTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+    ExpressivePullToRefreshBox(
+        isRefreshing = uiState.isSyncing,
+        onRefresh = { viewModel.syncCatalog() },
+        respectStatusBarInset = true,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = collectionTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBackClick) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showSortDialog = true }) {
+                            Icon(Icons.Rounded.SortByAlpha, contentDescription = "Sort")
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showSortDialog = true }) {
-                        Icon(Icons.Rounded.SortByAlpha, contentDescription = "Sort")
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 112.dp),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 24.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(sortedItems, key = { it.title.titleKey }) { item ->
-                EpisodicPosterCard(
-                    media = item,
-                    onClick = { onOpenTitleDetail(item.title.titleKey) }
                 )
+            }
+        ) { innerPadding ->
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 112.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 24.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(sortedItems, key = { it.title.titleKey }) { item ->
+                    EpisodicPosterCard(
+                        media = item,
+                        onClick = { onOpenTitleDetail(item.title.titleKey) }
+                    )
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package com.hitarashi.multibox.presentation.screens
 
 import com.hitarashi.multibox.ui.theme.withInterfaceFont
 
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.navigation.navigateSafely
 import com.hitarashi.multibox.presentation.navigation.navigateSafelyReplacing
 
@@ -159,6 +160,7 @@ fun HomeScreen(
     val statsViewModel: StatsViewModel = hiltViewModel()
     val recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val isMusicSyncing by settingsViewModel.isSyncing.collectAsStateWithLifecycle()
     val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
     val downloadsUiState by playerViewModel.downloadsUiState.collectAsStateWithLifecycle()
     var showDownloadsSheet by remember { mutableStateOf(false) }
@@ -370,8 +372,18 @@ fun HomeScreen(
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
+        ExpressivePullToRefreshBox(
+            isRefreshing = isMusicSyncing,
+            onRefresh = {
+                homePlaceholderRefreshGeneration++
+                settingsViewModel.refreshLibrary()
+                playerViewModel.forceUpdateDailyMix()
+            },
+            respectStatusBarInset = true,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
             topBar = {
                 HomeGradientTopBar(
                     onNavigationIconClick = {
@@ -765,6 +777,7 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
             }
         }
         if (bottomGradientHeight > 0.dp) {

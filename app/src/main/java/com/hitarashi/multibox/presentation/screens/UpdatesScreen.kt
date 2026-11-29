@@ -62,6 +62,7 @@ import com.hitarashi.multibox.data.update.AppRelease
 import com.hitarashi.multibox.data.update.UpdateChannel
 import com.hitarashi.multibox.data.update.UpdateError
 import com.hitarashi.multibox.data.update.UpdateStatus
+import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.viewmodel.UpdatesUiState
 import com.hitarashi.multibox.presentation.viewmodel.UpdatesViewModel
@@ -79,89 +80,97 @@ fun UpdatesScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(R.string.updates_title), fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    FilledTonalIconButton(
-                        onClick = onBack,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            )
-        }
-    ) { scaffoldPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = scaffoldPadding.calculateTopPadding() + 12.dp,
-                end = 16.dp,
-                bottom = MiniPlayerHeight + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "status") {
-                UpdateStatusCard(
-                    state = state,
-                    onCheck = viewModel::checkNow,
-                    onInstall = viewModel::downloadAndInstall,
-                    onCancel = viewModel::cancel,
-                    onDismiss = viewModel::dismissError,
-                    onAllowInstalls = {
-                        context.startActivitySafely(
-                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
-                        )
+    ExpressivePullToRefreshBox(
+        isRefreshing = state.status == UpdateStatus.Checking,
+        onRefresh = viewModel::checkNow,
+        respectStatusBarInset = true,
+        backdropColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(text = stringResource(R.string.updates_title), fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        FilledTonalIconButton(
+                            onClick = onBack,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
+                        }
                     },
-                    onOpenPrompt = { intent -> context.startActivitySafely(Intent(intent)) },
-                    onOpenUrl = { url -> context.openUrl(url) },
-                    onShowSwitch = { switchRelease = it.versionName },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 )
             }
-            item(key = "settings") {
-                ExpressiveSettingsGroup {
-                    ThemeSelectorItem(
-                        label = stringResource(R.string.updates_channel_title),
-                        description = stringResource(
-                            when (state.selectedChannel) {
-                                UpdateChannel.STABLE -> R.string.updates_channel_stable_description
-                                UpdateChannel.ALPHA -> R.string.updates_channel_alpha_description
-                            }
-                        ),
-                        options = mapOf(
-                            UpdateChannel.STABLE.storageKey to stringResource(R.string.updates_channel_stable_source),
-                            UpdateChannel.ALPHA.storageKey to stringResource(R.string.updates_channel_alpha_source),
-                        ),
-                        optionDescriptions = mapOf(
-                            UpdateChannel.STABLE.storageKey to stringResource(R.string.updates_channel_stable_description),
-                            UpdateChannel.ALPHA.storageKey to stringResource(R.string.updates_channel_alpha_description),
-                        ),
-                        selectedKey = state.selectedChannel.storageKey,
-                        onSelectionChanged = { key ->
-                            UpdateChannel.fromStorageKey(key)?.let(viewModel::setChannel)
+        ) { scaffoldPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = scaffoldPadding.calculateTopPadding() + 12.dp,
+                    end = 16.dp,
+                    bottom = MiniPlayerHeight + 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "status") {
+                    UpdateStatusCard(
+                        state = state,
+                        onCheck = viewModel::checkNow,
+                        onInstall = viewModel::downloadAndInstall,
+                        onCancel = viewModel::cancel,
+                        onDismiss = viewModel::dismissError,
+                        onAllowInstalls = {
+                            context.startActivitySafely(
+                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+                            )
                         },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.NewReleases, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        }
+                        onOpenPrompt = { intent -> context.startActivitySafely(Intent(intent)) },
+                        onOpenUrl = { url -> context.openUrl(url) },
+                        onShowSwitch = { switchRelease = it.versionName },
                     )
-                    Spacer(Modifier.height(4.dp))
-                    SwitchSettingItem(
-                        title = stringResource(R.string.updates_auto_check_title),
-                        subtitle = stringResource(R.string.updates_auto_check_subtitle),
-                        checked = state.autoCheckEnabled,
-                        onCheckedChange = viewModel::setAutoCheck,
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        }
-                    )
+                }
+                item(key = "settings") {
+                    ExpressiveSettingsGroup {
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.updates_channel_title),
+                            description = stringResource(
+                                when (state.selectedChannel) {
+                                    UpdateChannel.STABLE -> R.string.updates_channel_stable_description
+                                    UpdateChannel.ALPHA -> R.string.updates_channel_alpha_description
+                                }
+                            ),
+                            options = mapOf(
+                                UpdateChannel.STABLE.storageKey to stringResource(R.string.updates_channel_stable_source),
+                                UpdateChannel.ALPHA.storageKey to stringResource(R.string.updates_channel_alpha_source),
+                            ),
+                            optionDescriptions = mapOf(
+                                UpdateChannel.STABLE.storageKey to stringResource(R.string.updates_channel_stable_description),
+                                UpdateChannel.ALPHA.storageKey to stringResource(R.string.updates_channel_alpha_description),
+                            ),
+                            selectedKey = state.selectedChannel.storageKey,
+                            onSelectionChanged = { key ->
+                                UpdateChannel.fromStorageKey(key)?.let(viewModel::setChannel)
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.NewReleases, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            }
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        SwitchSettingItem(
+                            title = stringResource(R.string.updates_auto_check_title),
+                            subtitle = stringResource(R.string.updates_auto_check_subtitle),
+                            checked = state.autoCheckEnabled,
+                            onCheckedChange = viewModel::setAutoCheck,
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            }
+                        )
+                    }
                 }
             }
         }
