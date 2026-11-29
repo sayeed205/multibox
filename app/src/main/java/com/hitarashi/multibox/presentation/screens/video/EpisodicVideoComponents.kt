@@ -1,0 +1,1046 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+
+package com.hitarashi.multibox.presentation.screens.video
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.hitarashi.multibox.data.preferences.AppExperience
+import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
+import kotlinx.coroutines.delay
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import timber.log.Timber
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val EPISODIC_DATE_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+fun formatEpisodicDate(rawDate: String?): String? {
+    val clean = rawDate?.trim()?.take(10)?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching {
+        LocalDate.parse(clean).format(EPISODIC_DATE_FORMAT)
+    }.getOrDefault(clean)
+}
+
+@Composable
+fun EpisodicTopBar(
+    experience: AppExperience,
+    isSyncing: Boolean,
+    onMenuClick: () -> Unit,
+    onSpacePillClick: () -> Unit,
+    onSyncClick: () -> Unit,
+    onAccountsClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = if (experience == AppExperience.ANIME) "Anime" else "Series"
+    val icon = if (experience == AppExperience.ANIME) Icons.Rounded.AutoAwesome else Icons.Rounded.Tv
+    val pillColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
+
+    val bgScrim = MaterialTheme.colorScheme.background
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to bgScrim.copy(alpha = 0.72f),
+                    0.7f to bgScrim.copy(alpha = 0.35f),
+                    1.0f to Color.Transparent
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onMenuClick,
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = pillColor
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
+                }
+            }
+
+            Surface(
+                onClick = onSpacePillClick,
+                modifier = Modifier.height(44.dp),
+                shape = CircleShape,
+                color = pillColor
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                onClick = onSyncClick,
+                enabled = !isSyncing,
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = pillColor
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.2.dp
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Sync library", modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onAccountsClick,
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = pillColor
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Person, contentDescription = "Accounts", modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-bleed Reefin-style hero pager at the top of Series & Anime Home that fades into surface background.
+ */
+@Composable
+fun EpisodicReefinHeroPager(
+    items: List<MediaTitleWithStreams>,
+    onPlayClick: (MediaTitleWithStreams) -> Unit,
+    onDetailsClick: (MediaTitleWithStreams) -> Unit
+) {
+    if (items.isEmpty()) return
+    val context = LocalContext.current
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val pagerState = rememberPagerState(pageCount = { items.size })
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+
+    if (!isDragged && items.size > 1) {
+        LaunchedEffect(pagerState, items.size) {
+            while (true) {
+                delay(5500L)
+                val next = if (pagerState.canScrollForward) pagerState.currentPage + 1 else 0
+                pagerState.animateScrollToPage(next)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(390.dp)
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            val media = items[page]
+            val artwork = media.title.bannerUrl ?: media.title.backdropUrl ?: media.title.posterUrl
+            val logoUrl = media.title.logoUrl
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onDetailsClick(media) }
+            ) {
+                if (!artwork.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(artwork).crossfade(true).build(),
+                        contentDescription = media.title.title,
+                        contentScale = ContentScale.Crop,
+                        onError = { Timber.w(it.result.throwable, "Hero art failed: %s", artwork) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    )
+                }
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.25f),
+                            0.5f to backgroundColor.copy(alpha = 0.45f),
+                            0.9f to backgroundColor.copy(alpha = 0.94f),
+                            1.0f to backgroundColor
+                        )
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 14.dp)
+                ) {
+                    var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+                    if (!logoUrl.isNullOrBlank() && !logoFailed) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(logoUrl).crossfade(true).build(),
+                            contentDescription = media.title.title,
+                            contentScale = ContentScale.Fit,
+                            onError = { logoFailed = true },
+                            modifier = Modifier
+                                .height(68.dp)
+                                .fillMaxWidth(0.75f)
+                        )
+                    } else {
+                        Text(
+                            text = media.title.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (media.genres.isNotEmpty()) {
+                        Text(
+                            text = media.genres.take(4).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val nextEp = media.nextUpEpisode
+                        val ctaLabel = when {
+                            nextEp == null -> "Explore"
+                            nextEp.progress != null && nextEp.progress.positionMs > 0L ->
+                                "Resume S%02d:E%02d".format(nextEp.episode.seasonNumber, nextEp.episode.episodeNumber)
+                            else -> "Watch Now"
+                        }
+                        ReefinPillCtaButton(
+                            label = ctaLabel,
+                            onClick = { onPlayClick(media) }
+                        )
+
+                        if (items.size > 1) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                repeat(items.size) { idx ->
+                                    val active = pagerState.currentPage == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(if (active) 20.dp else 6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (active) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Signature Reefin Watch CTA: full pill with contrasting circular Play icon badge inside the left edge.
+ */
+@Composable
+fun ReefinPillCtaButton(
+    label: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.height(54.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 8.dp, end = 22.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (enabled) 0.18f else 0.1f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Borderless Reefin Continue Watching / Next Up widescreen 16:9 rail with progress pill.
+ */
+@Composable
+fun EpisodicContinueRail(
+    title: String,
+    entries: List<ContinueWatchingEntry>,
+    showProgressOnly: Boolean = false,
+    onEntryClick: (ContinueWatchingEntry) -> Unit
+) {
+    if (entries.isEmpty()) return
+    val context = LocalContext.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(entries, key = { it.episode.episode.episodeKey }) { entry ->
+                val thumb = entry.episode.episode.stillUrl
+                    ?: entry.title.title.thumbUrl
+                    ?: entry.title.title.backdropUrl
+                    ?: entry.title.title.posterUrl
+                val ep = entry.episode.episode
+
+                Column(
+                    modifier = Modifier
+                        .width(216.dp)
+                        .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                        .clickable { onEntryClick(entry) },
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.77f)
+                            .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        if (!thumb.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(thumb).crossfade(true).build(),
+                                contentDescription = entry.title.title.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        if (entry.progressFraction > 0f) {
+                            LinearProgressIndicator(
+                                progress = { entry.progressFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomStart)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.White.copy(alpha = 0.28f)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = entry.title.title.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val subLine = if (showProgressOnly) {
+                        buildList {
+                            entry.title.title.releaseYear?.let { add(it.toString()) }
+                            entry.title.title.rating?.let { add("★ %.1f".format(it)) }
+                            entry.remainingMinutes?.takeIf { it > 0 }?.let { add("${it}m left") }
+                        }.joinToString(" · ")
+                    } else {
+                        "S%d:E%d - %s".format(
+                            ep.seasonNumber,
+                            ep.episodeNumber,
+                            ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
+                        )
+                    }
+                    if (subLine.isNotEmpty()) {
+                        Text(
+                            text = subLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reefin section header with circular tonal `>` chevron on the right and horizontal poster cards.
+ */
+@Composable
+fun EpisodicPosterRail(
+    title: String,
+    items: List<MediaTitleWithStreams>,
+    onItemClick: (MediaTitleWithStreams) -> Unit,
+    onSeeAllClick: (() -> Unit)? = null
+) {
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (onSeeAllClick != null) {
+                Surface(
+                    onClick = onSeeAllClick,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "See all $title",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(items, key = { it.title.titleKey }) { media ->
+                EpisodicPosterCard(
+                    media = media,
+                    onClick = { onItemClick(media) },
+                    modifier = Modifier.width(136.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EpisodicPosterCard(
+    media: MediaTitleWithStreams,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val poster = media.title.posterUrl ?: media.title.backdropUrl
+    val unwatched = media.episodes.count { it.progress?.isWatched != true }
+    val allWatched = media.episodes.isNotEmpty() && unwatched == 0
+
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            var loadFailed by remember(poster) { mutableStateOf(false) }
+            if (!poster.isNullOrBlank() && !loadFailed) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(poster).crossfade(true).build(),
+                    contentDescription = media.title.title,
+                    contentScale = ContentScale.Crop,
+                    onError = {
+                        loadFailed = true
+                        Timber.w(it.result.throwable, "Poster art failed: %s", poster)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = media.title.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            if (allWatched) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Watched",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(13.dp)
+                    )
+                }
+            } else if (media.episodes.isNotEmpty()) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = "$unwatched",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = media.title.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        val sub = buildList {
+            media.title.releaseYear?.let { add(it.toString()) }
+            media.title.rating?.let { add("★ %.1f".format(it)) }
+        }.joinToString(" · ")
+        if (sub.isNotEmpty()) {
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun EpisodicDetailHeader(
+    backdropUrl: String?,
+    scrollState: ScrollState
+) {
+    val context = LocalContext.current
+    val backgroundColor = MaterialTheme.colorScheme.background
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(310.dp)
+            .clipToBounds()
+    ) {
+        if (!backdropUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(backdropUrl).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = scrollState.value * 0.45f }
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            )
+        }
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.Black.copy(alpha = 0.22f),
+                    0.55f to backgroundColor.copy(alpha = 0.55f),
+                    0.92f to backgroundColor.copy(alpha = 0.96f),
+                    1.0f to backgroundColor
+                )
+            )
+        }
+    }
+}
+
+@Composable
+fun EpisodicDetailTopBar(
+    onBackClick: () -> Unit,
+    onChangeArtworkClick: () -> Unit
+) {
+    val bgScrim = MaterialTheme.colorScheme.background
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to bgScrim.copy(alpha = 0.68f),
+                    0.7f to bgScrim.copy(alpha = 0.30f),
+                    1.0f to Color.Transparent
+                )
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBackClick,
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        }
+
+        IconButton(
+            onClick = onChangeArtworkClick,
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Icon(Icons.Rounded.Image, contentDescription = "Change artwork")
+        }
+    }
+}
+
+/**
+ * Centered Reefin action circle + caption underneath (e.g. Watched it?, Streams, Refresh, Tracks).
+ */
+@Composable
+fun ReefinCircularAction(
+    icon: ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.width(74.dp)
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(52.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun EpisodicOverviewBox(
+    text: String,
+    maxCollapsedLines: Int = 3
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var clickable by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .then(if (clickable) Modifier.clickable { expanded = !expanded } else Modifier)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else maxCollapsedLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) clickable = it.hasVisualOverflow }
+            )
+            if (clickable) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Clean borderless Reefin-style episode row: 16:9 thumbnail on left, S:E + title + date/runtime/rating on right.
+ */
+@Composable
+fun EpisodicEpisodeRow(
+    episode: MediaEpisodeGroup,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float? = null,
+    onEpisodeClick: () -> Unit,
+    onToggleWatched: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val ep = episode.episode
+    val isWatched = episode.progress?.isWatched == true
+    val formattedDate = remember(ep.airDate) { formatEpisodicDate(ep.airDate) }
+    val ratingText = ep.rating?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f", it) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+            .clickable(onClick = onEpisodeClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(142.dp)
+                .aspectRatio(1.77f)
+                .clip(AbsoluteSmoothCornerShape(12.dp, 60))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            if (!ep.stillUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(ep.stillUrl).crossfade(true).build(),
+                    contentDescription = ep.episodeTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+            if (isWatched) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Watched",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .size(12.dp)
+                    )
+                }
+            } else if (isDownloaded) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DownloadDone,
+                        contentDescription = "Downloaded",
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .size(12.dp)
+                    )
+                }
+            }
+            if (downloadProgress != null) {
+                LinearProgressIndicator(
+                    progress = { downloadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .height(3.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "S%d:E%d - %s".format(
+                    ep.seasonNumber,
+                    ep.episodeNumber,
+                    ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall
+            )
+            val metaParts = buildList {
+                formattedDate?.let(::add)
+                ep.runtimeMinutes?.takeIf { it > 0 }?.let { add("${it}min") }
+            }
+            if (metaParts.isNotEmpty() || ratingText != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (ratingText != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = Color(0xFFFFD54F),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = ratingText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (metaParts.isNotEmpty()) {
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" • "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        IconButton(onClick = onToggleWatched, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = if (isWatched) "Mark unwatched" else "Mark watched",
+                tint = if (isWatched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun OutlinedBadgePill(text: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}

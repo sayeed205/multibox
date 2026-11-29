@@ -1,0 +1,246 @@
+package com.hitarashi.multibox.presentation.viewmodel
+
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
+import com.hitarashi.multibox.data.video.TelegramVideoStreamKey
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoDownloadManager
+import com.hitarashi.multibox.data.video.VideoDownloadState
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class VideoDetailUiState(
+    val titleKey: String = "",
+    val media: MediaTitleWithStreams? = null,
+    val isMovie: Boolean = false,
+    val seasons: List<Int> = emptyList(),
+    val selectedSeason: Int? = null,
+    val episodesInSeason: List<MediaEpisodeGroup> = emptyList(),
+    val primaryEpisode: MediaEpisodeGroup? = null,
+    val primaryBundle: ResolvedPlaybackBundle? = null,
+    val isRefreshingMetadata: Boolean = false,
+    val downloadStates: Map<TelegramVideoStreamKey, VideoDownloadState> = emptyMap(),
+    val statusMessage: String? = null
+)
+
+@HiltViewModel
+class VideoDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val videoCatalogRepository: VideoCatalogRepository,
+    private val videoDownloadManager: VideoDownloadManager,
+    private val themeStateHolder: ThemeStateHolder
+) : ViewModel() {
+
+    private val titleKey: String = Uri.decode(savedStateHandle.get<String>("titleKey").orEmpty())
+    private val selectedSeasonFlow = MutableStateFlow<Int?>(null)
+    private val isRefreshingFlow = MutableStateFlow(false)
+    private val statusMessageFlow = MutableStateFlow<String?>(null)
+
+    private val _showColorScheme = MutableStateFlow<ColorSchemePair?>(null)
+    val showColorScheme: StateFlow<ColorSchemePair?> = _showColorScheme.asStateFlow()
+
+    init {
+        videoCatalogRepository.observeTitle(titleKey)
+            .map { media ->
+                media?.title?.posterUrl ?: media?.title?.bannerUrl ?: media?.title?.backdropUrl
+            }
+            .distinctUntilChanged()
+            .onEach { artUrl ->
+                _showColorScheme.value = if (!artUrl.isNullOrBlank()) {
+                    runCatching { themeStateHolder.getOrGenerateColorScheme(artUrl) }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    val uiState: StateFlow<VideoDetailUiState> = combine(
+        videoCatalogRepository.observeTitle(titleKey),
+        selectedSeasonFlow,
+        isRefreshingFlow,
+        videoDownloadManager.downloadStates,
+        statusMessageFlow
+    ) { media, explicitSeason, isRefreshing, dlStates, statusMsg ->
+        if (media == null) {
+            return@combine VideoDetailUiState(
+                titleKey = titleKey,
+                isRefreshingMetadata = isRefreshing,
+                downloadStates = dlStates,
+                statusMessage = statusMsg
+            )
+        }
+        val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
+        val seasons = media.episodes.map { it.episode.seasonNumber }.distinct().sorted()
+        val nextUp = media.nextUpEpisode ?: media.episodes.firstOrNull()
+        val activeSeason = when {
+            explicitSeason != null && explicitSeason in seasons -> explicitSeason
+            nextUp != null -> nextUp.episode.seasonNumber
+            else -> seasons.firstOrNull()
+        }
+        val seasonEpisodes = if (activeSeason == null) {
+            media.episodes
+        } else {
+            media.episodes
+                .filter { it.episode.seasonNumber == activeSeason }
+                .sortedBy { it.episode.episodeNumber }
+        }
+        val focused = nextUp ?: seasonEpisodes.firstOrNull()
+        val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
+
+        VideoDetailUiState(
+            titleKey = titleKey,
+            media = media,
+            isMovie = isMovie,
+            seasons = seasons,
+            selectedSeason = activeSeason,
+            episodesInSeason = seasonEpisodes,
+            primaryEpisode = focused,
+            primaryBundle = bundle,
+            isRefreshingMetadata = isRefreshing,
+            downloadStates = dlStates,
+            statusMessage = statusMsg
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoDetailUiState(titleKey = titleKey))
+
+    fun selectSeason(seasonNumber: Int) {
+        selectedSeasonFlow.value = seasonNumber
+    }
+
+    fun dismissStatusMessage() {
+        statusMessageFlow.value = null
+    }
+
+    fun refreshMetadata() {
+        if (isRefreshingFlow.value || titleKey.isBlank()) return
+        viewModelScope.launch {
+            isRefreshingFlow.value = true
+            try {
+                val ok = videoCatalogRepository.refreshTitleMetadata(titleKey)
+                if (!ok) statusMessageFlow.value = "Could not reach metadata providers."
+            } finally {
+                isRefreshingFlow.value = false
+            }
+        }
+    }
+
+    fun toggleTitleFavorite() {
+        val current = uiState.value.media?.title?.isFavorite == true
+        viewModelScope.launch {
+            videoCatalogRepository.toggleTitleFavorite(titleKey, !current)
+        }
+    }
+
+    fun toggleTitleWatchlist() {
+        val current = uiState.value.media?.title?.isWatchlist == true
+        viewModelScope.launch {
+            videoCatalogRepository.toggleTitleWatchlist(titleKey, !current)
+        }
+    }
+
+    fun toggleEpisodeFavorite(episode: MediaEpisodeGroup) {
+        val current = episode.episode.isFavorite
+        viewModelScope.launch {
+            videoCatalogRepository.toggleEpisodeFavorite(episode.episode.episodeKey, !current)
+        }
+    }
+
+    fun updateArtwork(kind: MediaArtworkKind, url: String?) {
+        viewModelScope.launch {
+            videoCatalogRepository.setArtworkSelection(titleKey, kind, url)
+            statusMessageFlow.value = "${kind.displayLabel} updated."
+        }
+    }
+
+    fun enqueueDownload(
+        episodes: List<MediaEpisodeGroup>,
+        preferredQualityLabel: String?,
+        selectedAudioLangs: Set<String>,
+        selectedSubLangs: Set<String>
+    ) {
+        val media = uiState.value.media ?: return
+        val queued = videoDownloadManager.enqueueEpisodesDownload(
+            showTitle = media.title.title,
+            episodes = episodes,
+            preferredQualityLabel = preferredQualityLabel,
+            selectedAudioLangs = selectedAudioLangs,
+            selectedSubLangs = selectedSubLangs,
+            includeVideo = true,
+            includeFonts = if (selectedSubLangs.isNotEmpty()) media.fontStreams else emptyList()
+        )
+        statusMessageFlow.value = if (queued > 0) {
+            "Queued $queued file${if (queued == 1) "" else "s"} for offline download."
+        } else {
+            "Selected episodes are already downloaded or queued."
+        }
+    }
+
+    fun deleteEpisodeDownload(episode: MediaEpisodeGroup) {
+        viewModelScope.launch {
+            videoDownloadManager.deleteEpisodeDownloads(episode)
+            statusMessageFlow.value = "Removed downloaded episode files."
+        }
+    }
+
+    fun selectVideoQuality(episode: MediaEpisodeGroup, qualityLabel: String) {
+        saveStickyPreference(episode, quality = qualityLabel)
+    }
+
+    fun selectAudioLang(episode: MediaEpisodeGroup, lang: String) {
+        saveStickyPreference(episode, audioLang = lang)
+    }
+
+    fun selectSubLang(episode: MediaEpisodeGroup, lang: String) {
+        saveStickyPreference(episode, subLang = lang)
+    }
+
+    fun toggleWatched(episode: MediaEpisodeGroup) {
+        val targetWatched = !(episode.progress?.isWatched == true)
+        viewModelScope.launch {
+            videoCatalogRepository.setEpisodeWatched(episode, targetWatched)
+        }
+    }
+
+    private fun saveStickyPreference(
+        episode: MediaEpisodeGroup,
+        quality: String? = null,
+        audioLang: String? = null,
+        subLang: String? = null
+    ) {
+        val ep = episode.episode
+        val existing = episode.progress
+        val durationMs = existing?.durationMs?.takeIf { it > 0L }
+            ?: ((episode.videoStreams.firstOrNull()?.durationSec ?: 0) * 1_000L)
+        viewModelScope.launch {
+            videoCatalogRepository.saveWatchProgress(
+                episodeKey = ep.episodeKey,
+                titleKey = ep.titleKey,
+                seasonNumber = ep.seasonNumber,
+                episodeNumber = ep.episodeNumber,
+                positionMs = existing?.positionMs ?: 0L,
+                durationMs = durationMs,
+                preferredVideoQuality = quality,
+                preferredAudioLang = audioLang,
+                preferredSubLang = subLang
+            )
+        }
+    }
+}
