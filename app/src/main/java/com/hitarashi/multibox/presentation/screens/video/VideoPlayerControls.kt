@@ -555,7 +555,8 @@ fun VideoSubtitlePickerSheet(
                 }
             }
 
-            if (subtitleSources.size > 1) {
+            val isMultiTrackContainer = embeddedTracks.size > 1
+            if (isMultiTrackContainer && subtitleSources.size > 1) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -582,7 +583,7 @@ fun VideoSubtitlePickerSheet(
             }
             val activeSource = subtitleSources.firstOrNull { it.telegramMessageId == activeSourceMessageId }
                 ?: subtitleSources.firstOrNull()
-            if (activeSource != null && activeSource.qualityLabel.isNotBlank()) {
+            if (isMultiTrackContainer && activeSource != null && activeSource.qualityLabel.isNotBlank()) {
                 Text(
                     text = activeSource.qualityLabel,
                     style = MaterialTheme.typography.bodySmall,
@@ -605,7 +606,7 @@ fun VideoSubtitlePickerSheet(
                         onClick = onDisableSubtitles
                     )
                 }
-                if (embeddedTracks.isNotEmpty() && activeSourceMessageId != null) {
+                if (isMultiTrackContainer && activeSourceMessageId != null) {
                     itemsIndexed(embeddedTracks) { _, track ->
                         SheetOptionRow(
                             label = track.label,
@@ -617,7 +618,7 @@ fun VideoSubtitlePickerSheet(
                     itemsIndexed(subtitleSources) { _, src ->
                         SheetOptionRow(
                             label = src.qualityLabel,
-                            selected = src.telegramMessageId == activeSourceMessageId,
+                            selected = src.telegramMessageId == activeSourceMessageId && subEnabled,
                             onClick = { onSelectSource(src) }
                         )
                     }

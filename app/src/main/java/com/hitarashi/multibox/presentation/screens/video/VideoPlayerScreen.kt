@@ -1050,6 +1050,10 @@ fun VideoPlayerScreen(
                 embeddedTracks = embeddedSubTracks,
                 subtitleScaleIndex = subtitleScaleIndex,
                 onSelectSource = { stream ->
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
                     viewModel.selectSubtitleLang(
                         "msg:${stream.telegramMessageId}",
                         exoPlayer.currentPosition,

@@ -755,7 +755,7 @@ class VideoCatalogRepository @Inject constructor(
                         Regex("""\d+\s+subs,\s+\d+\s+fonts""", RegexOption.IGNORE_CASE).matches(it)
                     }
                 }
-                listOfNotNull(langsPart, subsSummary ?: parsed.group).joinToString(" · ").ifBlank {
+                listOfNotNull(langsPart, subsSummary, parsed.group).distinct().joinToString(" · ").ifBlank {
                     val ext = fileName.substringAfterLast('.', "").uppercase(Locale.ROOT).takeIf { it.isNotBlank() }
                     listOfNotNull(langTag, ext).joinToString(" ").ifBlank { "Subtitles" }
                 }

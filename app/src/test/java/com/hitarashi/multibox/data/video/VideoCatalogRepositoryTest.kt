@@ -210,7 +210,7 @@ class VideoCatalogRepositoryTest {
 
         assertThat(streamsSlot.captured.first { it.kind == "video" }.qualityLabel).isEqualTo("1080p · HEVC 10-bit · Judas")
         assertThat(streamsSlot.captured.first { it.kind == "audio" }.qualityLabel).isEqualTo("ENG · DDP 7.1")
-        assertThat(streamsSlot.captured.first { it.kind == "sub" }.qualityLabel).isEqualTo("ENG, BN · ENG: Signs-Songs, BN: Full")
+        assertThat(streamsSlot.captured.first { it.kind == "sub" }.qualityLabel).isEqualTo("ENG, BN · ENG: Signs-Songs, BN: Full · Judas")
         assertThat(streamsSlot.captured.first { it.kind == "sub" }.fontTitle).isEqualTo("Judas")
     }
 
