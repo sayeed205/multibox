@@ -288,4 +288,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Không thể đồng bộ mục yêu thích với Jellyfin</string>
     <string name="home_recently_added_title">Mới thêm gần đây</string>
     <string name="home_recently_added_play_cd">Phát các bài hát mới thêm gần đây</string>
+    <string name="tab_videos">Video</string>
+    <string name="tab_browse">Khám phá</string>
+    <string name="tab_downloads">Tải xuống</string>
 </resources>

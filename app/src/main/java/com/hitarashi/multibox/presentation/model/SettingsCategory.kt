@@ -7,6 +7,8 @@ import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +44,18 @@ enum class SettingsCategory(
         titleRes = R.string.settings_category_equalizer_title,
         subtitleRes = R.string.settings_category_equalizer_subtitle,
         icon = Icons.Rounded.GraphicEq
+    ),
+    VIDEO_PLAYBACK(
+        id = "video_playback",
+        titleRes = R.string.settings_category_video_title,
+        subtitleRes = R.string.settings_category_video_subtitle,
+        icon = Icons.Rounded.Movie
+    ),
+    COMICS_READER(
+        id = "comics_reader",
+        titleRes = R.string.settings_category_comics_title,
+        subtitleRes = R.string.settings_category_comics_subtitle,
+        icon = Icons.Rounded.MenuBook
     ),
     BEHAVIOR(
         id = "behavior",

@@ -31,6 +31,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import android.net.Uri
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.LaunchTab
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.presentation.screens.AlbumDetailScreen
@@ -39,7 +41,14 @@ import com.hitarashi.multibox.presentation.screens.AudioBookmarksScreen
 import com.hitarashi.multibox.presentation.screens.UpdatesScreen
 import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.screens.AccountsScreen
+import com.hitarashi.multibox.presentation.screens.SpaceComingSoonScreen
 import com.hitarashi.multibox.presentation.screens.TelegramCatalogScreen
+import com.hitarashi.multibox.presentation.screens.video.VideoDetailScreen
+import com.hitarashi.multibox.presentation.screens.video.VideoPlayerScreen
+import com.hitarashi.multibox.presentation.screens.video.WatchCollectionScreen
+import com.hitarashi.multibox.presentation.screens.video.WatchHomeScreen
+import com.hitarashi.multibox.presentation.screens.video.WatchLibraryScreen
+import com.hitarashi.multibox.presentation.screens.video.WatchSearchScreen
 import com.hitarashi.multibox.presentation.screens.ArtistDetailScreen
 import com.hitarashi.multibox.presentation.screens.ArtistSettingsScreen
 import com.hitarashi.multibox.presentation.screens.DailyMixScreen
@@ -90,9 +99,14 @@ fun AppNavigation(
     var startDestination by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        startDestination = userPreferencesRepository.launchTabFlow
-            .first()
-            .toRoute()
+        val experience = userPreferencesRepository.activeExperienceFlow.first()
+        startDestination = when (experience) {
+            AppExperience.MUSIC -> userPreferencesRepository.launchTabFlow.first().toRoute()
+            AppExperience.MOVIES -> Screen.MoviesHome.route
+            AppExperience.SHOWS,
+            AppExperience.ANIME -> Screen.WatchHome.route
+            AppExperience.COMICS -> Screen.ComicsHome.route
+        }
     }
 
     startDestination?.let { initialRoute ->
@@ -139,6 +153,275 @@ fun AppNavigation(
                         onOpenSidebar = onOpenSidebar
                     )
                 }
+            }
+            composable(
+                Screen.WatchHome.route,
+                enterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = enterTransition()
+                    )
+                },
+                exitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = exitTransition()
+                    )
+                },
+                popEnterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popEnterTransition()
+                    )
+                },
+                popExitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popExitTransition()
+                    )
+                },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
+                    WatchHomeScreen(
+                        paddingValuesParent = paddingValues,
+                        onOpenSidebar = onOpenSidebar,
+                        onSwitchExperience = { target ->
+                            videoVm.switchExperience(target)
+                            val targetHome = when (target) {
+                                AppExperience.MUSIC -> Screen.Home.route
+                                AppExperience.MOVIES -> Screen.MoviesHome.route
+                                AppExperience.SHOWS,
+                                AppExperience.ANIME -> Screen.WatchHome.route
+                                AppExperience.COMICS -> Screen.ComicsHome.route
+                            }
+                            if (targetHome != Screen.WatchHome.route) {
+                                navController.navigateSafely(targetHome) {
+                                    popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onOpenAccounts = { navController.navigateSafely(Screen.Accounts.createRoute()) },
+                        onOpenTelegramCatalog = { navController.navigateSafely(Screen.TelegramCatalog.route) },
+                        onOpenCollection = { kind, value, title ->
+                            navController.navigateSafely(Screen.WatchCollection.createRoute(kind, value, title))
+                        },
+                        onOpenTitleDetail = { titleKey ->
+                            navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
+                        },
+                        onPlayEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                        },
+                        viewModel = videoVm
+                    )
+                }
+            }
+            composable(
+                Screen.WatchSearch.route,
+                enterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = enterTransition()
+                    )
+                },
+                exitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = exitTransition()
+                    )
+                },
+                popEnterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popEnterTransition()
+                    )
+                },
+                popExitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popExitTransition()
+                    )
+                },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    WatchSearchScreen(
+                        paddingValuesParent = paddingValues,
+                        onOpenSidebar = onOpenSidebar,
+                        onOpenTitleDetail = { titleKey ->
+                            navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                Screen.WatchLibrary.route,
+                enterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = enterTransition()
+                    )
+                },
+                exitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = exitTransition()
+                    )
+                },
+                popEnterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popEnterTransition()
+                    )
+                },
+                popExitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popExitTransition()
+                    )
+                },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    WatchLibraryScreen(
+                        paddingValuesParent = paddingValues,
+                        onOpenSidebar = onOpenSidebar,
+                        onOpenTitleDetail = { titleKey ->
+                            navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.WatchCollection.route,
+                arguments = listOf(
+                    navArgument("collectionKind") { type = NavType.StringType },
+                    navArgument("collectionValue") { type = NavType.StringType },
+                    navArgument("collectionTitle") { type = NavType.StringType }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    WatchCollectionScreen(
+                        collectionKind = Uri.decode(backStackEntry.arguments?.getString("collectionKind").orEmpty()),
+                        collectionValue = Uri.decode(backStackEntry.arguments?.getString("collectionValue").orEmpty()),
+                        collectionTitle = Uri.decode(backStackEntry.arguments?.getString("collectionTitle").orEmpty()),
+                        onBackClick = { navController.popBackStack() },
+                        onOpenTitleDetail = { titleKey ->
+                            navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                Screen.MoviesHome.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
+                SpaceComingSoonScreen(
+                    experience = AppExperience.MOVIES,
+                    onOpenSidebar = onOpenSidebar,
+                    onOpenSeriesSpace = {
+                        videoVm.switchExperience(AppExperience.SHOWS)
+                        navController.navigateSafely(Screen.WatchHome.route) {
+                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenAnimeSpace = {
+                        videoVm.switchExperience(AppExperience.ANIME)
+                        navController.navigateSafely(Screen.WatchHome.route) {
+                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(
+                Screen.ComicsHome.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
+                SpaceComingSoonScreen(
+                    experience = AppExperience.COMICS,
+                    onOpenSidebar = onOpenSidebar,
+                    onOpenSeriesSpace = {
+                        videoVm.switchExperience(AppExperience.SHOWS)
+                        navController.navigateSafely(Screen.WatchHome.route) {
+                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenAnimeSpace = {
+                        videoVm.switchExperience(AppExperience.ANIME)
+                        navController.navigateSafely(Screen.WatchHome.route) {
+                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(
+                route = Screen.VideoDetail.route,
+                arguments = listOf(navArgument("titleKey") { type = NavType.StringType }),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    VideoDetailScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onHomeClick = {
+                            navController.navigateSafely(Screen.WatchHome.route) {
+                                popUpTo(Screen.WatchHome.route) { inclusive = true }
+                            }
+                        },
+                        onPlayEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.VideoPlayer.route,
+                arguments = listOf(
+                    navArgument("titleKey") { type = NavType.StringType },
+                    navArgument("episodeKey") { type = NavType.StringType }
+                ),
+                enterTransition = { fadeIn() },
+                exitTransition = { fadeOut() },
+                popEnterTransition = { fadeIn() },
+                popExitTransition = { fadeOut() },
+            ) {
+                VideoPlayerScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onPauseMusic = {
+                        if (playerViewModel.stablePlayerState.value.isPlaying) {
+                            playerViewModel.playPause()
+                        }
+                    }
+                )
             }
             composable(
                 Screen.Search.route,

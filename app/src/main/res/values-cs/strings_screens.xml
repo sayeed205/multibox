@@ -273,4 +273,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Nepodařilo se synchronizovat oblíbené s Jellyfin</string>
     <string name="home_recently_added_title">Nedávno přidané</string>
     <string name="home_recently_added_play_cd">Přehrát nedávno přidané skladby</string>
+    <string name="tab_videos">Videa</string>
+    <string name="tab_browse">Procházet</string>
+    <string name="tab_downloads">Stažené</string>
 </resources>

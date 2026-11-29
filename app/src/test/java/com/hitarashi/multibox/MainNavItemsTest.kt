@@ -21,11 +21,23 @@ class MainNavItemsTest {
             listOf(R.string.tab_home, R.string.search, R.string.tab_library),
             MainNavItems.map { it.labelResId },
         )
+        assertEquals(
+            listOf(Screen.WatchHome, Screen.WatchSearch, Screen.WatchLibrary),
+            WatchNavItems.map { it.screen },
+        )
+        assertEquals(
+            listOf(R.string.tab_home, R.string.search, R.string.tab_library),
+            WatchNavItems.map { it.labelResId },
+        )
     }
 
     @Test
     fun `every navigation label is translated in every locale`() {
-        assertTranslatedEverywhere(MainNavItems.map { nameOf(it.labelResId) })
+        assertTranslatedEverywhere(
+            (MainNavItems + WatchNavItems)
+                .map { nameOf(it.labelResId) }
+                .distinct()
+        )
     }
 
     @Test
@@ -33,7 +45,7 @@ class MainNavItemsTest {
         val english = stringsIn("values")
         val chinese = stringsIn("values-zh-rCN")
 
-        MainNavItems.forEach { item ->
+        (MainNavItems + WatchNavItems).distinctBy { it.labelResId }.forEach { item ->
             val name = nameOf(item.labelResId)
             val label = chinese[name]
             assertTrue(!label.isNullOrEmpty(), "values-zh-rCN has no text for $name")

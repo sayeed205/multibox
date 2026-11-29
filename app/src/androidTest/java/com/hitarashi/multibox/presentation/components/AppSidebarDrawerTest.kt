@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.R
-import com.hitarashi.multibox.data.preferences.SidebarShortcutKeys
+import com.hitarashi.multibox.data.preferences.AppExperience
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,32 +26,42 @@ class AppSidebarDrawerTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun listeningStatsEntryIsShownAndOpensStats() {
+    fun moviesSpaceEntryIsShownAndEmitsExperienceSelection() {
         val selected = mutableListOf<DrawerDestination>()
         setDrawer(
-            enabledShortcuts = SidebarShortcutKeys.DEFAULT,
+            activeExperience = AppExperience.MUSIC,
             onDestinationSelected = { selected += it }
         )
 
-        composeRule.onNodeWithText(statsLabel())
+        composeRule.onNodeWithText(moviesLabel())
             .assertIsDisplayed()
             .performClick()
 
         composeRule.runOnIdle {
-            assertThat(selected).containsExactly(DrawerDestination.Stats)
+            assertThat(selected).containsExactly(DrawerDestination.Experience(AppExperience.MOVIES))
         }
     }
 
     @Test
-    fun listeningStatsEntryIsHiddenWhenTheShortcutIsDisabled() {
-        setDrawer(enabledShortcuts = SidebarShortcutKeys.DEFAULT - SidebarShortcutKeys.STATS)
+    fun settingsEntryIsShownWithSpaceContext() {
+        val selected = mutableListOf<DrawerDestination>()
+        setDrawer(
+            activeExperience = AppExperience.ANIME,
+            onDestinationSelected = { selected += it }
+        )
 
-        composeRule.onNodeWithText(statsLabel()).assertDoesNotExist()
+        composeRule.onNodeWithText(settingsLabel())
+            .assertIsDisplayed()
+            .performClick()
+
+        composeRule.runOnIdle {
+            assertThat(selected).containsExactly(DrawerDestination.Settings)
+        }
     }
 
     @Test
     fun backClosesTheDrawerWithoutFinishingTheActivity() {
-        val drawerState = setDrawer(enabledShortcuts = SidebarShortcutKeys.DEFAULT)
+        val drawerState = setDrawer(activeExperience = AppExperience.MUSIC)
         composeRule.runOnIdle { assertThat(drawerState.isOpen).isTrue() }
 
         composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -64,7 +74,7 @@ class AppSidebarDrawerTest {
     }
 
     private fun setDrawer(
-        enabledShortcuts: Set<String>,
+        activeExperience: AppExperience,
         onDestinationSelected: (DrawerDestination) -> Unit = {}
     ): DrawerState {
         lateinit var drawerState: DrawerState
@@ -73,9 +83,8 @@ class AppSidebarDrawerTest {
             MaterialTheme {
                 AppSidebarDrawer(
                     drawerState = drawerState,
-                    selectedRoute = DrawerDestination.Home.route,
-                    enabledShortcuts = enabledShortcuts,
-                    onShortcutsChanged = {},
+                    activeExperience = activeExperience,
+                    selectedRoute = "home",
                     onDestinationSelected = onDestinationSelected
                 ) {
                     Box(modifier = Modifier.fillMaxSize())
@@ -86,6 +95,9 @@ class AppSidebarDrawerTest {
         return drawerState
     }
 
-    private fun statsLabel(): String =
-        composeRule.activity.getString(R.string.presentation_batch_g_stats_title)
+    private fun moviesLabel(): String =
+        composeRule.activity.getString(R.string.space_movies_title)
+
+    private fun settingsLabel(): String =
+        composeRule.activity.getString(R.string.settings_top_bar_title)
 }

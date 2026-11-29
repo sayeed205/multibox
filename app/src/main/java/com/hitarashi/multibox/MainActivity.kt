@@ -184,12 +184,29 @@ data class BottomNavItem(
     val screen: Screen
 )
 
-/** Top-level destinations shared by the bottom navigation bar and the navigation rail. */
+/** Top-level destinations for Music (default floating bar / rail). */
 internal val MainNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
     BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
     BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
 )
+
+/** Top-level destinations for episodic Spaces (Series & Anime). */
+internal val WatchNavItems: ImmutableList<BottomNavItem> = persistentListOf(
+    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.WatchHome),
+    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.WatchSearch),
+    BottomNavItem(R.string.tab_library, R.drawable.rounded_video_library_24, R.drawable.rounded_video_library_24, Screen.WatchLibrary)
+)
+
+internal fun navItemsForExperience(
+    experience: com.hitarashi.multibox.data.preferences.AppExperience
+): ImmutableList<BottomNavItem> = when (experience) {
+    com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> MainNavItems
+    com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
+    com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> WatchNavItems
+    com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
+    com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> persistentListOf()
+}
 
 private data class DismissUndoBarSlice(
     val isVisible: Boolean = false,
@@ -212,6 +229,8 @@ class MainActivity : ComponentActivity() {
     lateinit var themePreferencesRepository: ThemePreferencesRepository
     @Inject
     lateinit var syncManager: SyncManager
+    @Inject
+    lateinit var traktAuthCoordinator: com.hitarashi.multibox.data.video.TraktAuthCoordinator
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -507,8 +526,13 @@ class MainActivity : ComponentActivity() {
 
             intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
-                    persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    val uriStr = uri.toString()
+                    if (traktAuthCoordinator.isTraktRedirectUri(uriStr)) {
+                        traktAuthCoordinator.handleOAuthCallback(uriStr)
+                    } else {
+                        persistUriPermissionIfNeeded(intent, uri)
+                        playerViewModel.playExternalUri(uri)
+                    }
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -721,6 +745,11 @@ class MainActivity : ComponentActivity() {
                 Screen.Settings.route,
                 Screen.Accounts.route,
                 Screen.TelegramCatalog.route,
+                Screen.MoviesHome.route,
+                Screen.ComicsHome.route,
+                Screen.WatchCollection.route,
+                Screen.VideoDetail.route,
+                Screen.VideoPlayer.route,
                 Screen.PlaylistDetail.route,
                 Screen.DailyMixScreen.route,
                 Screen.RecentlyPlayed.route,
@@ -854,20 +883,19 @@ class MainActivity : ComponentActivity() {
 
         val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
 
+        val activeExperience by userPreferencesRepository.activeExperienceFlow
+            .collectAsStateWithLifecycle(initialValue = com.hitarashi.multibox.data.preferences.AppExperience.MUSIC)
+        val activeNavItems = remember(activeExperience) { navItemsForExperience(activeExperience) }
+
         CompositionLocalProvider(
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalShowScrollbar provides showScrollbar
         ) {
-            val sidebarShortcuts by userPreferencesRepository.sidebarShortcutsFlow
-                .collectAsStateWithLifecycle(initialValue = SidebarShortcutKeys.DEFAULT)
             AppSidebarDrawer(
                 drawerState = drawerState,
+                activeExperience = activeExperience,
                 selectedRoute = currentRoute ?: Screen.Home.route,
-                enabledShortcuts = sidebarShortcuts,
-                onShortcutsChanged = { shortcuts ->
-                    scope.launch { userPreferencesRepository.setSidebarShortcuts(shortcuts) }
-                },
                 onDestinationSelected = { destination ->
                     scope.launch {
                         drawerState.animateTo(
@@ -879,12 +907,20 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     when (destination) {
-                        DrawerDestination.Home -> navController.navigateSafely(Screen.Home.route) {
-                            popUpTo(Screen.Home.route) { inclusive = true }
+                        is DrawerDestination.Experience -> {
+                            scope.launch { userPreferencesRepository.setActiveExperience(destination.experience) }
+                            val targetHome = when (destination.experience) {
+                                com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> Screen.Home.route
+                                com.hitarashi.multibox.data.preferences.AppExperience.MOVIES -> Screen.MoviesHome.route
+                                com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
+                                com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> Screen.WatchHome.route
+                                com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> Screen.ComicsHome.route
+                            }
+                            navController.navigateSafely(targetHome) {
+                                popUpTo(navController.graph.startDestinationId) { inclusive = false }
+                                launchSingleTop = true
+                            }
                         }
-                        DrawerDestination.Stats -> navController.navigateSafely(Screen.Stats.route)
-                        DrawerDestination.Equalizer -> navController.navigateSafely(Screen.Equalizer.route)
-                        DrawerDestination.Bookmarks -> navController.navigateSafely(Screen.AudioBookmarks.route)
                         DrawerDestination.Settings -> navController.navigateSafely(Screen.Settings.route)
                     }
                 }
@@ -914,13 +950,22 @@ class MainActivity : ComponentActivity() {
                         .map { it.currentSong?.id != null }
                         .distinctUntilChanged()
                 }.collectAsStateWithLifecycle(initialValue = false)
+                val isMusicPlaying by remember {
+                    playerViewModel.stablePlayerState
+                        .map { it.isPlaying }
+                        .distinctUntilChanged()
+                }.collectAsStateWithLifecycle(initialValue = false)
                 // The recap story is full screen; its own Play button closes it so the
                 // player shows up again.
                 val routesWithHiddenMiniPlayer = remember {
                     setOf(Screen.NavBarCrRad.route, Screen.Recap.route)
                 }
-                val shouldHideMiniPlayer by remember(currentRoute) {
-                    derivedStateOf { currentRoute in routesWithHiddenMiniPlayer }
+                val shouldHideMiniPlayer by remember(currentRoute, activeExperience, isMusicPlaying) {
+                    derivedStateOf {
+                        currentRoute in routesWithHiddenMiniPlayer ||
+                            currentRoute?.startsWith(Screen.VideoPlayer.route.substringBefore("{")) == true ||
+                            (activeExperience != com.hitarashi.multibox.data.preferences.AppExperience.MUSIC && !isMusicPlaying)
+                    }
                 }
 
                 val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
@@ -957,7 +1002,7 @@ class MainActivity : ComponentActivity() {
                             }
                             PlayerNavigationRail(
                                 navController = navController,
-                                navItems = MainNavItems,
+                                navItems = activeNavItems,
                                 currentRoute = currentRoute,
                                 onSearchIconDoubleTap = onSearchIconDoubleTap
                             )
@@ -1212,7 +1257,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 PlayerInternalNavigationBar(
                                     navController = navController,
-                                    navItems = MainNavItems,
+                                    navItems = activeNavItems,
                                     currentRoute = currentRoute,
                                     navBarStyle = navBarStyle,
                                     compactMode = navBarCompactMode,

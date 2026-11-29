@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ColorScheme
@@ -12,6 +14,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.navigation.Screen
 
@@ -44,6 +47,8 @@ internal val SettingsCategory.iconTone: SettingsIconTone
         SettingsCategory.LIBRARY -> SettingsIconTone.PRIMARY
         SettingsCategory.APPEARANCE -> SettingsIconTone.TERTIARY
         SettingsCategory.PLAYBACK -> SettingsIconTone.SECONDARY
+        SettingsCategory.VIDEO_PLAYBACK -> SettingsIconTone.PRIMARY
+        SettingsCategory.COMICS_READER -> SettingsIconTone.PRIMARY
         SettingsCategory.BEHAVIOR -> SettingsIconTone.PRIMARY
         SettingsCategory.BACKUP_RESTORE -> SettingsIconTone.TERTIARY
         SettingsCategory.DEVELOPER -> SettingsIconTone.SECONDARY
@@ -79,13 +84,26 @@ internal sealed interface MainSettingsEntry {
         override val iconTone: SettingsIconTone,
         override val route: String
     ) : MainSettingsEntry {
-        // Settings search groups the lyrics options under Playback, so the row shares its tone.
         LYRICS(
             titleRes = R.string.setcat_lyrics_title,
             subtitleRes = R.string.setcat_lyrics_subtitle,
             icon = Icons.Rounded.Lyrics,
             iconTone = SettingsIconTone.SECONDARY,
             route = Screen.LyricsSettings.createRoute()
+        ),
+        LISTENING_STATS(
+            titleRes = R.string.presentation_batch_g_stats_title,
+            subtitleRes = R.string.space_stats_subtitle,
+            icon = Icons.Rounded.BarChart,
+            iconTone = SettingsIconTone.PRIMARY,
+            route = Screen.Stats.route
+        ),
+        AUDIO_BOOKMARKS(
+            titleRes = R.string.audio_bookmarks_title,
+            subtitleRes = R.string.space_bookmarks_subtitle,
+            icon = Icons.Rounded.Bookmark,
+            iconTone = SettingsIconTone.TERTIARY,
+            route = Screen.AudioBookmarks.route
         ),
         ACCOUNTS(
             titleRes = R.string.settings_accounts_row_title,
@@ -104,6 +122,45 @@ internal sealed interface MainSettingsEntry {
     }
 }
 
+internal fun settingsEntriesFor(
+    experience: AppExperience,
+    showAll: Boolean
+): List<MainSettingsEntry> {
+    if (showAll) return mainSettingsEntries
+
+    val shared = listOf(
+        MainSettingsEntry.Category(SettingsCategory.APPEARANCE),
+        MainSettingsEntry.Category(SettingsCategory.BEHAVIOR),
+        MainSettingsEntry.Destination.ACCOUNTS,
+        MainSettingsEntry.Category(SettingsCategory.BACKUP_RESTORE),
+        MainSettingsEntry.Destination.UPDATES,
+        MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES),
+        MainSettingsEntry.Category(SettingsCategory.DEVELOPER),
+        MainSettingsEntry.Category(SettingsCategory.ABOUT)
+    )
+
+    return when (experience) {
+        AppExperience.MUSIC -> listOf(
+            MainSettingsEntry.Category(SettingsCategory.LIBRARY),
+            MainSettingsEntry.Category(SettingsCategory.PLAYBACK),
+            MainSettingsEntry.Destination.LYRICS,
+            MainSettingsEntry.Category(SettingsCategory.EQUALIZER),
+            MainSettingsEntry.Destination.LISTENING_STATS,
+            MainSettingsEntry.Destination.AUDIO_BOOKMARKS
+        ) + shared
+
+        AppExperience.MOVIES,
+        AppExperience.SHOWS,
+        AppExperience.ANIME -> listOf(
+            MainSettingsEntry.Category(SettingsCategory.VIDEO_PLAYBACK)
+        ) + shared
+
+        AppExperience.COMICS -> listOf(
+            MainSettingsEntry.Category(SettingsCategory.COMICS_READER)
+        ) + shared
+    }
+}
+
 /**
  * Every row of the main Settings list, in display order. Row shapes and the gaps between rows
  * are derived from this list, so adding a row here cannot leave the group outline out of step.
@@ -113,7 +170,13 @@ internal val mainSettingsEntries: List<MainSettingsEntry> = buildList {
         .filter { it != SettingsCategory.DEVICE_CAPABILITIES && it != SettingsCategory.ABOUT }
         .forEach { category ->
             add(MainSettingsEntry.Category(category))
-            if (category == SettingsCategory.PLAYBACK) add(MainSettingsEntry.Destination.LYRICS)
+            if (category == SettingsCategory.PLAYBACK) {
+                add(MainSettingsEntry.Destination.LYRICS)
+            }
+            if (category == SettingsCategory.EQUALIZER) {
+                add(MainSettingsEntry.Destination.LISTENING_STATS)
+                add(MainSettingsEntry.Destination.AUDIO_BOOKMARKS)
+            }
         }
     add(MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES))
     add(MainSettingsEntry.Destination.ACCOUNTS)

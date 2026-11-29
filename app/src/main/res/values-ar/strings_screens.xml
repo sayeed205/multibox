@@ -303,4 +303,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">تعذرت مزامنة المفضلة مع Jellyfin</string>
     <string name="home_recently_added_title">أُضيف مؤخراً</string>
     <string name="home_recently_added_play_cd">تشغيل الأغاني المضافة مؤخراً</string>
+    <string name="tab_videos">الفيديو</string>
+    <string name="tab_browse">استعراض</string>
+    <string name="tab_downloads">التنزيلات</string>
 </resources>

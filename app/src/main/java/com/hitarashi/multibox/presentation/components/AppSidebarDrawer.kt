@@ -1,36 +1,34 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.hitarashi.multibox.presentation.components
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.DrawerState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -39,17 +37,13 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemColors
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,34 +55,30 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hitarashi.multibox.R
-import com.hitarashi.multibox.data.preferences.SidebarShortcutKeys
+import com.hitarashi.multibox.data.preferences.AppExperience
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 /** How far the sheet slides toward its screen edge at full predictive-back progress. */
 private val PredictiveBackMaxOffset = 16.dp
 
-sealed class DrawerDestination(val route: String) {
-    object Home : DrawerDestination("home")
-    object Stats : DrawerDestination("stats")
-    object Equalizer : DrawerDestination("equalizer")
-    object Bookmarks : DrawerDestination("audio_bookmarks")
-    object Settings : DrawerDestination("settings")
+sealed interface DrawerDestination {
+    data class Experience(val experience: AppExperience) : DrawerDestination
+    data object Settings : DrawerDestination
 }
 
 @Composable
 fun AppSidebarDrawer(
     drawerState: DrawerState,
+    activeExperience: AppExperience,
     selectedRoute: String,
-    enabledShortcuts: Set<String>,
-    onShortcutsChanged: (Set<String>) -> Unit,
     onDestinationSelected: (DrawerDestination) -> Unit,
     content: @Composable () -> Unit
 ) {
-    var showConfigDialog by remember { mutableStateOf(false) }
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
     // The sheet sits on the right edge in RTL, so it has to slide right to close there.
     val closingDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
@@ -96,13 +86,13 @@ fun AppSidebarDrawer(
     ModalNavigationDrawer(
         drawerState = drawerState,
         // Only while open, so the scrim and a swipe can close it. Edge-swipe opening stays
-        // off because it would fight the system back gesture; the Home menu button opens it.
+        // off because it would fight the system back gesture; the top menu button opens it.
         gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             val drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ModalDrawerSheet(
                 modifier = Modifier
-                    .width(300.dp)
+                    .width(288.dp)
                     .fillMaxHeight()
                     .graphicsLayer {
                         val scale = 1f - (predictiveBackProgress * 0.08f)
@@ -135,9 +125,8 @@ fun AppSidebarDrawer(
                 drawerContainerColor = drawerContainerColor
             ) {
                 DrawerContent(
+                    activeExperience = activeExperience,
                     selectedRoute = selectedRoute,
-                    enabledShortcuts = enabledShortcuts,
-                    onEditShortcutsClick = { showConfigDialog = true },
                     onDestinationSelected = onDestinationSelected
                 )
             }
@@ -149,14 +138,6 @@ fun AppSidebarDrawer(
         drawerState = drawerState,
         onProgressChanged = { predictiveBackProgress = it }
     )
-
-    if (showConfigDialog) {
-        ShortcutsConfigDialog(
-            enabledShortcuts = enabledShortcuts,
-            onDismiss = { showConfigDialog = false },
-            onSave = onShortcutsChanged
-        )
-    }
 }
 
 /** Back closes the open drawer instead of leaving the current screen or the app. */
@@ -212,7 +193,7 @@ private fun drawerItemColors(): NavigationDrawerItemColors = NavigationDrawerIte
 )
 
 @Composable
-private fun DrawerItem(
+private fun SpaceDrawerItem(
     icon: Painter,
     label: String,
     selected: Boolean,
@@ -228,74 +209,93 @@ private fun DrawerItem(
         label = {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
         selected = selected,
         onClick = onClick,
-        modifier = Modifier.padding(vertical = 4.dp),
+        modifier = Modifier.padding(vertical = 3.dp),
         colors = drawerItemColors(),
         shape = RoundedCornerShape(16.dp)
     )
 }
 
 @Composable
-private fun shortcutLabel(key: String): String = when (key) {
-    SidebarShortcutKeys.HOME -> stringResource(R.string.tab_home)
-    SidebarShortcutKeys.STATS -> stringResource(R.string.presentation_batch_g_stats_title)
-    SidebarShortcutKeys.EQUALIZER -> stringResource(R.string.settings_category_equalizer_title)
-    SidebarShortcutKeys.AUDIO_BOOKMARKS -> stringResource(R.string.audio_bookmarks_title)
-    else -> key
-}
-
-@Composable
 private fun DrawerContent(
+    activeExperience: AppExperience,
     selectedRoute: String,
-    enabledShortcuts: Set<String>,
-    onEditShortcutsClick: () -> Unit,
     onDestinationSelected: (DrawerDestination) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxHeight()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 24.dp, horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(vertical = 22.dp, horizontal = 8.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.presentation_batch_g_app_name),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.presentation_batch_g_app_tagline),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = stringResource(R.string.presentation_batch_g_app_name),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Your unified media space",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-            IconButton(
-                onClick = onEditShortcutsClick,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.sidebar_edit_shortcuts),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+        HorizontalDivider(
+            modifier = Modifier.padding(bottom = 8.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            SpaceDrawerItem(
+                icon = rememberVectorPainter(Icons.Rounded.MusicNote),
+                label = stringResource(R.string.space_music_title),
+                selected = activeExperience == AppExperience.MUSIC,
+                onClick = { onDestinationSelected(DrawerDestination.Experience(AppExperience.MUSIC)) }
+            )
+            SpaceDrawerItem(
+                icon = rememberVectorPainter(Icons.Rounded.Movie),
+                label = stringResource(R.string.space_movies_title),
+                selected = activeExperience == AppExperience.MOVIES,
+                onClick = { onDestinationSelected(DrawerDestination.Experience(AppExperience.MOVIES)) }
+            )
+            SpaceDrawerItem(
+                icon = rememberVectorPainter(Icons.Rounded.Tv),
+                label = stringResource(R.string.space_shows_title),
+                selected = activeExperience == AppExperience.SHOWS,
+                onClick = { onDestinationSelected(DrawerDestination.Experience(AppExperience.SHOWS)) }
+            )
+            SpaceDrawerItem(
+                icon = rememberVectorPainter(Icons.Rounded.AutoAwesome),
+                label = stringResource(R.string.space_anime_title),
+                selected = activeExperience == AppExperience.ANIME,
+                onClick = { onDestinationSelected(DrawerDestination.Experience(AppExperience.ANIME)) }
+            )
+            SpaceDrawerItem(
+                icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.MenuBook),
+                label = stringResource(R.string.space_comics_title),
+                selected = activeExperience == AppExperience.COMICS,
+                onClick = { onDestinationSelected(DrawerDestination.Experience(AppExperience.COMICS)) }
+            )
         }
 
         HorizontalDivider(
@@ -303,124 +303,13 @@ private fun DrawerContent(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (SidebarShortcutKeys.HOME in enabledShortcuts) {
-            DrawerItem(
-                icon = rememberVectorPainter(Icons.Rounded.Home),
-                label = shortcutLabel(SidebarShortcutKeys.HOME),
-                selected = selectedRoute == DrawerDestination.Home.route,
-                onClick = { onDestinationSelected(DrawerDestination.Home) }
-            )
-        }
-
-        if (SidebarShortcutKeys.STATS in enabledShortcuts) {
-            DrawerItem(
-                icon = rememberVectorPainter(Icons.Rounded.BarChart),
-                label = shortcutLabel(SidebarShortcutKeys.STATS),
-                selected = selectedRoute == DrawerDestination.Stats.route,
-                onClick = { onDestinationSelected(DrawerDestination.Stats) }
-            )
-        }
-
-        if (SidebarShortcutKeys.EQUALIZER in enabledShortcuts) {
-            DrawerItem(
-                icon = rememberVectorPainter(Icons.Rounded.GraphicEq),
-                label = shortcutLabel(SidebarShortcutKeys.EQUALIZER),
-                selected = selectedRoute == DrawerDestination.Equalizer.route,
-                onClick = { onDestinationSelected(DrawerDestination.Equalizer) }
-            )
-        }
-
-        if (SidebarShortcutKeys.AUDIO_BOOKMARKS in enabledShortcuts) {
-            DrawerItem(
-                icon = rememberVectorPainter(Icons.Rounded.Bookmark),
-                label = shortcutLabel(SidebarShortcutKeys.AUDIO_BOOKMARKS),
-                selected = selectedRoute == DrawerDestination.Bookmarks.route,
-                onClick = { onDestinationSelected(DrawerDestination.Bookmarks) }
-            )
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 8.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
-
-        DrawerItem(
+        SpaceDrawerItem(
             icon = painterResource(R.drawable.rounded_settings_24),
             label = stringResource(R.string.settings_top_bar_title),
-            selected = selectedRoute == DrawerDestination.Settings.route,
+            selected = selectedRoute == "settings",
             onClick = { onDestinationSelected(DrawerDestination.Settings) }
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
-}
-
-@Composable
-private fun ShortcutsConfigDialog(
-    enabledShortcuts: Set<String>,
-    onDismiss: () -> Unit,
-    onSave: (Set<String>) -> Unit
-) {
-    var tempShortcuts by remember { mutableStateOf(enabledShortcuts) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.sidebar_shortcuts_dialog_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SidebarShortcutKeys.ALL.forEach { key ->
-                    val checked = key in tempShortcuts
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                tempShortcuts = if (checked) tempShortcuts - key else tempShortcuts + key
-                            }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = { isChecked ->
-                                tempShortcuts = if (isChecked) tempShortcuts + key else tempShortcuts - key
-                            }
-                        )
-                        Text(
-                            text = shortcutLabel(key),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(tempShortcuts)
-                    onDismiss()
-                }
-            ) {
-                Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
 }

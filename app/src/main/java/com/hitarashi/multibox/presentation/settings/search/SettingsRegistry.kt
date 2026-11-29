@@ -968,6 +968,39 @@ object SettingsRegistry {
                 keywordsStatic = listOf("crash", "test", "diagnostics", "debug")
             ),
 
+            // --- VIDEO, COMICS & AUDIO BOOKMARKS ---
+            SettingSpec(
+                id = "video_playback_main",
+                itemKey = "item_video_playback",
+                titleRes = R.string.settings_category_video_title,
+                subtitleRes = R.string.settings_category_video_subtitle,
+                category = SettingsCategory.VIDEO_PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute(SettingsCategory.VIDEO_PLAYBACK.id),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("video", "movies", "shows", "anime", "subtitles", "quality", "trakt", "jellyfin")
+            ),
+            SettingSpec(
+                id = "comics_reader_main",
+                itemKey = "item_comics_reader",
+                titleRes = R.string.settings_category_comics_title,
+                subtitleRes = R.string.settings_category_comics_subtitle,
+                category = SettingsCategory.COMICS_READER,
+                subscreenRoute = Screen.SettingsCategory.createRoute(SettingsCategory.COMICS_READER.id),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("comics", "manga", "reader", "cbz", "pdf")
+            ),
+            SettingSpec(
+                id = "audio_bookmarks",
+                itemKey = "item_audio_bookmarks",
+                titleRes = R.string.audio_bookmarks_title,
+                subtitleRes = R.string.space_bookmarks_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.AudioBookmarks.route,
+                type = SettingType.ACTION,
+                keywordsStatic = listOf("bookmarks", "timestamps", "markers", "audio"),
+                onAction = { nav -> nav.navigateSafely(Screen.AudioBookmarks.route) }
+            ),
+
             // --- EQUALIZER & DEVICE ---
             SettingSpec(
                 id = "equalizer_main",

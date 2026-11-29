@@ -291,4 +291,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Favoriler Jellyfin ile eşitlenemedi</string>
     <string name="home_recently_added_title">Son eklenenler</string>
     <string name="home_recently_added_play_cd">Son eklenen şarkıları çal</string>
+    <string name="tab_videos">Videolar</string>
+    <string name="tab_browse">Göz At</string>
+    <string name="tab_downloads">İndirilenler</string>
 </resources>

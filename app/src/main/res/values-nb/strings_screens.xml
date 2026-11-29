@@ -291,4 +291,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Kunne ikke synkronisere favoritter med Jellyfin</string>
     <string name="home_recently_added_title">Nylig lagt til</string>
     <string name="home_recently_added_play_cd">Spill av nylig tillagte sanger</string>
+    <string name="tab_videos">Videoer</string>
+    <string name="tab_browse">Utforsk</string>
+    <string name="tab_downloads">Nedlastinger</string>
 </resources>

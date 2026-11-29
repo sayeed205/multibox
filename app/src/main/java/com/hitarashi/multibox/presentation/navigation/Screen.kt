@@ -9,6 +9,15 @@ sealed class Screen(val route: String) {
     object Home : Screen("home")
     object Search : Screen("search")
     object Library : Screen("library")
+    object WatchHome : Screen("watch_home")
+    object WatchSearch : Screen("watch_search")
+    object WatchLibrary : Screen("watch_library")
+    object WatchCollection : Screen("watch_collection/{collectionKind}/{collectionValue}/{collectionTitle}") {
+        fun createRoute(collectionKind: String, collectionValue: String, collectionTitle: String): String =
+            "watch_collection/${Uri.encode(collectionKind)}/${Uri.encode(collectionValue)}/${Uri.encode(collectionTitle)}"
+    }
+    object MoviesHome : Screen("movies_home")
+    object ComicsHome : Screen("comics_home")
     object Settings : Screen("settings")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =
@@ -91,5 +100,12 @@ sealed class Screen(val route: String) {
         fun createRoute(songId: String) = "audio_bookmarks/${Uri.encode(songId)}"
     }
     object TelegramCatalog : Screen("telegram_catalog")
+    object VideoDetail : Screen("video_detail/{titleKey}") {
+        fun createRoute(titleKey: String) = "video_detail/${Uri.encode(titleKey)}"
+    }
+    object VideoPlayer : Screen("video_player/{titleKey}/{episodeKey}") {
+        fun createRoute(titleKey: String, episodeKey: String) =
+            "video_player/${Uri.encode(titleKey)}/${Uri.encode(episodeKey)}"
+    }
 
 }

@@ -301,4 +301,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">无法与 Jellyfin 同步收藏</string>
     <string name="home_recently_added_title">最近添加</string>
     <string name="home_recently_added_play_cd">播放最近添加的歌曲</string>
+    <string name="tab_videos">视频</string>
+    <string name="tab_browse">浏览</string>
+    <string name="tab_downloads">下载</string>
 </resources>

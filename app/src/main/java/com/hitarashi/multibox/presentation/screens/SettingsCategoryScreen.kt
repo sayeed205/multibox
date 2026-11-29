@@ -1422,6 +1422,88 @@ fun SettingsCategoryScreen(
                                 )
                             }
                         }
+                        SettingsCategory.VIDEO_PLAYBACK -> {
+                            val autoplayNext by settingsViewModel.videoAutoplayNext.collectAsStateWithLifecycle()
+                            val defaultQuality by settingsViewModel.videoDefaultQuality.collectAsStateWithLifecycle()
+                            val preferredAudio by settingsViewModel.videoPreferredAudioLang.collectAsStateWithLifecycle()
+                            val preferredSub by settingsViewModel.videoPreferredSubLang.collectAsStateWithLifecycle()
+
+                            SettingsSubsection(title = "Playback & Streams") {
+                                SwitchSettingItem(
+                                    title = "Auto-play next episode",
+                                    subtitle = "Automatically queue and play the next episode in series and anime",
+                                    checked = autoplayNext,
+                                    onCheckedChange = { settingsViewModel.setVideoAutoplayNext(it) },
+                                    leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                ThemeSelectorItem(
+                                    label = "Default stream quality",
+                                    description = "Preferred video variant resolution when multiple sources exist",
+                                    options = mapOf(
+                                        "Auto" to "Auto",
+                                        "2160p" to "4K (2160p)",
+                                        "1080p" to "Full HD (1080p)",
+                                        "720p" to "HD (720p)"
+                                    ),
+                                    selectedKey = defaultQuality,
+                                    onSelectionChanged = { settingsViewModel.setVideoDefaultQuality(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                ThemeSelectorItem(
+                                    label = "Preferred audio language",
+                                    description = "Default audio track matched by language tag",
+                                    options = mapOf(
+                                        "Auto" to "Auto",
+                                        "en" to "English",
+                                        "ja" to "Japanese",
+                                        "und" to "Original"
+                                    ),
+                                    selectedKey = preferredAudio,
+                                    onSelectionChanged = { settingsViewModel.setVideoPreferredAudioLang(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                ThemeSelectorItem(
+                                    label = "Preferred subtitles",
+                                    description = "Default subtitle track or off",
+                                    options = mapOf(
+                                        "Auto" to "Auto",
+                                        "off" to "Off",
+                                        "en" to "English"
+                                    ),
+                                    selectedKey = preferredSub,
+                                    onSelectionChanged = { settingsViewModel.setVideoPreferredSubLang(it) },
+                                    leadingIcon = { Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                            }
+
+                            SettingsSubsection(title = "Sources & Trackers", addBottomSpace = false) {
+                                SettingsItem(
+                                    title = "Accounts, Trakt & Servers",
+                                    subtitle = "Configure Trakt sync, Jellyfin, Radarr, Sonarr and Telegram",
+                                    leadingIcon = { Icon(Icons.Outlined.Person, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { navController.navigateSafely(Screen.Accounts.createRoute()) }
+                                )
+                                SettingsItem(
+                                    title = "Telegram Video Channels",
+                                    subtitle = "Assign channels for Movies, Series and Anime indexing",
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { navController.navigateSafely(Screen.TelegramCatalog.route) }
+                                )
+                            }
+                        }
+                        SettingsCategory.COMICS_READER -> {
+                            SettingsSubsection(title = "Reader & Library", addBottomSpace = false) {
+                                SettingsItem(
+                                    title = "Accounts & Sources",
+                                    subtitle = "Connect Telegram channels or comic sources",
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { navController.navigateSafely(Screen.Accounts.createRoute()) }
+                                )
+                            }
+                        }
                         SettingsCategory.EQUALIZER -> {
                         }
                         SettingsCategory.DEVICE_CAPABILITIES -> {

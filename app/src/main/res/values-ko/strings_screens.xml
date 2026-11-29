@@ -288,4 +288,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Jellyfin과 즐겨찾기를 동기화하지 못했습니다</string>
     <string name="home_recently_added_title">최근 추가된 음악</string>
     <string name="home_recently_added_play_cd">최근 추가된 곡 재생</string>
+    <string name="tab_videos">비디오</string>
+    <string name="tab_browse">탐색</string>
+    <string name="tab_downloads">다운로드</string>
 </resources>

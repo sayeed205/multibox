@@ -827,6 +827,51 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    val activeExperience = userPreferencesRepository.activeExperienceFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.hitarashi.multibox.data.preferences.AppExperience.MUSIC)
+
+    fun setActiveExperience(experience: com.hitarashi.multibox.data.preferences.AppExperience) {
+        viewModelScope.launch {
+            userPreferencesRepository.setActiveExperience(experience)
+        }
+    }
+
+    val videoAutoplayNext = userPreferencesRepository.videoAutoplayNextFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setVideoAutoplayNext(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoAutoplayNext(enabled)
+        }
+    }
+
+    val videoDefaultQuality = userPreferencesRepository.videoDefaultQualityFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Auto")
+
+    fun setVideoDefaultQuality(quality: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoDefaultQuality(quality)
+        }
+    }
+
+    val videoPreferredAudioLang = userPreferencesRepository.videoPreferredAudioLangFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Auto")
+
+    fun setVideoPreferredAudioLang(lang: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoPreferredAudioLang(lang)
+        }
+    }
+
+    val videoPreferredSubLang = userPreferencesRepository.videoPreferredSubLangFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Auto")
+
+    fun setVideoPreferredSubLang(lang: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoPreferredSubLang(lang)
+        }
+    }
+
     fun setKeepPlayingInBackground(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setKeepPlayingInBackground(enabled)

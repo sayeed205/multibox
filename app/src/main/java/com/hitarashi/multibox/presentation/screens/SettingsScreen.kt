@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -145,6 +147,11 @@ fun SettingsScreen(
 
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val launchTab = uiState.launchTab
+    val activeExperience by settingsViewModel.activeExperience.collectAsStateWithLifecycle()
+    var showAllSpaces by rememberSaveable { mutableStateOf(false) }
+    val contextualEntries = remember(activeExperience, showAllSpaces) {
+        settingsEntriesFor(activeExperience, showAllSpaces)
+    }
     val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
 
     var showCornerRadiusOverlay by remember { mutableStateOf(false) }
@@ -294,10 +301,57 @@ fun SettingsScreen(
             }
 
             item {
+                val spaceLabel = when (activeExperience) {
+                    com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> stringResource(R.string.space_music_title)
+                    com.hitarashi.multibox.data.preferences.AppExperience.MOVIES -> stringResource(R.string.space_movies_title)
+                    com.hitarashi.multibox.data.preferences.AppExperience.SHOWS -> stringResource(R.string.space_shows_title)
+                    com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> stringResource(R.string.space_anime_title)
+                    com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> stringResource(R.string.space_comics_title)
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                ) {
+                    FilterChip(
+                        selected = !showAllSpaces,
+                        onClick = { showAllSpaces = false },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.settings_context_prefix, spaceLabel),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                    FilterChip(
+                        selected = showAllSpaces,
+                        onClick = { showAllSpaces = true },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.settings_show_all_spaces),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    )
+                }
+            }
+
+            item {
                 val colorScheme = MaterialTheme.colorScheme
                 ExpressiveSettingsGroup {
-                    mainSettingsEntries.forEachIndexed { index, entry ->
-                        val shape = settingsGroupItemShape(index, mainSettingsEntries.size)
+                    contextualEntries.forEachIndexed { index, entry ->
+                        val shape = settingsGroupItemShape(index, contextualEntries.size)
                         val colors = colorScheme.settingsIconColors(entry.iconTone)
 
                         when (entry) {
@@ -316,7 +370,7 @@ fun SettingsScreen(
                                 shape = shape
                             )
                         }
-                        if (index < mainSettingsEntries.lastIndex) {
+                        if (index < contextualEntries.lastIndex) {
                             Spacer(modifier = Modifier.height(2.dp))
                         }
                     }

@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.navigation.Screen
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -161,6 +162,21 @@ class SettingsMainListTest {
         assertEquals(Screen.LyricsSettings.createRoute(), MainSettingsEntry.Destination.LYRICS.route)
         assertEquals(Screen.Accounts.createRoute(), MainSettingsEntry.Destination.ACCOUNTS.route)
         assertEquals(Screen.Updates.route, MainSettingsEntry.Destination.UPDATES.route)
+    }
+
+    @Test
+    fun `contextual settings filter prioritizes space specific entries`() {
+        val musicEntries = settingsEntriesFor(AppExperience.MUSIC, showAll = false)
+        assertTrue(MainSettingsEntry.Category(SettingsCategory.EQUALIZER) in musicEntries)
+        assertTrue(MainSettingsEntry.Destination.LISTENING_STATS in musicEntries)
+        assertTrue(MainSettingsEntry.Destination.AUDIO_BOOKMARKS in musicEntries)
+        assertTrue(MainSettingsEntry.Category(SettingsCategory.VIDEO_PLAYBACK) !in musicEntries)
+
+        val animeEntries = settingsEntriesFor(AppExperience.ANIME, showAll = false)
+        assertEquals(MainSettingsEntry.Category(SettingsCategory.VIDEO_PLAYBACK), animeEntries.first())
+        assertTrue(MainSettingsEntry.Category(SettingsCategory.EQUALIZER) !in animeEntries)
+
+        assertEquals(mainSettingsEntries, settingsEntriesFor(AppExperience.ANIME, showAll = true))
     }
 
     private fun ColorScheme.containerPairs(): Set<Pair<Color, Color>> = setOf(

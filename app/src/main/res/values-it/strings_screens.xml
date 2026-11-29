@@ -291,4 +291,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Impossibile sincronizzare i preferiti con Jellyfin</string>
     <string name="home_recently_added_title">Aggiunti di recente</string>
     <string name="home_recently_added_play_cd">Riproduci brani aggiunti di recente</string>
+    <string name="tab_videos">Video</string>
+    <string name="tab_browse">Esplora</string>
+    <string name="tab_downloads">Download</string>
 </resources>

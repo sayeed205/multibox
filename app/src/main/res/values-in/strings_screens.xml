@@ -291,4 +291,7 @@
     <string name="dash_jellyfin_sync_favorites_failed">Gagal menyinkronkan favorit dengan Jellyfin</string>
     <string name="home_recently_added_title">Baru ditambahkan</string>
     <string name="home_recently_added_play_cd">Putar lagu yang baru ditambahkan</string>
+    <string name="tab_videos">Video</string>
+    <string name="tab_browse">Jelajahi</string>
+    <string name="tab_downloads">Unduhan</string>
 </resources>
