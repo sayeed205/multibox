@@ -106,6 +106,10 @@ data class MediaEpisodeEntity(
     val rating: Float? = null,
     @ColumnInfo(name = "is_favorite", defaultValue = "0")
     val isFavorite: Boolean = false,
+    @ColumnInfo(name = "is_extra", defaultValue = "0")
+    val isExtra: Boolean = false,
+    @ColumnInfo(name = "extra_category")
+    val extraCategory: String? = null,
     @ColumnInfo(name = "metadata_fetched_at")
     val metadataFetchedAt: Long = 0L
 )

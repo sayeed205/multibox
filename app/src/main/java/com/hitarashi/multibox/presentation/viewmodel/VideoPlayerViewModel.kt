@@ -82,11 +82,8 @@ class VideoPlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             val media = videoCatalogRepository.observeTitle(titleKey).filterNotNull().first()
-            val sortedEpisodes = media.episodes.sortedWith(
-                compareBy({ it.episode.seasonNumber }, { it.episode.episodeNumber })
-            )
-            val idx = sortedEpisodes.indexOfFirst { it.episode.episodeKey == episodeKey }
-            val epGroup = sortedEpisodes.getOrNull(idx)
+            val allPlayables = media.episodes + media.extras
+            val epGroup = allPlayables.firstOrNull { it.episode.episodeKey == episodeKey }
             if (epGroup == null) {
                 _uiState.value = _uiState.value.copy(
                     media = media,
@@ -95,6 +92,14 @@ class VideoPlayerViewModel @Inject constructor(
                 )
                 return@launch
             }
+            val siblings = if (epGroup.episode.isExtra) {
+                media.extras.filter { it.episode.seasonNumber == epGroup.episode.seasonNumber }
+            } else {
+                media.episodes.sortedWith(
+                    compareBy({ it.episode.seasonNumber }, { it.episode.episodeNumber })
+                )
+            }
+            val idx = siblings.indexOfFirst { it.episode.episodeKey == episodeKey }
             val bundle = videoCatalogRepository.resolvePlaybackBundle(epGroup, media)
             if (bundle == null) {
                 _uiState.value = _uiState.value.copy(
@@ -105,8 +110,8 @@ class VideoPlayerViewModel @Inject constructor(
                 )
                 return@launch
             }
-            val prev = if (idx > 0) sortedEpisodes[idx - 1] else null
-            val next = if (idx >= 0 && idx + 1 < sortedEpisodes.size) sortedEpisodes[idx + 1] else null
+            val prev = if (idx > 0) siblings[idx - 1] else null
+            val next = if (idx >= 0 && idx + 1 < siblings.size) siblings[idx + 1] else null
             val resumeMs = resumeOverrideMs ?: epGroup.progress?.let { prog ->
                 if (!prog.isWatched && prog.positionMs > 0L) prog.positionMs else 0L
             } ?: 0L

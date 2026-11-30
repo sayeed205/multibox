@@ -5,6 +5,7 @@ import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -86,6 +88,7 @@ data class MediaTitleWithStreams(
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
+    val extras: List<MediaEpisodeGroup> = emptyList(),
     val latestProgress: MediaWatchProgressEntity?
 ) {
     val nextUpEpisode: MediaEpisodeGroup?
@@ -189,6 +192,7 @@ class VideoCatalogRepository @Inject constructor(
                     ingestParsedStreams(collectedStreams, existingLocalPaths)
                     mediaCatalogDao.deleteStreamsNotInChats(channels.map { it.chatId })
                     mediaCatalogDao.deleteFontStreams()
+                    mediaCatalogDao.deleteImageVideoStreams()
                     mediaCatalogDao.deleteOrphanEpisodes()
                     mediaCatalogDao.deleteOrphanTitles()
 
@@ -317,8 +321,10 @@ class VideoCatalogRepository @Inject constructor(
 
         if (meta.episodes.isNotEmpty()) {
             val metaByPair = meta.episodes.associateBy { it.seasonNumber to it.episodeNumber }
-            val updatedEpisodes = existingEpisodes.mapNotNull { epEntity ->
-                val epMeta = metaByPair[epEntity.seasonNumber to epEntity.episodeNumber] ?: return@mapNotNull null
+            val updatedEpisodes = existingEpisodes
+                .filterNot { it.isExtra }
+                .mapNotNull { epEntity ->
+                    val epMeta = metaByPair[epEntity.seasonNumber to epEntity.episodeNumber] ?: return@mapNotNull null
                 epEntity.copy(
                     episodeTitle = epMeta.episodeTitle ?: epEntity.episodeTitle,
                     overview = epMeta.overview ?: epEntity.overview,
@@ -453,7 +459,8 @@ class VideoCatalogRepository @Inject constructor(
                 preferredSubLang = preferredSubLang ?: existing?.preferredSubLang
             )
         )
-        if (watched && scrobbleCoordinator != null) {
+        val isExtra = mediaCatalogDao.getEpisodeByKey(episodeKey)?.isExtra == true
+        if (watched && !isExtra && scrobbleCoordinator != null) {
             val title = mediaCatalogDao.getTitleByKey(titleKey)
             val mediaType = title?.let { VideoMediaType.fromWire(it.mediaType) }
             if (title != null && mediaType != null) {
@@ -523,38 +530,7 @@ class VideoCatalogRepository @Inject constructor(
     suspend fun resolvePlaybackBundle(
         episodeGroup: MediaEpisodeGroup,
         title: MediaTitleWithStreams
-    ): ResolvedPlaybackBundle? {
-        val videos = episodeGroup.videoStreams
-        if (videos.isEmpty()) return null
-        val stickyPrefs = episodeGroup.progress ?: title.latestProgress
-
-        val chosenVideo = stickyPrefs?.preferredVideoQuality?.let { prefQuality ->
-            videos.firstOrNull { it.qualityLabel.equals(prefQuality, ignoreCase = true) }
-        } ?: videos.maxWithOrNull(compareBy<TelegramMediaStreamEntity> { it.height }.thenBy { it.fileSizeBytes })
-            ?: videos.first()
-
-        val chosenAudio = stickyPrefs?.preferredAudioLang?.let { prefAudio ->
-            episodeGroup.audioStreams.firstOrNull { it.lang.equals(prefAudio, ignoreCase = true) }
-        } ?: episodeGroup.audioStreams.firstOrNull()
-
-        val chosenSub = stickyPrefs?.preferredSubLang?.let { prefSub ->
-            if (prefSub == SUB_OFF_SENTINEL) null
-            else if (prefSub.startsWith("msg:")) {
-                val msgId = prefSub.removePrefix("msg:").toLongOrNull()
-                episodeGroup.subtitleStreams.firstOrNull { it.telegramMessageId == msgId }
-            } else {
-                episodeGroup.subtitleStreams.firstOrNull { it.lang.equals(prefSub, ignoreCase = true) }
-            }
-        } ?: episodeGroup.subtitleStreams.firstOrNull { it.lang == "en" || it.lang == "eng" }
-            ?: episodeGroup.subtitleStreams.firstOrNull()
-
-        return ResolvedPlaybackBundle(
-            episodeKey = episodeGroup.episode.episodeKey,
-            videoStream = chosenVideo,
-            audioStream = chosenAudio,
-            subtitleStream = chosenSub
-        )
-    }
+    ): ResolvedPlaybackBundle? = resolvePlaybackBundleSync(episodeGroup, title)
 
     private suspend fun ingestParsedStreams(
         parsedItems: List<Pair<com.hitarashi.multibox.core.model.media.ParsedMediaCaption, TelegramCatalogMediaMessage>>,
@@ -616,21 +592,45 @@ class VideoCatalogRepository @Inject constructor(
             val episodeKey = parsed.episodeKey(resolvedKey)
             val existingEpisodesMap = mediaCatalogDao.getEpisodesForTitle(resolvedKey)
                 .associateBy { it.episodeKey }
-            val prevEpisode = existingEpisodesMap[episodeKey]
-            episodesToUpsert.putIfAbsent(
-                episodeKey,
-                prevEpisode ?: MediaEpisodeEntity(
-                    episodeKey = episodeKey,
-                    titleKey = resolvedKey,
-                    seasonNumber = parsed.effectiveSeason,
-                    episodeNumber = parsed.effectiveEpisode,
-                    episodeTitle = if (parsed.type == VideoMediaType.MOVIE) {
-                        titleEntity.title
-                    } else {
-                        "Episode ${parsed.effectiveEpisode}"
-                    }
-                )
-            )
+            val prevEpisode = episodesToUpsert[episodeKey] ?: existingEpisodesMap[episodeKey]
+            val parsedExtra = parsed.extra
+            val existingStill = prevEpisode?.stillUrl?.takeIf {
+                !it.startsWith("/") || File(it).exists()
+            }
+            val extraStillUrl = existingStill ?: resolveExtraStillUrl(parsed, msg)
+            episodesToUpsert[episodeKey] =
+                when {
+                    prevEpisode != null && parsedExtra != null -> prevEpisode.copy(
+                        seasonNumber = parsed.effectiveSeason,
+                        episodeNumber = 0,
+                        episodeTitle = parsedExtra.name,
+                        stillUrl = extraStillUrl ?: prevEpisode.stillUrl,
+                        isExtra = true,
+                        extraCategory = parsedExtra.category.wireValue
+                    )
+                    prevEpisode != null -> prevEpisode
+                    parsedExtra != null -> MediaEpisodeEntity(
+                        episodeKey = episodeKey,
+                        titleKey = resolvedKey,
+                        seasonNumber = parsed.effectiveSeason,
+                        episodeNumber = 0,
+                        episodeTitle = parsedExtra.name,
+                        stillUrl = extraStillUrl,
+                        isExtra = true,
+                        extraCategory = parsedExtra.category.wireValue
+                    )
+                    else -> MediaEpisodeEntity(
+                        episodeKey = episodeKey,
+                        titleKey = resolvedKey,
+                        seasonNumber = parsed.effectiveSeason,
+                        episodeNumber = parsed.effectiveEpisode,
+                        episodeTitle = if (parsed.type == VideoMediaType.MOVIE) {
+                            titleEntity.title
+                        } else {
+                            "Episode ${parsed.effectiveEpisode}"
+                        }
+                    )
+                }
 
             streamsToUpsert += TelegramMediaStreamEntity(
                 episodeKey = episodeKey,
@@ -677,18 +677,32 @@ class VideoCatalogRepository @Inject constructor(
                 MediaEpisodeGroup(
                     episode = ep,
                     videoStreams = epStreams.filter { it.kind == MediaStreamKind.VIDEO.wireValue },
-                    audioStreams = epStreams.filter { it.kind == MediaStreamKind.AUDIO.wireValue },
+                    audioStreams = epStreams
+                        .filter { it.kind == MediaStreamKind.AUDIO.wireValue }
+                        .sortedWith(
+                            compareBy<TelegramMediaStreamEntity> { isCommentaryStream(it) }
+                                .thenByDescending { it.fileSizeBytes }
+                                .thenBy { it.telegramMessageId }
+                        ),
                     subtitleStreams = epStreams.filter { it.kind == MediaStreamKind.SUBTITLE.wireValue },
                     progress = progressByEp[ep.episodeKey]
                 )
             }
+        val (extraGroups, regularGroups) = epGroups.partition { it.episode.isExtra }
+        val sortedExtras = extraGroups.sortedWith(
+            compareBy<MediaEpisodeGroup> { it.episode.seasonNumber }
+                .thenBy { it.episode.extraCategory.orEmpty() }
+                .thenBy { it.episode.episodeTitle.orEmpty() }
+        )
+        val regularKeys = regularGroups.mapTo(HashSet()) { it.episode.episodeKey }
         return MediaTitleWithStreams(
             title = title,
             genres = parseGenresJson(title.genresJson),
             providerRatings = parseProviderRatingsJson(title.ratingsJson),
             artworkOptions = parseArtworkOptionsJson(title.artworkOptionsJson),
-            episodes = epGroups,
-            latestProgress = progress.maxByOrNull { it.lastWatchedAt }
+            episodes = regularGroups,
+            extras = sortedExtras,
+            latestProgress = progress.filter { it.episodeKey in regularKeys }.maxByOrNull { it.lastWatchedAt }
         )
     }
 
@@ -733,10 +747,20 @@ class VideoCatalogRepository @Inject constructor(
             (stream?.mediaType == VideoMediaType.MOVIE.wireValue)
         val season = stream?.seasonNumber ?: parsed?.effectiveSeason
         val episode = stream?.episodeNumber ?: parsed?.effectiveEpisode
-        val episodeTag = if (!isMovie && season != null && episode != null && (season > 0 || episode > 0)) {
-            "S%02dE%02d".format(Locale.ROOT, season, episode)
-        } else {
-            null
+        val episodeEntity = resolvedEpisodeKey?.let { mediaCatalogDao.getEpisodeByKey(it) }
+        val isExtra = parsed?.isExtra == true || episodeEntity?.isExtra == true
+        val extraCategoryLabel = parsed?.extra?.category?.displayLabel
+            ?: MediaExtraCategory.fromWire(episodeEntity?.extraCategory)?.displayLabel
+        val extraName = parsed?.extra?.name ?: episodeEntity?.episodeTitle
+        val episodeTag = when {
+            isExtra -> listOfNotNull(
+                if (!isMovie && season != null && season > 0) "S%02d".format(Locale.ROOT, season) else null,
+                extraCategoryLabel ?: "Extra",
+                extraName
+            ).joinToString(" · ")
+            !isMovie && season != null && episode != null && (season > 0 || episode > 0) ->
+                "S%02dE%02d".format(Locale.ROOT, season, episode)
+            else -> null
         }
         val mediaName = titleEntity?.title?.takeIf { it.isNotBlank() }
             ?: cleanNotificationTitle(fileName, titleEntity?.titleKey)
@@ -768,10 +792,23 @@ class VideoCatalogRepository @Inject constructor(
         val cleaned = rawFileName.orEmpty()
             .substringBeforeLast('.')
             .replace(Regex("""^\[[^\]]+]\s*"""), "")
-            .replace(Regex("""[._ ](?:S\d{1,2}E\d{1,3}|S\d{1,2}\b|19\d{2}|20\d{2}|2160p|1080p|720p).*$""", RegexOption.IGNORE_CASE), "")
+            .replace(
+                Regex(
+                    """(?:[._\s-]+|\s*\()(?:S\d{1,2}E\d{1,3}|S\d{1,2}\b|(?:19|20)\d{2}\)?|2160p|1080p|720p).*$""",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .replace(
+                Regex(
+                    """\s*\[(?:Featurette|Deleted Scene|Interview|Behind The Scenes|Trailer|Short|Gag Reel|Extra)\].*$""",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
             .replace('_', ' ')
             .replace('.', ' ')
-            .trim()
+            .trim(' ', '-', '_')
         return cleaned.ifBlank { titleKey.orEmpty() }
     }
 
@@ -824,6 +861,17 @@ class VideoCatalogRepository @Inject constructor(
             ?: Locale.forLanguageTag(norm).getDisplayLanguage(Locale.ENGLISH)
                 .takeIf { it.isNotBlank() && !it.equals(norm, ignoreCase = true) }
             ?: norm.uppercase(Locale.ROOT)
+    }
+
+    private suspend fun resolveExtraStillUrl(
+        parsed: ParsedMediaCaption,
+        msg: TelegramCatalogMediaMessage
+    ): String? {
+        if (!parsed.isExtra || parsed.kind != MediaStreamKind.VIDEO) return null
+        val thumbId = msg.thumbnailFileId?.takeIf { it > 0 } ?: return null
+        // Old uploads attached portrait series posters (`cover.jpg`); only accept landscape scene frames.
+        if (msg.thumbnailWidth <= 0 || msg.thumbnailWidth < msg.thumbnailHeight) return null
+        return telegramGateway.downloadMessageThumbnail(msg.chatId, msg.messageId, thumbId)
     }
 
     private fun deriveFallbackTitle(fileName: String, titleKey: String): String {
@@ -926,7 +974,86 @@ class VideoCatalogRepository @Inject constructor(
         private const val TOKEN_DELIM = "|"
         private const val WATCHED_THRESHOLD_RATIO = 0.90f
         const val SUB_OFF_SENTINEL = "off"
+        private const val TRACK_PREFIX = "track:"
         private val catalogJson = Json { ignoreUnknownKeys = true }
+
+        fun trackPreferenceKey(stream: TelegramMediaStreamEntity): String {
+            return "$TRACK_PREFIX${stream.telegramMessageId}|${stream.lang.orEmpty()}|${stream.qualityLabel}"
+        }
+
+        fun formatAudioChipLabel(stream: TelegramMediaStreamEntity): String {
+            val parts = stream.qualityLabel.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size >= 3 && parts[2].startsWith(parts[1], ignoreCase = true)) {
+                return (listOf(parts[0]) + parts.drop(2)).joinToString(" · ")
+            }
+            return stream.qualityLabel
+        }
+
+        fun resolvePlaybackBundleSync(
+            episodeGroup: MediaEpisodeGroup,
+            title: MediaTitleWithStreams
+        ): ResolvedPlaybackBundle? {
+            val videos = episodeGroup.videoStreams
+            if (videos.isEmpty()) return null
+            val stickyPrefs = episodeGroup.progress ?: title.latestProgress
+
+            val chosenVideo = stickyPrefs?.preferredVideoQuality?.let { prefQuality ->
+                videos.firstOrNull { it.qualityLabel.equals(prefQuality, ignoreCase = true) }
+            } ?: videos.maxWithOrNull(compareBy<TelegramMediaStreamEntity> { it.height }.thenBy { it.fileSizeBytes })
+                ?: videos.first()
+
+            val chosenAudio = stickyPrefs?.preferredAudioLang?.let { prefAudio ->
+                matchPreferredStream(episodeGroup.audioStreams, prefAudio)
+            } ?: episodeGroup.audioStreams.firstOrNull { !isCommentaryStream(it) }
+                ?: episodeGroup.audioStreams.firstOrNull()
+
+            val chosenSub = stickyPrefs?.preferredSubLang?.let { prefSub ->
+                if (prefSub == SUB_OFF_SENTINEL) null
+                else matchPreferredStream(episodeGroup.subtitleStreams, prefSub)
+            } ?: episodeGroup.subtitleStreams.firstOrNull { it.lang == "en" || it.lang == "eng" }
+                ?: episodeGroup.subtitleStreams.firstOrNull()
+
+            return ResolvedPlaybackBundle(
+                episodeKey = episodeGroup.episode.episodeKey,
+                videoStream = chosenVideo,
+                audioStream = chosenAudio,
+                subtitleStream = chosenSub
+            )
+        }
+
+        private fun matchPreferredStream(
+            streams: List<TelegramMediaStreamEntity>,
+            pref: String
+        ): TelegramMediaStreamEntity? {
+            if (streams.isEmpty()) return null
+            if (pref.startsWith(TRACK_PREFIX)) {
+                val parts = pref.removePrefix(TRACK_PREFIX).split("|", limit = 3)
+                val msgId = parts.getOrNull(0)?.toLongOrNull()
+                val prefLang = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+                val prefLabel = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                val prefIsCommentary = prefLabel?.let(::isCommentaryLabel) == true
+                return msgId?.let { id -> streams.firstOrNull { it.telegramMessageId == id } }
+                    ?: prefLabel?.let { lbl -> streams.firstOrNull { it.qualityLabel.equals(lbl, ignoreCase = true) } }
+                    ?: prefLang?.let { lang ->
+                        streams.firstOrNull {
+                            it.lang.equals(lang, ignoreCase = true) && isCommentaryStream(it) == prefIsCommentary
+                        } ?: streams.firstOrNull { it.lang.equals(lang, ignoreCase = true) }
+                    }
+            }
+            if (pref.startsWith("msg:")) {
+                val msgId = pref.removePrefix("msg:").toLongOrNull()
+                return streams.firstOrNull { it.telegramMessageId == msgId }
+            }
+            return streams.firstOrNull { it.qualityLabel.equals(pref, ignoreCase = true) }
+                ?: streams.firstOrNull { it.lang.equals(pref, ignoreCase = true) && !isCommentaryStream(it) }
+                ?: streams.firstOrNull { it.lang.equals(pref, ignoreCase = true) }
+        }
+
+        internal fun isCommentaryStream(stream: TelegramMediaStreamEntity): Boolean =
+            isCommentaryLabel(stream.qualityLabel) || isCommentaryLabel(stream.fontTitle)
+
+        private fun isCommentaryLabel(label: String?): Boolean =
+            label?.contains("commentary", ignoreCase = true) == true
         private val LANGUAGE_DISPLAY_NAMES = mapOf(
             "jpn" to "Japanese", "ja" to "Japanese",
             "eng" to "English", "en" to "English", "enm" to "English",

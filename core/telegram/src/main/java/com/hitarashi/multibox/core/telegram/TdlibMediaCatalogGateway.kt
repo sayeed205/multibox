@@ -423,6 +423,30 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         }
     }
 
+    override suspend fun downloadMessageThumbnail(
+        chatId: Long,
+        messageId: Long,
+        fileId: Int
+    ): String? = withContext(Dispatchers.IO) {
+        if (fileId > 0) {
+            runCatching { downloadSync(fileId) }.getOrNull()?.let { return@withContext it }
+        }
+        runCatching {
+            val msg = runCatching {
+                authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+            }.getOrElse {
+                runCatching { authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId)) }
+                authGateway.sendRequest<TdApi.Message>(TdApi.GetMessage(chatId, messageId))
+            }
+            val thumbFileId = when (val c = msg.content) {
+                is TdApi.MessageVideo -> c.video?.thumbnail?.file?.id
+                is TdApi.MessageDocument -> c.document?.thumbnail?.file?.id
+                else -> null
+            } ?: return@runCatching null
+            downloadSync(thumbFileId)
+        }.getOrNull()
+    }
+
     override suspend fun resolvePlayableFileId(
         fileId: Int,
         chatId: Long?,
@@ -833,6 +857,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             is TdApi.MessageVideo -> {
                 val video = content.video ?: return null
                 val file = video.video ?: return null
+                val thumb = video.thumbnail?.takeIf { it.file != null }
                 TelegramCatalogMediaMessage(
                     chatId = chatId,
                     messageId = messageId,
@@ -844,6 +869,9 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     durationSec = video.duration,
                     width = video.width,
                     height = video.height,
+                    thumbnailFileId = thumb?.file?.id,
+                    thumbnailWidth = thumb?.width ?: 0,
+                    thumbnailHeight = thumb?.height ?: 0,
                     caption = content.caption?.text.orEmpty(),
                     dateEpochSec = dateEpochSec
                 )
@@ -873,6 +901,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 if (!looksLikeSplitMediaDocument(doc.fileName, doc.mimeType, caption)) {
                     return null
                 }
+                val thumb = doc.thumbnail?.takeIf { it.file != null }
                 TelegramCatalogMediaMessage(
                     chatId = chatId,
                     messageId = messageId,
@@ -882,6 +911,9 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     mimeType = doc.mimeType,
                     fileSizeBytes = maxOf(file.size, file.expectedSize),
                     durationSec = 0,
+                    thumbnailFileId = thumb?.file?.id,
+                    thumbnailWidth = thumb?.width ?: 0,
+                    thumbnailHeight = thumb?.height ?: 0,
                     caption = caption,
                     dateEpochSec = dateEpochSec
                 )

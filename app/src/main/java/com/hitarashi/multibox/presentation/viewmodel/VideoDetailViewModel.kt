@@ -34,6 +34,7 @@ data class VideoDetailUiState(
     val seasons: List<Int> = emptyList(),
     val selectedSeason: Int? = null,
     val episodesInSeason: List<MediaEpisodeGroup> = emptyList(),
+    val extrasInSeason: List<MediaEpisodeGroup> = emptyList(),
     val primaryEpisode: MediaEpisodeGroup? = null,
     val primaryBundle: ResolvedPlaybackBundle? = null,
     val isRefreshingMetadata: Boolean = false,
@@ -107,9 +108,12 @@ class VideoDetailViewModel @Inject constructor(
             )
         }
         val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
-        val seasons = media.episodes.map { it.episode.seasonNumber }.distinct().sorted()
+        val seasons = (media.episodes + media.extras)
+            .map { it.episode.seasonNumber }
+            .distinct()
+            .sorted()
         val highlightedEp = highlightedKey?.let { key ->
-            media.episodes.firstOrNull { it.episode.episodeKey == key }
+            (media.episodes + media.extras).firstOrNull { it.episode.episodeKey == key }
         }
         val nextUp = media.nextUpEpisode ?: media.episodes.firstOrNull()
         val activeSeason = when {
@@ -125,7 +129,12 @@ class VideoDetailViewModel @Inject constructor(
                 .filter { it.episode.seasonNumber == activeSeason }
                 .sortedBy { it.episode.episodeNumber }
         }
-        val focused = highlightedEp ?: nextUp ?: seasonEpisodes.firstOrNull()
+        val seasonExtras = if (activeSeason == null) {
+            media.extras
+        } else {
+            media.extras.filter { it.episode.seasonNumber == activeSeason }
+        }
+        val focused = nextUp ?: seasonEpisodes.firstOrNull()
         val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
 
         VideoDetailUiState(
@@ -135,6 +144,7 @@ class VideoDetailViewModel @Inject constructor(
             seasons = seasons,
             selectedSeason = activeSeason,
             episodesInSeason = seasonEpisodes,
+            extrasInSeason = seasonExtras,
             primaryEpisode = focused,
             primaryBundle = bundle,
             isRefreshingMetadata = isRefreshing,

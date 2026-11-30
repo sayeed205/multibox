@@ -46,6 +46,11 @@ class VideoMediaModelsTest {
         assertThat(MediaStreamCaptionParser.parse("just a plain filename")).isNull()
         assertThat(MediaStreamCaptionParser.parse("""{"type":"movie","kind":"video"}""")).isNull()
         assertThat(MediaStreamCaptionParser.parse("""{"type":"anime","ids":{"anilist":16498},"kind":"video"}""")).isNull()
+        assertThat(
+            MediaStreamCaptionParser.parse(
+                """{"type":"show","ids":{"tmdb":1396},"s":1,"extra":{"cat":"featurette","name":"Test","id":"abcd1234"},"kind":"video","res":"360p","codec":"mjpeg"}"""
+            )
+        ).isNull()
     }
 
     @Test
@@ -103,5 +108,33 @@ class VideoMediaModelsTest {
 
         val a = MediaStreamCaptionParser.parse(audioCap)!!
         assertThat(a.segments).isEmpty()
+    }
+
+    @Test
+    fun `parses season-scoped and movie extras without episode numbers`() {
+        val showExtraVideo =
+            """{"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747"},"s":1,"extra":{"cat":"deleted_scene","name":"Mr White's Plan","id":"5d659277"},"kind":"video","res":"1080p","codec":"hevc"}"""
+        val showExtraAudio =
+            """{"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747"},"s":1,"extra":{"cat":"deleted_scene","name":"Mr White's Plan","id":"5d659277"},"kind":"audio","lang":"eng","codec":"aac","ch":"5.1"}"""
+        val movieExtra =
+            """{"type":"movie","ids":{"imdb":"tt1375666"},"extra":{"cat":"behind_the_scenes","name":"Zero Gravity Hallway","id":"abcd1234"},"kind":"video","res":"1080p"}"""
+
+        val v = MediaStreamCaptionParser.parse(showExtraVideo)!!
+        assertThat(v.isExtra).isTrue()
+        assertThat(v.extra?.category).isEqualTo(MediaExtraCategory.DELETED_SCENE)
+        assertThat(v.extra?.name).isEqualTo("Mr White's Plan")
+        assertThat(v.extra?.id).isEqualTo("5d659277")
+        assertThat(v.effectiveSeason).isEqualTo(1)
+        assertThat(v.effectiveEpisode).isEqualTo(0)
+        assertThat(v.episodeKey("tmdb:tv:1396")).isEqualTo("tmdb:tv:1396|s1|extra|5d659277")
+
+        val a = MediaStreamCaptionParser.parse(showExtraAudio)!!
+        assertThat(a.episodeKey("tmdb:tv:1396")).isEqualTo(v.episodeKey("tmdb:tv:1396"))
+
+        val m = MediaStreamCaptionParser.parse(movieExtra)!!
+        assertThat(m.isExtra).isTrue()
+        assertThat(m.extra?.category).isEqualTo(MediaExtraCategory.BEHIND_THE_SCENES)
+        assertThat(m.effectiveSeason).isEqualTo(0)
+        assertThat(m.episodeKey("imdb:tt1375666")).isEqualTo("imdb:tt1375666|s0|extra|abcd1234")
     }
 }

@@ -101,6 +101,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.presentation.components.LocalMaterialTheme
@@ -701,9 +702,20 @@ fun VideoPlayerScreen(
                         val titleText = buildString {
                             append(uiState.media?.title?.title.orEmpty())
                             val ep = uiState.episode?.episode
-                            if (ep != null && uiState.media?.title?.mediaType != "movie") {
-                                append(" S%02d:E%02d".format(ep.seasonNumber, ep.episodeNumber))
-                                ep.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" - $it") }
+                            if (ep != null) {
+                                if (ep.isExtra) {
+                                    val catLabel = MediaExtraCategory.fromWire(ep.extraCategory)?.displayLabel
+                                        ?: "Extra"
+                                    append(" · ")
+                                    if (uiState.media?.title?.mediaType != "movie" && ep.seasonNumber > 0) {
+                                        append("S%02d · ".format(ep.seasonNumber))
+                                    }
+                                    append(catLabel)
+                                    ep.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" - $it") }
+                                } else if (uiState.media?.title?.mediaType != "movie") {
+                                    append(" S%02d:E%02d".format(ep.seasonNumber, ep.episodeNumber))
+                                    ep.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" - $it") }
+                                }
                             }
                         }
                         Text(
@@ -1076,7 +1088,11 @@ fun VideoPlayerScreen(
                 streams = epGroup.audioStreams,
                 activeMessageId = activeBundle.audioStream?.telegramMessageId,
                 onSelectAudio = { stream ->
-                    viewModel.selectAudioLang(stream.lang ?: stream.qualityLabel, exoPlayer.currentPosition, exoPlayer.duration)
+                    viewModel.selectAudioLang(
+                        VideoCatalogRepository.trackPreferenceKey(stream),
+                        exoPlayer.currentPosition,
+                        exoPlayer.duration
+                    )
                     showAudioSheet = false
                 },
                 onDismiss = { showAudioSheet = false }

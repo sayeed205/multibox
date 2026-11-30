@@ -70,8 +70,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
@@ -103,6 +105,21 @@ fun VideoDetailScreen(
         var showDownloadSheet by remember { mutableStateOf(false) }
         var showArtworkSheet by remember { mutableStateOf(false) }
         var seasonMenuExpanded by remember { mutableStateOf(false) }
+        var selectedExtraCategory by remember(uiState.selectedSeason) {
+            mutableStateOf<MediaExtraCategory?>(null)
+        }
+        val extrasCategories = remember(uiState.extrasInSeason) {
+            uiState.extrasInSeason
+                .map { MediaExtraCategory.fromWire(it.episode.extraCategory) ?: MediaExtraCategory.OTHER }
+                .distinct()
+        }
+        val filteredExtrasInSeason = remember(uiState.extrasInSeason, selectedExtraCategory) {
+            val activeCat = selectedExtraCategory
+            if (activeCat == null) uiState.extrasInSeason
+            else uiState.extrasInSeason.filter {
+                (MediaExtraCategory.fromWire(it.episode.extraCategory) ?: MediaExtraCategory.OTHER) == activeCat
+            }
+        }
 
         LaunchedEffect(uiState.statusMessage) {
             val msg = uiState.statusMessage
@@ -487,6 +504,38 @@ fun VideoDetailScreen(
                             )
                         }
 
+                        if (uiState.extrasInSeason.isNotEmpty()) {
+                            item(key = "reefin_extras_header") {
+                                EpisodicExtrasSectionHeader(
+                                    totalCount = uiState.extrasInSeason.size,
+                                    categories = extrasCategories,
+                                    selectedCategory = selectedExtraCategory,
+                                    onSelectCategory = { selectedExtraCategory = it }
+                                )
+                            }
+                            items(filteredExtrasInSeason, key = { it.episode.episodeKey }) { extra ->
+                                EpisodicExtraRow(
+                                    extra = extra,
+                                    fallbackArtworkUrl = media.title.backdropUrl ?: media.title.thumbUrl,
+                                    isDownloaded = VideoDownloadManager.isEpisodeDownloaded(extra),
+                                    downloadProgress = VideoDownloadManager.episodeDownloadProgress(
+                                        extra,
+                                        uiState.downloadStates
+                                    ),
+                                    isHighlighted = extra.episode.episodeKey == uiState.highlightedEpisodeKey,
+                                    onClick = {
+                                        viewModel.clearHighlightedEpisode()
+                                        detailEpisode = extra
+                                    },
+                                    onPlayClick = {
+                                        viewModel.clearHighlightedEpisode()
+                                        onPlayEpisode(media.title.titleKey, extra.episode.episodeKey)
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
+                        }
+
                         item(key = "reefin_footer_ratings") {
                             EpisodicProviderRatingsSection(
                                 title = media.title,
@@ -510,27 +559,21 @@ fun VideoDetailScreen(
         val currentMedia = uiState.media
         if (currentMedia != null) {
             detailEpisode?.let { targetEp ->
-                val latestEp = currentMedia.episodes
+                val latestEp = (currentMedia.episodes + currentMedia.extras)
                     .firstOrNull { it.episode.episodeKey == targetEp.episode.episodeKey }
                     ?: targetEp
-                val epBundle = remember(latestEp, currentMedia) {
+                val epBundle = remember(latestEp, currentMedia, uiState.primaryBundle) {
                     if (latestEp.episode.episodeKey == uiState.primaryEpisode?.episode?.episodeKey) {
                         uiState.primaryBundle
                     } else {
-                        latestEp.videoStreams.firstOrNull()?.let { vid ->
-                            ResolvedPlaybackBundle(
-                                episodeKey = latestEp.episode.episodeKey,
-                                videoStream = vid,
-                                audioStream = latestEp.audioStreams.firstOrNull(),
-                                subtitleStream = latestEp.subtitleStreams.firstOrNull()
-                            )
-                        }
+                        VideoCatalogRepository.resolvePlaybackBundleSync(latestEp, currentMedia)
                     }
                 }
                 EpisodicEpisodeDetailSheet(
                     showTitle = currentMedia.title.title,
                     episode = latestEp,
                     bundle = epBundle,
+                    fallbackArtworkUrl = currentMedia.title.backdropUrl ?: currentMedia.title.thumbUrl,
                     isDownloaded = VideoDownloadManager.isEpisodeDownloaded(latestEp),
                     downloadProgress = VideoDownloadManager.episodeDownloadProgress(latestEp, uiState.downloadStates),
                     onToggleWatched = { viewModel.toggleWatched(latestEp) },

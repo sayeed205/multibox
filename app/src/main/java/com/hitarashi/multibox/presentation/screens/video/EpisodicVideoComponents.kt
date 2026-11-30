@@ -51,6 +51,9 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -83,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
@@ -1060,5 +1064,310 @@ fun OutlinedBadgePill(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
+    }
+}
+
+@Composable
+fun EpisodicExtrasSectionHeader(
+    totalCount: Int,
+    categories: List<MediaExtraCategory>,
+    selectedCategory: MediaExtraCategory?,
+    onSelectCategory: (MediaExtraCategory?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Extras",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$totalCount ${if (totalCount == 1) "item" else "items"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (categories.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "extras_cat_all") {
+                    FilterChip(
+                        selected = selectedCategory == null,
+                        onClick = { onSelectCategory(null) },
+                        label = { Text("All") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+                items(categories, key = { it.wireValue }) { category ->
+                    FilterChip(
+                        selected = selectedCategory == category,
+                        onClick = {
+                            onSelectCategory(if (selectedCategory == category) null else category)
+                        },
+                        label = { Text(category.pluralLabel) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EpisodicExtraRow(
+    extra: MediaEpisodeGroup,
+    fallbackArtworkUrl: String? = null,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float? = null,
+    isHighlighted: Boolean = false,
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val ep = extra.episode
+    val thumbData = remember(ep.stillUrl, fallbackArtworkUrl) {
+        val localStill = ep.stillUrl?.takeIf { it.isNotBlank() }
+        when {
+            localStill != null && localStill.startsWith("/") ->
+                File(localStill).takeIf { it.exists() }
+            localStill != null -> localStill
+            else -> fallbackArtworkUrl?.takeIf { it.isNotBlank() }
+        }
+    }
+    val category = remember(ep.extraCategory) {
+        MediaExtraCategory.fromWire(ep.extraCategory) ?: MediaExtraCategory.OTHER
+    }
+    val primaryVideo = remember(extra.videoStreams) {
+        extra.videoStreams.maxWithOrNull(
+            compareBy<com.hitarashi.multibox.data.database.TelegramMediaStreamEntity> { it.height }
+                .thenBy { it.fileSizeBytes }
+        )
+    }
+    val durationLabel = remember(primaryVideo?.durationSec) {
+        val sec = primaryVideo?.durationSec ?: 0
+        when {
+            sec <= 0 -> null
+            sec >= 3600 -> "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
+            else -> "%d:%02d".format(sec / 60, sec % 60)
+        }
+    }
+    val specsText = remember(primaryVideo, extra.audioStreams, durationLabel) {
+        buildList {
+            primaryVideo?.qualityLabel?.takeIf { it.isNotBlank() }?.let(::add)
+            if (extra.audioStreams.isNotEmpty()) {
+                val langs = extra.audioStreams.mapNotNull { it.lang?.uppercase() }.distinct()
+                if (langs.isNotEmpty()) add(langs.joinToString("/"))
+            }
+            if (extra.subtitleStreams.isNotEmpty()) {
+                add("${extra.subtitleStreams.size} Sub")
+            }
+        }.joinToString(" • ")
+    }
+
+    val rowContainerColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "extraRowBg"
+    )
+    val rowBorderColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "extraRowBorder"
+    )
+    val isDark = com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme.current
+    val thumbOutlineColor = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.08f)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AbsoluteSmoothCornerShape(18.dp, 60))
+            .background(rowContainerColor)
+            .then(
+                if (isHighlighted) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = rowBorderColor,
+                        shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(108.dp)
+                .aspectRatio(1.77f)
+                .clip(AbsoluteSmoothCornerShape(12.dp, 60))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(0.8.dp, thumbOutlineColor, AbsoluteSmoothCornerShape(12.dp, 60))
+        ) {
+            if (thumbData != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(thumbData).crossfade(true).build(),
+                    contentDescription = ep.episodeTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            if (isDownloaded) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DownloadDone,
+                        contentDescription = "Downloaded",
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .size(11.dp)
+                    )
+                }
+            }
+            if (durationLabel != null) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                ) {
+                    Text(
+                        text = durationLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            if (downloadProgress != null) {
+                LinearProgressIndicator(
+                    progress = { downloadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .height(3.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isHighlighted) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "New",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = category.displayLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                text = ep.episodeTitle ?: category.displayLabel,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall
+            )
+            if (specsText.isNotEmpty()) {
+                Text(
+                    text = specsText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.width(4.dp))
+
+        FilledTonalIconButton(
+            onClick = onPlayClick,
+            enabled = extra.videoStreams.isNotEmpty(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Play extra",
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

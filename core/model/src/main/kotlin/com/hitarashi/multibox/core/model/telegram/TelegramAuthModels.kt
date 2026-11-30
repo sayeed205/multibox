@@ -177,6 +177,9 @@ data class TelegramCatalogMediaMessage(
     val durationSec: Int,
     val width: Int = 0,
     val height: Int = 0,
+    val thumbnailFileId: Int? = null,
+    val thumbnailWidth: Int = 0,
+    val thumbnailHeight: Int = 0,
     val caption: String,
     val dateEpochSec: Long
 )
@@ -399,6 +402,12 @@ interface TelegramMediaCatalogGateway {
         chatId: Long? = null,
         messageId: Long? = null
     ): Result<String> = Result.failure(UnsupportedOperationException("File download is unavailable."))
+
+    suspend fun downloadMessageThumbnail(
+        chatId: Long,
+        messageId: Long,
+        fileId: Int
+    ): String? = null
 
     suspend fun resolvePlayableFileId(
         fileId: Int,

@@ -28,11 +28,26 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_titles WHERE title_key = :titleKey LIMIT 1")
     suspend fun getTitleByKey(titleKey: String): MediaTitleEntity?
 
-    @Query("SELECT * FROM media_titles WHERE metadata_fetched_at = 0 ORDER BY updated_at DESC")
+    @Query(
+        """
+        SELECT * FROM media_titles
+        WHERE metadata_fetched_at = 0
+           OR EXISTS (
+               SELECT 1 FROM media_episodes
+               WHERE media_episodes.title_key = media_titles.title_key
+                 AND media_episodes.is_extra = 0
+                 AND media_episodes.metadata_fetched_at = 0
+           )
+        ORDER BY updated_at DESC
+        """
+    )
     suspend fun getTitlesPendingMetadata(): List<MediaTitleEntity>
 
-    @Query("SELECT * FROM media_episodes WHERE title_key = :titleKey ORDER BY season_number ASC, episode_number ASC")
+    @Query("SELECT * FROM media_episodes WHERE title_key = :titleKey ORDER BY is_extra ASC, season_number ASC, episode_number ASC, episode_title ASC")
     suspend fun getEpisodesForTitle(titleKey: String): List<MediaEpisodeEntity>
+
+    @Query("SELECT * FROM media_episodes WHERE episode_key = :episodeKey LIMIT 1")
+    suspend fun getEpisodeByKey(episodeKey: String): MediaEpisodeEntity?
 
     @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun getStreamsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramMediaStreamEntity>
@@ -74,6 +89,9 @@ interface MediaCatalogDao {
 
     @Query("DELETE FROM telegram_media_streams WHERE kind = 'font'")
     suspend fun deleteFontStreams()
+
+    @Query("DELETE FROM telegram_media_streams WHERE kind = 'video' AND quality_label LIKE '%MJPEG%'")
+    suspend fun deleteImageVideoStreams()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingScrobble(item: PendingMediaScrobbleEntity): Long

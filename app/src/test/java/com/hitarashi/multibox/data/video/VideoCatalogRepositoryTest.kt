@@ -7,6 +7,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import io.mockk.coVerify
 import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
@@ -300,5 +301,239 @@ class VideoCatalogRepositoryTest {
         )!!
         assertThat(videoSummary.title).isEqualTo("Shingeki no Kyojin · S02E01")
         assertThat(videoSummary.body).isEqualTo("1080p · HEVC 10-bit · Judas · Intro, Outro")
+
+        val extraSummary = repo.resolveNotificationSummary(
+            chatId = -300L,
+            messageId = 105L,
+            rawCaption = """{"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747"},"s":1,"extra":{"cat":"deleted_scene","name":"Mr White's Plan","id":"5d659277"},"kind":"video","res":"1080p","codec":"hevc","group":"Silence"}""",
+            fileName = "Breaking Bad (2008) - S01 [Deleted Scene] Mr White's Plan.mkv"
+        )!!
+        assertThat(extraSummary.title).isEqualTo("Breaking Bad · S01 · Deleted Scene · Mr White's Plan")
+        assertThat(extraSummary.body).isEqualTo("1080p · HEVC · Silence")
+    }
+
+    @Test
+    fun `extras persist with season scoping and never enqueue external scrobbles`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>()
+        val resolver = mockk<MediaMetadataClient>()
+        val scrobbleCoordinator = mockk<MediaScrobbleCoordinator>(relaxed = true)
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        every { tokenStore.observeBotBinding() } returns flowOf(
+            TelegramBotBinding(
+                bot = TelegramBotSummary(1L, 10L, "Bot", "bot"),
+                channels = listOf(TelegramAssignedChannel(-1001L, TelegramChannelPurpose.VIDEO, "Video"))
+            )
+        )
+        coEvery { gateway.downloadMessageThumbnail(-1001L, 501L, 77) } returns "/cache/extra_frame.jpg"
+        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1001L, messageId = 501L, fileId = 5, uniqueFileId = "u5",
+                        fileName = "Mr White's Plan.mkv", mimeType = "video/x-matroska",
+                        fileSizeBytes = 52_033_787L, durationSec = 240, width = 1920, height = 1080,
+                        thumbnailFileId = 77, thumbnailWidth = 320, thumbnailHeight = 180,
+                        caption = """{"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747"},"s":1,"extra":{"cat":"deleted_scene","name":"Mr White's Plan","id":"5d659277"},"kind":"video","res":"1080p","codec":"hevc"}""",
+                        dateEpochSec = 1_700_000_000L
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -1001L, messageId = 502L, fileId = 6, uniqueFileId = "u6",
+                        fileName = "Inside Breaking Bad.mkv", mimeType = "video/x-matroska",
+                        fileSizeBytes = 60_000_000L, durationSec = 300, width = 720, height = 480,
+                        thumbnailFileId = 88, thumbnailWidth = 213, thumbnailHeight = 320,
+                        caption = """{"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747"},"s":1,"extra":{"cat":"featurette","name":"Inside Breaking Bad","id":"087a448e"},"kind":"video","res":"480p","codec":"hevc"}""",
+                        dateEpochSec = 1_700_000_001L
+                    )
+                ),
+                reachedHistoryEnd = true
+            )
+        )
+        val episodesSlot = slot<List<MediaEpisodeEntity>>()
+        coEvery { dao.getAllTitles() } returns emptyList()
+        coEvery { dao.getEpisodesForTitle(any()) } returns emptyList()
+        coEvery { dao.upsertEpisodes(capture(episodesSlot)) } returns Unit
+        coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
+
+        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, scrobbleCoordinator)
+        repo.syncAssignedVideoChannels().getOrThrow()
+
+        val savedExtra = episodesSlot.captured.first { it.episodeKey == "tmdb:tv:1396|s1|extra|5d659277" }
+        assertThat(savedExtra.episodeKey).isEqualTo("tmdb:tv:1396|s1|extra|5d659277")
+        assertThat(savedExtra.seasonNumber).isEqualTo(1)
+        assertThat(savedExtra.episodeNumber).isEqualTo(0)
+        assertThat(savedExtra.episodeTitle).isEqualTo("Mr White's Plan")
+        assertThat(savedExtra.stillUrl).isEqualTo("/cache/extra_frame.jpg")
+        assertThat(savedExtra.isExtra).isTrue()
+        assertThat(savedExtra.extraCategory).isEqualTo("deleted_scene")
+
+        val savedPosterThumbExtra = episodesSlot.captured.first { it.episodeKey == "tmdb:tv:1396|s1|extra|087a448e" }
+        assertThat(savedPosterThumbExtra.stillUrl).isNull()
+
+        coEvery { dao.getEpisodeByKey(savedExtra.episodeKey) } returns savedExtra
+        repo.saveWatchProgress(
+            episodeKey = savedExtra.episodeKey,
+            titleKey = savedExtra.titleKey,
+            seasonNumber = savedExtra.seasonNumber,
+            episodeNumber = savedExtra.episodeNumber,
+            positionMs = 230_000L,
+            durationMs = 240_000L
+        )
+
+        coVerify(exactly = 0) { scrobbleCoordinator.enqueueScrobble(any()) }
+    }
+
+    @Test
+    fun `resolvePlaybackBundleSync distinguishes same-language audio tracks and skips commentary by default`() {
+        val video = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            kind = "video",
+            telegramChatId = -1001L,
+            telegramMessageId = 10L,
+            fileId = 1,
+            uniqueFileId = "v1",
+            fileName = "Breaking.Bad.S01E02.mkv",
+            height = 1080,
+            fileSizeBytes = 1_500_000_000L,
+            qualityLabel = "1080p · HEVC 10-bit · Silence"
+        )
+        val commentary = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            kind = "audio",
+            lang = "eng",
+            telegramChatId = -1002L,
+            telegramMessageId = 20L,
+            fileId = 2,
+            uniqueFileId = "a1",
+            fileName = "ep2.commentary.ac3",
+            fileSizeBytes = 40_000_000L,
+            qualityLabel = "ENG · AC3 2.0 · AC3 2.0 Commentary by Vince Gilligan"
+        )
+        val dts = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            kind = "audio",
+            lang = "eng",
+            telegramChatId = -1002L,
+            telegramMessageId = 21L,
+            fileId = 3,
+            uniqueFileId = "a2",
+            fileName = "ep2.dts.dts",
+            fileSizeBytes = 800_000_000L,
+            qualityLabel = "ENG · DTS 5.1"
+        )
+        val aac = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            kind = "audio",
+            lang = "eng",
+            telegramChatId = -1002L,
+            telegramMessageId = 22L,
+            fileId = 4,
+            uniqueFileId = "a3",
+            fileName = "ep2.aac.m4a",
+            fileSizeBytes = 120_000_000L,
+            qualityLabel = "ENG · AAC 5.1"
+        )
+        val hin = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            kind = "audio",
+            lang = "hin",
+            telegramChatId = -1002L,
+            telegramMessageId = 23L,
+            fileId = 5,
+            uniqueFileId = "a4",
+            fileName = "ep2.hin.ac3",
+            fileSizeBytes = 60_000_000L,
+            qualityLabel = "HIN · AC3 2.0"
+        )
+        val ep = MediaEpisodeEntity(
+            episodeKey = "tmdb:tv:1396|s1e2",
+            titleKey = "tmdb:tv:1396",
+            seasonNumber = 1,
+            episodeNumber = 2
+        )
+        val titleEntity = MediaTitleEntity(titleKey = "tmdb:tv:1396", mediaType = "show", title = "Breaking Bad")
+
+        // Default skips commentary even if it appears first in audioStreams
+        val epGroup = MediaEpisodeGroup(
+            episode = ep,
+            videoStreams = listOf(video),
+            audioStreams = listOf(commentary, dts, aac, hin),
+            subtitleStreams = emptyList(),
+            progress = null
+        )
+        val baseTitle = MediaTitleWithStreams(
+            title = titleEntity,
+            genres = emptyList(),
+            episodes = listOf(epGroup),
+            latestProgress = null
+        )
+        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(epGroup, baseTitle)?.audioStream?.telegramMessageId)
+            .isEqualTo(21L)
+
+        // Sticky track preference selects exact track even when sharing lang="eng"
+        val aacKey = VideoCatalogRepository.trackPreferenceKey(aac)
+        val epWithAacPref = epGroup.copy(
+            progress = MediaWatchProgressEntity(
+                episodeKey = ep.episodeKey,
+                titleKey = ep.titleKey,
+                seasonNumber = 1,
+                episodeNumber = 2,
+                preferredAudioLang = aacKey
+            )
+        )
+        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(epWithAacPref, baseTitle)?.audioStream?.telegramMessageId)
+            .isEqualTo(22L)
+
+        // Sticky commentary preference from previous episode matches commentary on next episode instead of DTS
+        val ep3Commentary = commentary.copy(
+            episodeKey = "tmdb:tv:1396|s1e3",
+            episodeNumber = 3,
+            telegramMessageId = 30L,
+            qualityLabel = "ENG · AC3 2.0 · AC3 2.0 Commentary by Cast"
+        )
+        val ep3Dts = dts.copy(episodeKey = "tmdb:tv:1396|s1e3", episodeNumber = 3, telegramMessageId = 31L)
+        val ep3Group = MediaEpisodeGroup(
+            episode = ep.copy(episodeKey = "tmdb:tv:1396|s1e3", episodeNumber = 3),
+            videoStreams = listOf(video.copy(episodeKey = "tmdb:tv:1396|s1e3", episodeNumber = 3)),
+            audioStreams = listOf(ep3Dts, ep3Commentary),
+            subtitleStreams = emptyList(),
+            progress = null
+        )
+        val titleWithCommentarySticky = baseTitle.copy(
+            latestProgress = MediaWatchProgressEntity(
+                episodeKey = ep.episodeKey,
+                titleKey = ep.titleKey,
+                seasonNumber = 1,
+                episodeNumber = 2,
+                preferredAudioLang = VideoCatalogRepository.trackPreferenceKey(commentary)
+            )
+        )
+        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(ep3Group, titleWithCommentarySticky)?.audioStream?.telegramMessageId)
+            .isEqualTo(30L)
+        assertThat(VideoCatalogRepository.formatAudioChipLabel(commentary))
+            .isEqualTo("ENG · AC3 2.0 Commentary by Vince Gilligan")
     }
 }

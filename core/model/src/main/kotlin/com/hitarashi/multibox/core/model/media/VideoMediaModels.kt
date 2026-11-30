@@ -97,6 +97,34 @@ data class MediaExternalIds(
     }
 }
 
+@Serializable
+enum class MediaExtraCategory(
+    val wireValue: String,
+    val displayLabel: String,
+    val pluralLabel: String
+) {
+    FEATURETTE("featurette", "Featurette", "Featurettes"),
+    DELETED_SCENE("deleted_scene", "Deleted Scene", "Deleted Scenes"),
+    INTERVIEW("interview", "Interview", "Interviews"),
+    BEHIND_THE_SCENES("behind_the_scenes", "Behind the Scenes", "Behind the Scenes"),
+    TRAILER("trailer", "Trailer", "Trailers"),
+    SHORT("short", "Short", "Shorts"),
+    GAG_REEL("gag_reel", "Gag Reel", "Gag Reels"),
+    OTHER("other", "Extra", "Extras");
+
+    companion object {
+        fun fromWire(raw: String?): MediaExtraCategory? =
+            entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+@Serializable
+data class MediaExtraInfo(
+    val category: MediaExtraCategory,
+    val name: String,
+    val id: String
+)
+
 data class ParsedMediaCaption(
     val type: VideoMediaType,
     val ids: MediaExternalIds,
@@ -113,19 +141,23 @@ data class ParsedMediaCaption(
     val langs: List<String> = emptyList(),
     val subs: List<String> = emptyList(),
     val group: String? = null,
-    val segments: List<MediaSegment> = emptyList()
+    val segments: List<MediaSegment> = emptyList(),
+    val extra: MediaExtraInfo? = null
 ) {
+    val isExtra: Boolean
+        get() = extra != null
+
     val effectiveSeason: Int
         get() = if (type == VideoMediaType.MOVIE) 0 else (season ?: 1).coerceAtLeast(0)
 
     val effectiveEpisode: Int
-        get() = if (type == VideoMediaType.MOVIE) 0 else (episode ?: 1).coerceAtLeast(0)
+        get() = if (type == VideoMediaType.MOVIE || extra != null) 0 else (episode ?: 1).coerceAtLeast(0)
 
     fun episodeKey(resolvedTitleKey: String): String =
-        if (type == VideoMediaType.MOVIE) {
-            "$resolvedTitleKey|movie"
-        } else {
-            "$resolvedTitleKey|s${effectiveSeason}e$effectiveEpisode"
+        when {
+            extra != null -> "$resolvedTitleKey|s${effectiveSeason}|extra|${extra.id}"
+            type == VideoMediaType.MOVIE -> "$resolvedTitleKey|movie"
+            else -> "$resolvedTitleKey|s${effectiveSeason}e$effectiveEpisode"
         }
 }
 
@@ -210,6 +242,7 @@ data class MediaSegment(
  * - Subtitle (.mks): `{"type":"anime","ids":{...},"s":1,"e":1,"kind":"sub","lang":"eng","group":"Judas","subs":["Signs-Songs","Full"]}`
  */
 object MediaStreamCaptionParser {
+    private val STILL_IMAGE_CODECS = setOf("mjpeg", "png", "webp", "bmp", "gif", "tiff")
     private val lenientJson = Json {
         isLenient = true
         ignoreUnknownKeys = true
@@ -243,8 +276,18 @@ object MediaStreamCaptionParser {
             ?: (obj["season"] as? JsonPrimitive)?.intOrNull
         val rawEpisode = (obj["e"] as? JsonPrimitive)?.intOrNull
             ?: (obj["episode"] as? JsonPrimitive)?.intOrNull
+        val extra = (obj["extra"] as? JsonObject)?.let { ext ->
+            val name = readString(ext, "name") ?: return@let null
+            val category = MediaExtraCategory.fromWire(readString(ext, "cat"))
+                ?: MediaExtraCategory.OTHER
+            val id = readString(ext, "id") ?: name.lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9]+"), "_")
+                .trim('_')
+                .ifEmpty { "extra" }
+            MediaExtraInfo(category = category, name = name, id = id)
+        }
 
-        if (type.isEpisodic && rawEpisode == null && rawSeason == null) {
+        if (type.isEpisodic && extra == null && rawEpisode == null && rawSeason == null) {
             return null
         }
 
@@ -252,6 +295,9 @@ object MediaStreamCaptionParser {
         val title = readString(obj, "title")
         val res = readString(obj, "res")
         val codec = readString(obj, "codec")?.lowercase(Locale.ROOT)
+        if (kind == MediaStreamKind.VIDEO && codec in STILL_IMAGE_CODECS) {
+            return null
+        }
         val bitDepth = (obj["bit"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
         val hdr = readString(obj, "hdr")
         val channels = readChannels(obj["ch"])
@@ -276,7 +322,8 @@ object MediaStreamCaptionParser {
             langs = langs,
             subs = subs,
             group = group,
-            segments = segments
+            segments = segments,
+            extra = extra
         )
     }
 

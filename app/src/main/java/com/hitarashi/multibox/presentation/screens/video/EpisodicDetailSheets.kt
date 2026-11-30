@@ -80,12 +80,15 @@ import coil.request.ImageRequest
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
+import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import java.io.File
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -111,6 +114,7 @@ fun EpisodicEpisodeDetailSheet(
     showTitle: String,
     episode: MediaEpisodeGroup,
     bundle: ResolvedPlaybackBundle?,
+    fallbackArtworkUrl: String? = null,
     isDownloaded: Boolean,
     downloadProgress: Float?,
     onToggleWatched: () -> Unit,
@@ -165,12 +169,21 @@ fun EpisodicEpisodeDetailSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "S%d:E%d - %s".format(
+                val subtitleText = if (ep.isExtra) {
+                    buildList {
+                        if (ep.seasonNumber > 0) add("Season ${ep.seasonNumber}")
+                        MediaExtraCategory.fromWire(ep.extraCategory)?.displayLabel?.let(::add)
+                        ep.episodeTitle?.takeIf { it.isNotBlank() }?.let(::add)
+                    }.joinToString(" · ")
+                } else {
+                    "S%d:E%d - %s".format(
                         ep.seasonNumber,
                         ep.episodeNumber,
                         ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
-                    ),
+                    )
+                }
+                Text(
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -186,8 +199,16 @@ fun EpisodicEpisodeDetailSheet(
                     .clip(AbsoluteSmoothCornerShape(18.dp, 60))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
-                val art = ep.stillUrl
-                if (!art.isNullOrBlank()) {
+                val art = remember(ep.stillUrl, ep.isExtra, fallbackArtworkUrl) {
+                    val still = ep.stillUrl?.takeIf { it.isNotBlank() }
+                    when {
+                        still != null && still.startsWith("/") -> File(still).takeIf { it.exists() }
+                        still != null -> still
+                        ep.isExtra -> fallbackArtworkUrl?.takeIf { it.isNotBlank() }
+                        else -> null
+                    }
+                }
+                if (art != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(art).crossfade(true).build(),
                         contentDescription = ep.episodeTitle,
@@ -265,12 +286,14 @@ fun EpisodicEpisodeDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                ReefinCircularAction(
-                    icon = Icons.Rounded.Check,
-                    label = "Watched",
-                    active = isWatched,
-                    onClick = onToggleWatched
-                )
+                if (!ep.isExtra) {
+                    ReefinCircularAction(
+                        icon = Icons.Rounded.Check,
+                        label = "Watched",
+                        active = isWatched,
+                        onClick = onToggleWatched
+                    )
+                }
                 ReefinCircularAction(
                     icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     label = "Favorite",
@@ -308,13 +331,13 @@ fun EpisodicEpisodeDetailSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            audioStreams.distinctBy { it.lang?.lowercase() ?: it.qualityLabel }.forEach { stream ->
-                                val key = stream.lang ?: stream.qualityLabel
+                            audioStreams.distinctBy { it.telegramMessageId }.forEach { stream ->
+                                val key = VideoCatalogRepository.trackPreferenceKey(stream)
                                 FilterChip(
                                     selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
-                                        (bundle?.audioStream?.lang != null && bundle.audioStream.lang == stream.lang),
+                                        (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang),
                                     onClick = { onSelectAudioLang(key) },
-                                    label = { Text(stream.qualityLabel) }
+                                    label = { Text(VideoCatalogRepository.formatAudioChipLabel(stream)) }
                                 )
                             }
                         }
@@ -327,10 +350,10 @@ fun EpisodicEpisodeDetailSheet(
                         ) {
                             FilterChip(
                                 selected = bundle?.subtitleStream == null,
-                                onClick = { onSelectSubLang("off") },
+                                onClick = { onSelectSubLang(VideoCatalogRepository.SUB_OFF_SENTINEL) },
                                 label = { Text("Off") }
                             )
-                            subStreams.forEach { stream ->
+                            subStreams.distinctBy { it.telegramMessageId }.forEach { stream ->
                                 val packGroup = stream.fontTitle?.takeIf {
                                     it.isNotBlank() && !it.contains("subs,", ignoreCase = true)
                                 }
@@ -339,10 +362,11 @@ fun EpisodicEpisodeDetailSheet(
                                 } else {
                                     stream.qualityLabel
                                 }
+                                val key = VideoCatalogRepository.trackPreferenceKey(stream)
                                 FilterChip(
                                     selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
                                         (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
-                                    onClick = { onSelectSubLang(stream.lang ?: "und") },
+                                    onClick = { onSelectSubLang(key) },
                                     label = { Text(chipLabel) }
                                 )
                             }
