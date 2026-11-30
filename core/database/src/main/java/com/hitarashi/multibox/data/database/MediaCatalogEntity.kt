@@ -158,6 +158,8 @@ data class TelegramMediaStreamEntity(
     val height: Int = 0,
     @ColumnInfo(name = "quality_label")
     val qualityLabel: String = "",
+    @ColumnInfo(name = "segments_json", defaultValue = "")
+    val segmentsJson: String = "",
     @ColumnInfo(name = "local_path")
     val localPath: String? = null,
     @ColumnInfo(name = "date_epoch_sec")

@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Speed
+import com.hitarashi.multibox.core.model.media.MediaSegment
+import com.hitarashi.multibox.core.model.media.MediaSegmentKind
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import java.util.Date
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -717,6 +719,68 @@ private val SKIPPABLE_CHAPTER_REGEX = Regex(
 fun isSkippableChapter(title: String): Boolean =
     SKIPPABLE_CHAPTER_REGEX.containsMatchIn(title)
 
+data class VideoSkipAction(
+    val label: String,
+    val seekToMs: Long? = null,
+    val advanceToNextEpisode: Boolean = false
+)
+
+fun mergeChaptersAndSegments(
+    chapters: List<VideoChapter>,
+    segments: List<MediaSegment>
+): List<VideoChapter> {
+    if (segments.isEmpty()) return chapters
+    if (chapters.isEmpty()) {
+        return segments.map {
+            VideoChapter(title = it.type.displayLabel, startTimeMs = it.startMs, endTimeMs = it.endMs)
+        }
+    }
+    val merged = ArrayList<VideoChapter>(chapters.size + segments.size)
+    merged.addAll(chapters)
+    for (seg in segments) {
+        val dup = chapters.any { kotlin.math.abs(it.startTimeMs - seg.startMs) < 3_000L }
+        if (!dup) {
+            merged.add(VideoChapter(title = seg.type.displayLabel, startTimeMs = seg.startMs, endTimeMs = seg.endMs))
+        }
+    }
+    return merged.sortedBy { it.startTimeMs }
+}
+
+fun resolveVideoSkipAction(
+    segments: List<MediaSegment>,
+    activeChapter: VideoChapter?,
+    activeChapterEndMs: Long,
+    currentPosMs: Long,
+    durationMs: Long,
+    hasNextEpisode: Boolean
+): VideoSkipAction? {
+    val activeSeg = segments.firstOrNull { seg ->
+        seg.type.isSkippable &&
+            currentPosMs >= seg.startMs &&
+            currentPosMs < seg.endMs &&
+            seg.endMs > currentPosMs + 1_000L
+    }
+    if (activeSeg != null) {
+        val hasPostCreditsAfter = segments.any {
+            it.type == MediaSegmentKind.POST && it.startMs >= activeSeg.endMs - 2_000L
+        }
+        val reachesEnd = durationMs > 0L && activeSeg.endMs >= durationMs - 2_000L
+        if (hasNextEpisode && reachesEnd && !hasPostCreditsAfter &&
+            (activeSeg.type == MediaSegmentKind.ED ||
+                activeSeg.type == MediaSegmentKind.CREDITS ||
+                activeSeg.type == MediaSegmentKind.PREVIEW)
+        ) {
+            return VideoSkipAction(label = "Next Episode", advanceToNextEpisode = true)
+        }
+        return VideoSkipAction(label = "Skip ${activeSeg.type.displayLabel}", seekToMs = activeSeg.endMs)
+    }
+
+    if (activeChapter != null && isSkippableChapter(activeChapter.title) && activeChapterEndMs > currentPosMs + 1_000L) {
+        return VideoSkipAction(label = "Skip ${activeChapter.title}", seekToMs = activeChapterEndMs)
+    }
+    return null
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 fun extractChaptersFromTracks(tracks: Tracks): List<VideoChapter> {
     val chapters = ArrayList<VideoChapter>()
@@ -746,19 +810,34 @@ fun extractChaptersFromTracks(tracks: Tracks): List<VideoChapter> {
 }
 
 /**
- * Subtle vertical boundary markers aligned over the seekbar for container chapters.
+ * Subtle vertical boundary markers & segment highlights aligned over the seekbar.
  */
 @Composable
 fun ChapterSeekBarTicks(
     chapters: List<VideoChapter>,
     durationMs: Long,
+    segments: List<MediaSegment> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    if (chapters.isEmpty() || durationMs <= 0L) return
+    if ((chapters.isEmpty() && segments.isEmpty()) || durationMs <= 0L) return
+    val segmentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
     Canvas(modifier = modifier.padding(horizontal = 10.dp)) {
         val centerY = size.height / 2f
         val halfTickHeight = 5.dp.toPx()
         val strokePx = 2.dp.toPx()
+        segments.forEach { seg ->
+            val startFrac = (seg.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            val endFrac = (seg.endMs.toFloat() / durationMs.toFloat()).coerceIn(startFrac, 1f)
+            if (endFrac > startFrac) {
+                drawLine(
+                    color = segmentColor,
+                    start = Offset(size.width * startFrac, centerY),
+                    end = Offset(size.width * endFrac, centerY),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
         chapters.forEach { chapter ->
             if (chapter.startTimeMs <= 0L || chapter.startTimeMs >= durationMs) return@forEach
             val fraction = (chapter.startTimeMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)

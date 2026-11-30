@@ -6,6 +6,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
 import com.hitarashi.multibox.core.model.media.ParsedMediaCaption
@@ -641,6 +642,11 @@ class VideoCatalogRepository @Inject constructor(
                 width = msg.width,
                 height = msg.height,
                 qualityLabel = deriveQualityLabel(parsed, msg.height, msg.fileName),
+                segmentsJson = if (parsed.kind == MediaStreamKind.VIDEO) {
+                    MediaSegment.encodeList(parsed.segments)
+                } else {
+                    ""
+                },
                 localPath = existingLocalPaths[msg.chatId to msg.messageId],
                 dateEpochSec = msg.dateEpochSec
             )

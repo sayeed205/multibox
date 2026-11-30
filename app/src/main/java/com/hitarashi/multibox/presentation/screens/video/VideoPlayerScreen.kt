@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -100,6 +101,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.presentation.components.LocalMaterialTheme
 import com.hitarashi.multibox.presentation.components.WavySliderExpressive
@@ -379,24 +381,44 @@ fun VideoPlayerScreen(
         }
     }
 
-    val activeChapter = remember(chapters, currentPosMs) {
-        chapters.lastOrNull { chapter ->
+    val captionSegments = remember(uiState.bundle?.videoStream?.segmentsJson) {
+        MediaSegment.decodeList(uiState.bundle?.videoStream?.segmentsJson)
+    }
+    val effectiveChapters = remember(chapters, captionSegments) {
+        mergeChaptersAndSegments(chapters, captionSegments)
+    }
+    val activeChapter = remember(effectiveChapters, currentPosMs) {
+        effectiveChapters.lastOrNull { chapter ->
             currentPosMs >= chapter.startTimeMs &&
                 (chapter.endTimeMs <= chapter.startTimeMs || currentPosMs < chapter.endTimeMs)
         }
     }
-    val activeChapterEndMs = remember(chapters, activeChapter, durationMs) {
+    val activeChapterEndMs = remember(effectiveChapters, activeChapter, durationMs) {
         val current = activeChapter ?: return@remember 0L
         if (current.endTimeMs > current.startTimeMs) {
             current.endTimeMs
         } else {
-            val idx = chapters.indexOf(current)
-            chapters.getOrNull(idx + 1)?.startTimeMs ?: durationMs
+            val idx = effectiveChapters.indexOf(current)
+            effectiveChapters.getOrNull(idx + 1)?.startTimeMs ?: durationMs
         }
     }
-    val canSkipChapter = activeChapter != null &&
-        isSkippableChapter(activeChapter.title) &&
-        activeChapterEndMs > currentPosMs + 1_000L
+    val skipAction = remember(
+        captionSegments,
+        activeChapter,
+        activeChapterEndMs,
+        currentPosMs,
+        durationMs,
+        uiState.nextEpisode
+    ) {
+        resolveVideoSkipAction(
+            segments = captionSegments,
+            activeChapter = activeChapter,
+            activeChapterEndMs = activeChapterEndMs,
+            currentPosMs = currentPosMs,
+            durationMs = durationMs,
+            hasNextEpisode = uiState.nextEpisode != null
+        )
+    }
 
     val subtitleTextFractions = remember { floatArrayOf(0.044f, 0.056f, 0.070f) }
 
@@ -714,7 +736,7 @@ fun VideoPlayerScreen(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (chapters.isNotEmpty()) {
+                            if (effectiveChapters.isNotEmpty()) {
                                 IconButton(
                                     onClick = { showChaptersSheet = true },
                                     modifier = Modifier.size(40.dp)
@@ -764,7 +786,7 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Bottom Reefin Dock: Skip pill -> Wavy Seekbar -> [Time & ±10s] | [Prev | Play/Pause | Next] | [Video | Speed | Audio | Sub]
+                // Bottom Reefin Dock: Wavy Seekbar -> [Time & ±10s] | [Prev | Play/Pause | Next] | [Video | Speed | Audio | Sub]
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -778,26 +800,7 @@ fun VideoPlayerScreen(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val skipChapterTitle = activeChapter?.title?.takeIf { canSkipChapter }
-                    if (skipChapterTitle != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            PlayerHudPill(
-                                label = "Skip $skipChapterTitle",
-                                icon = Icons.Rounded.FastForward,
-                                highlighted = true,
-                                onClick = {
-                                    val target = activeChapterEndMs.coerceAtMost(exoPlayer.duration.coerceAtLeast(activeChapterEndMs))
-                                    exoPlayer.seekTo(target)
-                                    currentPosMs = target
-                                }
-                            )
-                        }
-                    }
-
-                    // Full-width Reefin wavy progress bar with subtle chapter ticks
+                    // Full-width Reefin wavy progress bar with chapter ticks & segment highlights
                     val safeDurationFloat = durationMs.coerceAtLeast(1L).toFloat()
                     Box(
                         modifier = Modifier
@@ -829,8 +832,9 @@ fun VideoPlayerScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         ChapterSeekBarTicks(
-                            chapters = chapters,
+                            chapters = effectiveChapters,
                             durationMs = durationMs,
+                            segments = captionSegments,
                             modifier = Modifier.matchParentSize()
                         )
                     }
@@ -1008,6 +1012,42 @@ fun VideoPlayerScreen(
             }
         }
 
+        // Always-accessible floating Skip Segment / Skip Chapter pill (glides above bottom dock when HUD is shown)
+        val anySheetOpen = showQualitySheet || showSpeedSheet || showAudioSheet || showSubtitleSheet || showChaptersSheet
+        val skipBottomPadding by animateDpAsState(
+            targetValue = if (showControls) 128.dp else 24.dp,
+            label = "skipPillBottom"
+        )
+        AnimatedVisibility(
+            visible = !isLocked && !anySheetOpen && skipAction != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .safeDrawingPadding()
+                .padding(end = 20.dp, bottom = skipBottomPadding)
+        ) {
+            skipAction?.let { action ->
+                PlayerHudPill(
+                    label = action.label,
+                    icon = Icons.Rounded.FastForward,
+                    highlighted = true,
+                    onClick = {
+                        val nextEp = uiState.nextEpisode
+                        if (action.advanceToNextEpisode && nextEp != null) {
+                            viewModel.persistProgress(durationMs, durationMs)
+                            viewModel.loadEpisode(nextEp.episode.episodeKey)
+                        } else if (action.seekToMs != null) {
+                            val dur = exoPlayer.duration.coerceAtLeast(action.seekToMs)
+                            val target = action.seekToMs.coerceAtMost(dur)
+                            exoPlayer.seekTo(target)
+                            currentPosMs = target
+                        }
+                    }
+                )
+            }
+        }
+
         if (showQualitySheet && epGroup != null && activeBundle != null) {
             VideoQualityPickerSheet(
                 streams = epGroup.videoStreams,
@@ -1091,9 +1131,9 @@ fun VideoPlayerScreen(
             )
         }
 
-        if (showChaptersSheet && chapters.isNotEmpty()) {
+        if (showChaptersSheet && effectiveChapters.isNotEmpty()) {
             VideoChaptersSheet(
-                chapters = chapters,
+                chapters = effectiveChapters,
                 activeChapter = activeChapter,
                 onSelectChapter = { chapter ->
                     exoPlayer.seekTo(chapter.startTimeMs)

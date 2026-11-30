@@ -1,11 +1,13 @@
 package com.hitarashi.multibox.core.model.media
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.Locale
 
@@ -110,7 +112,8 @@ data class ParsedMediaCaption(
     val channels: String? = null,
     val langs: List<String> = emptyList(),
     val subs: List<String> = emptyList(),
-    val group: String? = null
+    val group: String? = null,
+    val segments: List<MediaSegment> = emptyList()
 ) {
     val effectiveSeason: Int
         get() = if (type == VideoMediaType.MOVIE) 0 else (season ?: 1).coerceAtLeast(0)
@@ -155,6 +158,50 @@ data class MediaProviderRating(
     val voteCount: Int? = null,
     val pageUrl: String? = null
 )
+
+@Serializable
+enum class MediaSegmentKind(val wireValue: String, val displayLabel: String) {
+    OP("op", "Intro"),
+    ED("ed", "Outro"),
+    RECAP("recap", "Recap"),
+    PREVIEW("preview", "Preview"),
+    CREDITS("credits", "Credits"),
+    POST("post", "Post-Credits");
+
+    val isSkippable: Boolean
+        get() = this != POST
+
+    companion object {
+        fun fromWire(raw: String?): MediaSegmentKind? =
+            entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+@Serializable
+data class MediaSegment(
+    val type: MediaSegmentKind,
+    val startSec: Float,
+    val endSec: Float
+) {
+    val startMs: Long get() = (startSec * 1000f).toLong().coerceAtLeast(0L)
+    val endMs: Long get() = (endSec * 1000f).toLong().coerceAtLeast(startMs)
+
+    companion object {
+        private val codecJson = Json { ignoreUnknownKeys = true }
+
+        fun encodeList(segments: List<MediaSegment>): String =
+            if (segments.isEmpty()) "" else codecJson.encodeToString(segments)
+
+        fun decodeList(raw: String?): List<MediaSegment> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                codecJson.decodeFromString<List<MediaSegment>>(raw)
+                    .filter { it.startSec.isFinite() && it.endSec.isFinite() && it.startSec >= 0f && it.endSec > it.startSec }
+                    .sortedBy { it.startSec }
+            }.getOrDefault(emptyList())
+        }
+    }
+}
 
 /**
  * Parses compact JSON captions attached to Telegram split-media uploads:
@@ -211,6 +258,7 @@ object MediaStreamCaptionParser {
         val langs = readStringList(obj["langs"]).map { it.lowercase(Locale.ROOT) }.distinct()
         val subs = readStringList(obj["subs"])
         val group = readString(obj, "group")
+        val segments = if (kind == MediaStreamKind.VIDEO) readSegments(obj["seg"]) else emptyList()
 
         return ParsedMediaCaption(
             type = type,
@@ -227,8 +275,22 @@ object MediaStreamCaptionParser {
             channels = channels,
             langs = langs,
             subs = subs,
-            group = group
+            group = group,
+            segments = segments
         )
+    }
+
+    private fun readSegments(element: kotlinx.serialization.json.JsonElement?): List<MediaSegment> {
+        val obj = element as? JsonObject ?: return emptyList()
+        return obj.entries.mapNotNull { (key, value) ->
+            val segType = MediaSegmentKind.fromWire(key) ?: return@mapNotNull null
+            val arr = value as? JsonArray ?: return@mapNotNull null
+            if (arr.size < 2) return@mapNotNull null
+            val start = (arr[0] as? JsonPrimitive)?.floatOrNull ?: return@mapNotNull null
+            val end = (arr[1] as? JsonPrimitive)?.floatOrNull ?: return@mapNotNull null
+            if (!start.isFinite() || !end.isFinite() || start < 0f || end <= start) return@mapNotNull null
+            MediaSegment(type = segType, startSec = start, endSec = end)
+        }.sortedBy { it.startSec }
     }
 
     private fun readString(obj: JsonObject, key: String): String? =

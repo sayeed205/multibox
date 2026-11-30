@@ -74,4 +74,34 @@ class VideoMediaModelsTest {
         assertThat(s.subs).containsExactly("ENG: Signs-Songs", "BN: Full").inOrder()
         assertThat(s.group).isEqualTo("Judas")
     }
+
+    @Test
+    fun `parses segment timestamps only on video captions and roundtrips json`() {
+        val videoCap = """{"type":"anime","ids":{"anilist":16498,"mal":25777},"s":2,"e":1,"kind":"video","res":"1080p","codec":"hevc","seg":{"recap":[18.2,108.2],"op":[167.7,257.7],"ed":[1430,1461]}}"""
+        val movieCap = """{"type":"movie","ids":{"imdb":"tt0816692"},"kind":"video","res":"1080p","seg":{"credits":[9839.8,10144.2],"post":[10150,10200],"bogus":[50,10]}}"""
+        val audioCap = """{"type":"anime","ids":{"anilist":16498},"s":2,"e":1,"kind":"audio","lang":"jpn","seg":{"op":[10,90]}}"""
+
+        val v = MediaStreamCaptionParser.parse(videoCap)!!
+        assertThat(v.segments.map { it.type }).containsExactly(
+            MediaSegmentKind.RECAP,
+            MediaSegmentKind.OP,
+            MediaSegmentKind.ED
+        ).inOrder()
+        assertThat(v.segments[1].startMs).isEqualTo(167_700L)
+        assertThat(v.segments[1].endMs).isEqualTo(257_700L)
+
+        val encoded = MediaSegment.encodeList(v.segments)
+        assertThat(MediaSegment.decodeList(encoded)).isEqualTo(v.segments)
+
+        val m = MediaStreamCaptionParser.parse(movieCap)!!
+        assertThat(m.segments.map { it.type }).containsExactly(
+            MediaSegmentKind.CREDITS,
+            MediaSegmentKind.POST
+        ).inOrder()
+        assertThat(MediaSegmentKind.CREDITS.isSkippable).isTrue()
+        assertThat(MediaSegmentKind.POST.isSkippable).isFalse()
+
+        val a = MediaStreamCaptionParser.parse(audioCap)!!
+        assertThat(a.segments).isEmpty()
+    }
 }
