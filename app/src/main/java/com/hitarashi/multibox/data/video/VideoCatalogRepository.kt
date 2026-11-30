@@ -47,6 +47,16 @@ data class VideoSyncReport(
     val removedStreams: Int = 0
 )
 
+data class VideoPostNotificationSummary(
+    val title: String,
+    val body: String,
+    val largeIconUrl: String?,
+    val bigPictureUrl: String?,
+    val titleKey: String? = null,
+    val episodeKey: String? = null,
+    val isMovie: Boolean = false
+)
+
 data class ResolvedPlaybackBundle(
     val episodeKey: String,
     val videoStream: TelegramMediaStreamEntity,
@@ -695,6 +705,127 @@ class VideoCatalogRepository @Inject constructor(
         List(arr.length()) { idx -> arr.optString(idx) }.filter { it.isNotBlank() }
     }.getOrDefault(emptyList())
 
+    suspend fun resolveNotificationSummary(
+        chatId: Long,
+        messageId: Long,
+        rawCaption: String?,
+        fileName: String?
+    ): VideoPostNotificationSummary? = withContext(Dispatchers.IO) {
+        val stream = mediaCatalogDao.getStreamsByMessages(chatId, listOf(messageId)).firstOrNull()
+        val parsed = MediaStreamCaptionParser.parse(rawCaption)
+        if (stream == null && parsed == null) return@withContext null
+
+        val titleEntity = when {
+            stream?.titleKey != null -> mediaCatalogDao.getTitleByKey(stream.titleKey)
+            parsed != null -> {
+                val tokens = parsed.ids.lookupTokens(parsed.type).toSet()
+                mediaCatalogDao.getAllTitles().firstOrNull { entity ->
+                    entity.lookupTokensCsv
+                        .split(TOKEN_DELIM)
+                        .any { it.isNotBlank() && it in tokens }
+                }
+            }
+            else -> null
+        }
+        val resolvedTitleKey = stream?.titleKey ?: titleEntity?.titleKey
+        val resolvedEpisodeKey = stream?.episodeKey ?: resolvedTitleKey?.let { parsed?.episodeKey(it) }
+        val isMovie = (parsed?.type == VideoMediaType.MOVIE) ||
+            (stream?.mediaType == VideoMediaType.MOVIE.wireValue)
+        val season = stream?.seasonNumber ?: parsed?.effectiveSeason
+        val episode = stream?.episodeNumber ?: parsed?.effectiveEpisode
+        val episodeTag = if (!isMovie && season != null && episode != null && (season > 0 || episode > 0)) {
+            "S%02dE%02d".format(Locale.ROOT, season, episode)
+        } else {
+            null
+        }
+        val mediaName = titleEntity?.title?.takeIf { it.isNotBlank() }
+            ?: cleanNotificationTitle(fileName, titleEntity?.titleKey)
+        val notificationTitle = listOfNotNull(mediaName, episodeTag).joinToString(" · ")
+            .ifBlank { episodeTag ?: "New media added" }
+
+        val streamDetails = parsed?.let {
+            deriveNotificationTrackSummary(it, stream?.height ?: 0, fileName.orEmpty())
+        } ?: stream?.qualityLabel?.takeIf { it.isNotBlank() }
+            ?: "New ${stream?.kind ?: "track"}"
+
+        val segmentSummary = parsed?.segments
+            ?.takeIf { parsed.kind == MediaStreamKind.VIDEO && it.isNotEmpty() }
+            ?.joinToString(", ") { it.type.displayLabel }
+        val body = listOfNotNull(streamDetails, segmentSummary).joinToString(" · ")
+
+        VideoPostNotificationSummary(
+            title = notificationTitle,
+            body = body,
+            largeIconUrl = titleEntity?.posterUrl ?: titleEntity?.thumbUrl ?: titleEntity?.backdropUrl,
+            bigPictureUrl = titleEntity?.backdropUrl ?: titleEntity?.thumbUrl ?: titleEntity?.posterUrl,
+            titleKey = resolvedTitleKey,
+            episodeKey = resolvedEpisodeKey,
+            isMovie = isMovie
+        )
+    }
+
+    private fun cleanNotificationTitle(rawFileName: String?, titleKey: String?): String {
+        val cleaned = rawFileName.orEmpty()
+            .substringBeforeLast('.')
+            .replace(Regex("""^\[[^\]]+]\s*"""), "")
+            .replace(Regex("""[._ ](?:S\d{1,2}E\d{1,3}|S\d{1,2}\b|19\d{2}|20\d{2}|2160p|1080p|720p).*$""", RegexOption.IGNORE_CASE), "")
+            .replace('_', ' ')
+            .replace('.', ' ')
+            .trim()
+        return cleaned.ifBlank { titleKey.orEmpty() }
+    }
+
+    private fun deriveNotificationTrackSummary(
+        parsed: ParsedMediaCaption,
+        height: Int,
+        fileName: String
+    ): String {
+        val langFull = prettyLanguageName(parsed.lang)
+        return when (parsed.kind) {
+            MediaStreamKind.VIDEO -> deriveQualityLabel(parsed, height, fileName)
+            MediaStreamKind.AUDIO -> {
+                val codec = prettyCodecName(parsed.codec)
+                    ?: fileName.substringAfterLast('.', "").uppercase(Locale.ROOT).takeIf { it.isNotBlank() }
+                val formatSpec = listOfNotNull(codec, parsed.channels).joinToString(" ")
+                    .takeIf { it.isNotBlank() }
+                listOfNotNull(langFull, formatSpec, parsed.title, parsed.group)
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifBlank { "Audio" }
+            }
+            MediaStreamKind.SUBTITLE -> {
+                val langsList = (if (parsed.langs.isNotEmpty()) parsed.langs else listOfNotNull(parsed.lang))
+                    .mapNotNull(::prettyLanguageName)
+                    .distinct()
+                val langsPart = langsList.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                val singleLang = langsList.size <= 1
+                val subNames = parsed.subs.map { entry ->
+                    if (singleLang) entry.substringAfter(": ", entry).trim() else entry.trim()
+                }.filter { it.isNotBlank() }
+                val subsSummary = when {
+                    subNames.isNotEmpty() && subNames.size <= 3 -> subNames.joinToString(", ")
+                    subNames.isNotEmpty() -> "${subNames.take(3).joinToString(", ")} (+${subNames.size - 3})"
+                    else -> parsed.title?.takeUnless {
+                        Regex("""\d+\s+subs,\s+\d+\s+fonts""", RegexOption.IGNORE_CASE).matches(it)
+                    }
+                }
+                listOfNotNull(langsPart, subsSummary, parsed.group)
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifBlank { deriveQualityLabel(parsed, height, fileName) }
+            }
+        }
+    }
+
+    private fun prettyLanguageName(code: String?): String? {
+        val norm = code?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() && it != "und" }
+            ?: return null
+        return LANGUAGE_DISPLAY_NAMES[norm]
+            ?: Locale.forLanguageTag(norm).getDisplayLanguage(Locale.ENGLISH)
+                .takeIf { it.isNotBlank() && !it.equals(norm, ignoreCase = true) }
+            ?: norm.uppercase(Locale.ROOT)
+    }
+
     private fun deriveFallbackTitle(fileName: String, titleKey: String): String {
         val base = fileName.substringBeforeLast('.').replace('_', ' ').trim()
         return base.takeIf { it.isNotBlank() } ?: titleKey
@@ -796,5 +927,20 @@ class VideoCatalogRepository @Inject constructor(
         private const val WATCHED_THRESHOLD_RATIO = 0.90f
         const val SUB_OFF_SENTINEL = "off"
         private val catalogJson = Json { ignoreUnknownKeys = true }
+        private val LANGUAGE_DISPLAY_NAMES = mapOf(
+            "jpn" to "Japanese", "ja" to "Japanese",
+            "eng" to "English", "en" to "English", "enm" to "English",
+            "spa" to "Spanish", "es" to "Spanish",
+            "por" to "Portuguese", "pt" to "Portuguese",
+            "fra" to "French", "fre" to "French", "fr" to "French",
+            "deu" to "German", "ger" to "German", "de" to "German",
+            "ita" to "Italian", "it" to "Italian",
+            "rus" to "Russian", "ru" to "Russian",
+            "ara" to "Arabic", "ar" to "Arabic",
+            "kor" to "Korean", "ko" to "Korean",
+            "zho" to "Chinese", "chi" to "Chinese", "zh" to "Chinese",
+            "ben" to "Bengali", "bn" to "Bengali",
+            "hin" to "Hindi", "hi" to "Hindi"
+        )
     }
 }

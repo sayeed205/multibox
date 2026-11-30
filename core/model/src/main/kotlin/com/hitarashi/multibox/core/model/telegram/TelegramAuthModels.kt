@@ -203,7 +203,9 @@ data class TelegramAssignedChannel(
 data class TelegramIncomingChannelMessage(
     val chatId: Long,
     val messageId: Long,
-    val previewText: String
+    val previewText: String,
+    val rawCaption: String? = null,
+    val fileName: String? = null
 )
 
 /**

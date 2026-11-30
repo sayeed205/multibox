@@ -91,6 +91,7 @@ class MultiboxApplication : Application(), ImageLoaderFactory, Configuration.Pro
             libraryStateHolder.get().restoreAfterTrimIfNeeded()
             m3uSyncCoordinator.get().onAppForeground()
             advancedPerformanceDiagnosticsController.get().onAppForeground()
+            telegramChannelNotificationCoordinator.get().onAppForeground()
             // Gives songs cut off by an interrupted tag save (a failed write-back, or the app
             // being killed mid-write) their edited audio back, and lists the ones the app can no
             // longer write to so the player can ask the user for access.
@@ -104,6 +105,7 @@ class MultiboxApplication : Application(), ImageLoaderFactory, Configuration.Pro
 
         override fun onStop(owner: LifecycleOwner) {
             advancedPerformanceDiagnosticsController.get().onAppBackground()
+            telegramChannelNotificationCoordinator.get().onAppBackground()
         }
     }
 

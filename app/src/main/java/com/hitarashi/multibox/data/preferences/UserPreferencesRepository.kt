@@ -255,6 +255,7 @@ constructor(
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
         val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
         val TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED = booleanPreferencesKey("telegram_live_profile_music_enabled")
+        val TELEGRAM_BACKGROUND_MONITOR_ENABLED = booleanPreferencesKey("telegram_background_monitor_enabled")
         val OFFLINE_MODE_ENABLED = booleanPreferencesKey("offline_mode_enabled")
         val STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
         val AUTO_DOWNLOAD_LIKED_ENABLED = booleanPreferencesKey("auto_download_liked_enabled")
@@ -821,6 +822,17 @@ constructor(
     suspend fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED] = enabled
+        }
+    }
+
+    val telegramBackgroundMonitorEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_BACKGROUND_MONITOR_ENABLED] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setTelegramBackgroundMonitorEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_BACKGROUND_MONITOR_ENABLED] = enabled
         }
     }
 

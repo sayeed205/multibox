@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val _pendingDeepLinkRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     /** Flips when the system splash view is removed; MultiboxSplash starts animating then. */
     private val systemSplashGone = mutableStateOf(false)
@@ -522,6 +523,32 @@ class MainActivity : ComponentActivity() {
                 intent.action = null
             }
 
+            intent.action == MainActivityIntentContract.ACTION_OPEN_VIDEO_DETAIL -> {
+                val titleKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_TITLE_KEY)
+                val episodeKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY)
+                if (!titleKey.isNullOrBlank()) {
+                    _pendingDeepLinkRoute.value = Screen.VideoDetail.createRoute(titleKey, episodeKey)
+                }
+                intent.action = null
+            }
+
+            intent.action == MainActivityIntentContract.ACTION_PLAY_VIDEO -> {
+                val titleKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_TITLE_KEY)
+                val episodeKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY)
+                if (!titleKey.isNullOrBlank() && !episodeKey.isNullOrBlank()) {
+                    _pendingDeepLinkRoute.value = Screen.VideoPlayer.createRoute(titleKey, episodeKey)
+                }
+                intent.action = null
+            }
+
+            intent.action == MainActivityIntentContract.ACTION_OPEN_ALBUM -> {
+                val albumId = intent.getLongExtra(MainActivityIntentContract.EXTRA_ALBUM_ID, 0L)
+                if (albumId != 0L) {
+                    _pendingDeepLinkRoute.value = Screen.AlbumDetail.createRoute(albumId)
+                }
+                intent.action = null
+            }
+
             intent.getBooleanExtra("ACTION_SHOW_PLAYER", false) -> {
                 playerViewModel.showPlayer()
             }
@@ -551,6 +578,7 @@ class MainActivity : ComponentActivity() {
             }
             
             intent.action == "com.hitarashi.multibox.ACTION_PLAY_SONG" -> {
+                val shouldOpenPlayer = intent.getBooleanExtra("ACTION_SHOW_PLAYER", false)
                 intent.getStringExtra("song_id")?.let { songId ->
                     lifecycleScope.launch {
                         val song = playerViewModel.observeSongs(listOf(songId))
@@ -558,6 +586,9 @@ class MainActivity : ComponentActivity() {
                             ?.firstOrNull()
                         if (song != null) {
                             playerViewModel.playSong(song)
+                            if (shouldOpenPlayer) {
+                                playerViewModel.showPlayer()
+                            }
                         }
                     }
                 }
@@ -695,6 +726,19 @@ class MainActivity : ComponentActivity() {
                 delay(100)
             }
             _pendingUpdatesNavigation.value = false
+        }
+
+        val pendingDeepLink by _pendingDeepLinkRoute.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingDeepLink) {
+            val route = pendingDeepLink ?: return@LaunchedEffect
+            repeat(50) {
+                if (navController.navigateSafely(route)) {
+                    _pendingDeepLinkRoute.value = null
+                    return@LaunchedEffect
+                }
+                delay(100)
+            }
+            _pendingDeepLinkRoute.value = null
         }
 
         var canShowLoadingIndicator by remember { mutableStateOf(false) }

@@ -2,10 +2,13 @@
 
 package com.hitarashi.multibox.presentation.screens.video
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -914,6 +917,7 @@ fun EpisodicEpisodeRow(
     episode: MediaEpisodeGroup,
     isDownloaded: Boolean = false,
     downloadProgress: Float? = null,
+    isHighlighted: Boolean = false,
     onEpisodeClick: () -> Unit,
     onToggleWatched: () -> Unit,
     modifier: Modifier = Modifier
@@ -924,12 +928,46 @@ fun EpisodicEpisodeRow(
     val formattedDate = remember(ep.airDate) { formatEpisodicDate(ep.airDate) }
     val ratingText = ep.rating?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f", it) }
 
+    val rowContainerColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "epRowBg"
+    )
+    val rowBorderColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "epRowBorder"
+    )
+    val isDark = com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme.current
+    val thumbOutlineColor = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
+
+    // Concentric radius: 18dp outer - 6dp padding = 12dp inner thumbnail radius
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+            .clip(AbsoluteSmoothCornerShape(18.dp, 60))
+            .background(rowContainerColor)
+            .then(
+                if (isHighlighted) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = rowBorderColor,
+                        shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onEpisodeClick)
-            .padding(vertical = 4.dp),
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -938,6 +976,7 @@ fun EpisodicEpisodeRow(
                 .aspectRatio(1.77f)
                 .clip(AbsoluteSmoothCornerShape(12.dp, 60))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(0.8.dp, thumbOutlineColor, AbsoluteSmoothCornerShape(12.dp, 60))
         ) {
             if (!ep.stillUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -1008,6 +1047,20 @@ fun EpisodicEpisodeRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (isHighlighted) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = "New upload",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
             Text(
                 text = "S%d:E%d - %s".format(
                     ep.seasonNumber,
@@ -1041,7 +1094,7 @@ fun EpisodicEpisodeRow(
                             )
                             Text(
                                 text = ratingText,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1059,7 +1112,7 @@ fun EpisodicEpisodeRow(
                             text = metaParts.joinToString(" • "),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1067,7 +1120,7 @@ fun EpisodicEpisodeRow(
             }
         }
 
-        IconButton(onClick = onToggleWatched, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onToggleWatched, modifier = Modifier.size(44.dp)) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = if (isWatched) "Mark unwatched" else "Mark watched",

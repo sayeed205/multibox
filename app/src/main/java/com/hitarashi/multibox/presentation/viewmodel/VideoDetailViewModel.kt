@@ -38,7 +38,8 @@ data class VideoDetailUiState(
     val primaryBundle: ResolvedPlaybackBundle? = null,
     val isRefreshingMetadata: Boolean = false,
     val downloadStates: Map<TelegramVideoStreamKey, VideoDownloadState> = emptyMap(),
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val highlightedEpisodeKey: String? = null
 )
 
 @HiltViewModel
@@ -50,7 +51,12 @@ class VideoDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val titleKey: String = Uri.decode(savedStateHandle.get<String>("titleKey").orEmpty())
+    private val initialHighlightEpisodeKey: String? = savedStateHandle
+        .get<String>("highlightKey")
+        ?.let(Uri::decode)
+        ?.takeIf { it.isNotBlank() }
     private val selectedSeasonFlow = MutableStateFlow<Int?>(null)
+    private val highlightedEpisodeKeyFlow = MutableStateFlow(initialHighlightEpisodeKey)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
 
@@ -80,25 +86,35 @@ class VideoDetailViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<VideoDetailUiState> = combine(
-        videoCatalogRepository.observeTitle(titleKey),
-        selectedSeasonFlow,
+        combine(
+            videoCatalogRepository.observeTitle(titleKey),
+            selectedSeasonFlow,
+            highlightedEpisodeKeyFlow
+        ) { media, explicitSeason, highlightedKey ->
+            Triple(media, explicitSeason, highlightedKey)
+        },
         isRefreshingFlow,
         videoDownloadManager.downloadStates,
         statusMessageFlow
-    ) { media, explicitSeason, isRefreshing, dlStates, statusMsg ->
+    ) { (media, explicitSeason, highlightedKey), isRefreshing, dlStates, statusMsg ->
         if (media == null) {
             return@combine VideoDetailUiState(
                 titleKey = titleKey,
                 isRefreshingMetadata = isRefreshing,
                 downloadStates = dlStates,
-                statusMessage = statusMsg
+                statusMessage = statusMsg,
+                highlightedEpisodeKey = highlightedKey
             )
         }
         val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
         val seasons = media.episodes.map { it.episode.seasonNumber }.distinct().sorted()
+        val highlightedEp = highlightedKey?.let { key ->
+            media.episodes.firstOrNull { it.episode.episodeKey == key }
+        }
         val nextUp = media.nextUpEpisode ?: media.episodes.firstOrNull()
         val activeSeason = when {
             explicitSeason != null && explicitSeason in seasons -> explicitSeason
+            highlightedEp != null -> highlightedEp.episode.seasonNumber
             nextUp != null -> nextUp.episode.seasonNumber
             else -> seasons.firstOrNull()
         }
@@ -109,7 +125,7 @@ class VideoDetailViewModel @Inject constructor(
                 .filter { it.episode.seasonNumber == activeSeason }
                 .sortedBy { it.episode.episodeNumber }
         }
-        val focused = nextUp ?: seasonEpisodes.firstOrNull()
+        val focused = highlightedEp ?: nextUp ?: seasonEpisodes.firstOrNull()
         val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
 
         VideoDetailUiState(
@@ -123,12 +139,17 @@ class VideoDetailViewModel @Inject constructor(
             primaryBundle = bundle,
             isRefreshingMetadata = isRefreshing,
             downloadStates = dlStates,
-            statusMessage = statusMsg
+            statusMessage = statusMsg,
+            highlightedEpisodeKey = highlightedEp?.episode?.episodeKey
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoDetailUiState(titleKey = titleKey))
 
     fun selectSeason(seasonNumber: Int) {
         selectedSeasonFlow.value = seasonNumber
+    }
+
+    fun clearHighlightedEpisode() {
+        highlightedEpisodeKeyFlow.value = null
     }
 
     fun dismissStatusMessage() {

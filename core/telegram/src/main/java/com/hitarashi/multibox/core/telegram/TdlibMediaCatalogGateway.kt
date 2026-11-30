@@ -47,7 +47,9 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             TelegramIncomingChannelMessage(
                 chatId = msg.chatId,
                 messageId = msg.id,
-                previewText = preview
+                previewText = preview,
+                rawCaption = extractMessageCaption(msg),
+                fileName = extractMessageFileName(msg)
             )
         }
 
@@ -709,6 +711,21 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
 
     private fun extractMessageText(msg: TdApi.Message): String? =
         (msg.content as? TdApi.MessageText)?.text?.text
+
+    private fun extractMessageCaption(msg: TdApi.Message): String? = when (val c = msg.content) {
+        is TdApi.MessageAudio -> c.caption?.text?.trim()?.takeIf { it.isNotEmpty() }
+        is TdApi.MessageDocument -> c.caption?.text?.trim()?.takeIf { it.isNotEmpty() }
+        is TdApi.MessageVideo -> c.caption?.text?.trim()?.takeIf { it.isNotEmpty() }
+        is TdApi.MessagePhoto -> c.caption?.text?.trim()?.takeIf { it.isNotEmpty() }
+        else -> null
+    }
+
+    private fun extractMessageFileName(msg: TdApi.Message): String? = when (val c = msg.content) {
+        is TdApi.MessageAudio -> c.audio?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+        is TdApi.MessageDocument -> c.document?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+        is TdApi.MessageVideo -> c.video?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+        else -> null
+    }
 
     private fun extractMessagePreview(msg: TdApi.Message): String? {
         val raw = when (val c = msg.content) {

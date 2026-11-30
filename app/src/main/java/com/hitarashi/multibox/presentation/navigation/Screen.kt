@@ -100,8 +100,13 @@ sealed class Screen(val route: String) {
         fun createRoute(songId: String) = "audio_bookmarks/${Uri.encode(songId)}"
     }
     object TelegramCatalog : Screen("telegram_catalog")
-    object VideoDetail : Screen("video_detail/{titleKey}") {
-        fun createRoute(titleKey: String) = "video_detail/${Uri.encode(titleKey)}"
+    object VideoDetail : Screen("video_detail/{titleKey}?highlightKey={highlightKey}") {
+        fun createRoute(titleKey: String, highlightEpisodeKey: String? = null): String =
+            if (!highlightEpisodeKey.isNullOrBlank()) {
+                "video_detail/${Uri.encode(titleKey)}?highlightKey=${Uri.encode(highlightEpisodeKey)}"
+            } else {
+                "video_detail/${Uri.encode(titleKey)}"
+            }
     }
     object VideoPlayer : Screen("video_player/{titleKey}/{episodeKey}") {
         fun createRoute(titleKey: String, episodeKey: String) =

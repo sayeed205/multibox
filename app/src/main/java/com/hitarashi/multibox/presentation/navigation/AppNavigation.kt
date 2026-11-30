@@ -383,7 +383,10 @@ fun AppNavigation(
             }
             composable(
                 route = Screen.VideoDetail.route,
-                arguments = listOf(navArgument("titleKey") { type = NavType.StringType }),
+                arguments = listOf(
+                    navArgument("titleKey") { type = NavType.StringType },
+                    navArgument("highlightKey") { type = NavType.StringType; nullable = true; defaultValue = null }
+                ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },

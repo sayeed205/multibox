@@ -48,6 +48,14 @@ data class CatalogSyncReport(
     val removedVariants: Int = 0
 )
 
+data class MusicPostNotificationSummary(
+    val title: String,
+    val body: String,
+    val artworkUrl: String?,
+    val songId: String? = null,
+    val albumId: Long? = null
+)
+
 /**
  * Coordinates Telegram audio channel scanning, live edit/delete reconciliation, caption JSON parsing
  * (`codec` + `track_id`), Room caching, batched on-device Apple Music catalog scraping, and
@@ -172,6 +180,41 @@ class AppleCatalogRepository internal constructor(
 
     suspend fun clearBotBinding() {
         tokenStore.clearBotBinding()
+    }
+
+    suspend fun resolveNotificationSummary(
+        chatId: Long,
+        messageId: Long,
+        rawCaption: String?,
+        fallbackPreview: String
+    ): MusicPostNotificationSummary = withContext(Dispatchers.IO) {
+        val track = appleCatalogDao.findTrackByTelegramMessage(chatId, messageId)?.toDomainModel()
+        val parsed = TrackCaptionParser.parse(rawCaption)
+        val codecLabel = parsed?.codec?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)
+        if (track != null) {
+            val detail = listOfNotNull(
+                track.artistName.takeIf { it.isNotBlank() },
+                track.albumName.takeIf { it.isNotBlank() },
+                codecLabel
+            ).joinToString(" · ").ifBlank { fallbackPreview }
+            val songId = stableNegativeId("tg_song", track.trackId).toString()
+            val albumKey = track.albumCatalogId?.takeIf { it.isNotBlank() }
+                ?: "${track.artistName.lowercase(Locale.ROOT)}|${track.albumName.lowercase(Locale.ROOT)}"
+            val albumId = stableNegativeId("tg_album", albumKey)
+            MusicPostNotificationSummary(
+                title = track.title,
+                body = detail,
+                artworkUrl = track.artworkUrl(720),
+                songId = songId,
+                albumId = albumId
+            )
+        } else {
+            val title = fallbackPreview.ifBlank { "New music track" }
+            val body = listOfNotNull(codecLabel, fallbackPreview.takeIf { it != title && it.isNotBlank() })
+                .joinToString(" · ")
+                .ifBlank { "Added to Music" }
+            MusicPostNotificationSummary(title = title, body = body, artworkUrl = null)
+        }
     }
 
     suspend fun syncTelegramChat(

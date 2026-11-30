@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +135,20 @@ fun VideoDetailScreen(
                     val hasResume = resumePosMs > 60_000L && primaryProg?.isWatched != true
                     val listState = rememberLazyListState()
                     val pullToRefreshState = rememberPullToRefreshState()
+
+                    val density = LocalDensity.current
+                    LaunchedEffect(uiState.highlightedEpisodeKey, uiState.episodesInSeason) {
+                        val targetKey = uiState.highlightedEpisodeKey ?: return@LaunchedEffect
+                        val epIdx = uiState.episodesInSeason.indexOfFirst { it.episode.episodeKey == targetKey }
+                        if (epIdx >= 0) {
+                            val headerItems = 2 + if (uiState.seasons.isNotEmpty() || uiState.episodesInSeason.isNotEmpty()) 1 else 0
+                            val topClearancePx = with(density) { 104.dp.roundToPx() }
+                            listState.animateScrollToItem(
+                                index = (headerItems + epIdx).coerceAtLeast(0),
+                                scrollOffset = -topClearancePx
+                            )
+                        }
+                    }
                     val heroScrollUpPx by remember {
                         derivedStateOf {
                             if (listState.firstVisibleItemIndex == 0) {
@@ -462,9 +477,13 @@ fun VideoDetailScreen(
                                     episode,
                                     uiState.downloadStates
                                 ),
-                                onEpisodeClick = { detailEpisode = episode },
+                                isHighlighted = episode.episode.episodeKey == uiState.highlightedEpisodeKey,
+                                onEpisodeClick = {
+                                    viewModel.clearHighlightedEpisode()
+                                    detailEpisode = episode
+                                },
                                 onToggleWatched = { viewModel.toggleWatched(episode) },
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp)
                             )
                         }
 

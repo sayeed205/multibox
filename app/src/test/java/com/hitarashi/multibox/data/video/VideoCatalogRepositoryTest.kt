@@ -242,4 +242,63 @@ class VideoCatalogRepositoryTest {
         assertThat(MediaArtworkKind.fromWire("logo")).isEqualTo(MediaArtworkKind.LOGO)
         assertThat(MediaProviderRating("imdb", "9.1", 9.1f).provider).isEqualTo("imdb")
     }
+
+    @Test
+    fun `resolveNotificationSummary formats human-readable track info and artwork URLs`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val dao = mockk<MediaCatalogDao>(relaxed = true) {
+            coEvery { getStreamsByMessages(-100L, listOf(55L)) } returns listOf(
+                TelegramMediaStreamEntity(
+                    episodeKey = "anilist:16498|s3e12",
+                    titleKey = "anilist:16498",
+                    mediaType = "anime",
+                    seasonNumber = 3,
+                    episodeNumber = 12,
+                    kind = "audio",
+                    lang = "jpn",
+                    telegramChatId = -100L,
+                    telegramMessageId = 55L,
+                    fileId = 1,
+                    uniqueFileId = "u1",
+                    fileName = "Attack.on.Titan.S03E12.ZeroBuild.jpn.opus",
+                    qualityLabel = "JPN · Opus 2.0 · ZeroBuild"
+                )
+            )
+            coEvery { getTitleByKey("anilist:16498") } returns MediaTitleEntity(
+                titleKey = "anilist:16498",
+                mediaType = "anime",
+                title = "Attack on Titan",
+                posterUrl = "https://img.test/poster.jpg",
+                backdropUrl = "https://img.test/backdrop.jpg"
+            )
+        }
+        val repo = VideoCatalogRepository(
+            gateway,
+            dao,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk(relaxed = true)
+        )
+
+        val audioSummary = repo.resolveNotificationSummary(
+            chatId = -100L,
+            messageId = 55L,
+            rawCaption = """{"type":"anime","ids":{"anilist":16498},"s":3,"e":12,"kind":"audio","lang":"jpn","codec":"opus","ch":"2.0","group":"ZeroBuild"}""",
+            fileName = "Attack.on.Titan.S03E12.ZeroBuild.jpn.opus"
+        )!!
+        assertThat(audioSummary.title).isEqualTo("Attack on Titan · S03E12")
+        assertThat(audioSummary.body).isEqualTo("Japanese · Opus 2.0 · ZeroBuild")
+        assertThat(audioSummary.largeIconUrl).isEqualTo("https://img.test/poster.jpg")
+        assertThat(audioSummary.bigPictureUrl).isEqualTo("https://img.test/backdrop.jpg")
+
+        val videoSummary = repo.resolveNotificationSummary(
+            chatId = -200L,
+            messageId = 99L,
+            rawCaption = """{"type":"anime","ids":{"anilist":16498},"s":2,"e":1,"kind":"video","res":"1080p","codec":"hevc","bit":10,"group":"Judas","seg":{"op":[167.7,257.7],"ed":[1430,1461]}}""",
+            fileName = "[Judas] Shingeki no Kyojin S2 - 01.mkv"
+        )!!
+        assertThat(videoSummary.title).isEqualTo("Shingeki no Kyojin · S02E01")
+        assertThat(videoSummary.body).isEqualTo("1080p · HEVC 10-bit · Judas · Intro, Outro")
+    }
 }
