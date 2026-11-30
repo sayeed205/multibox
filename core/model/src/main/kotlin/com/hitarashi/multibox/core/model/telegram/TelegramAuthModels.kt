@@ -65,7 +65,8 @@ data class TelegramSessionUser(
     val firstName: String,
     val lastName: String,
     val username: String?,
-    val phoneNumber: String?
+    val phoneNumber: String?,
+    val avatarPath: String? = null
 ) {
     val displayName: String
         get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ")
@@ -89,6 +90,7 @@ interface TelegramAuthGateway {
         Result.failure(UnsupportedOperationException("Resending code is unavailable."))
     suspend fun checkAuthenticationPassword(password: String): Result<Unit>
     suspend fun logout(): Result<Unit>
+    suspend fun fetchUserAvatarPath(userId: Long): String? = null
 }
 
 data class TelegramChatSummary(

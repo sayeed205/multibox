@@ -47,10 +47,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -85,13 +83,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
 import kotlinx.coroutines.delay
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
+import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -103,120 +104,6 @@ fun formatEpisodicDate(rawDate: String?): String? {
     return runCatching {
         LocalDate.parse(clean).format(EPISODIC_DATE_FORMAT)
     }.getOrDefault(clean)
-}
-
-@Composable
-fun EpisodicTopBar(
-    experience: AppExperience,
-    isSyncing: Boolean,
-    onMenuClick: () -> Unit,
-    onSpacePillClick: () -> Unit,
-    onSyncClick: () -> Unit,
-    onAccountsClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    scrimAlpha: Float = 1f
-) {
-    val label = if (experience == AppExperience.ANIME) "Anime" else "Series"
-    val icon = if (experience == AppExperience.ANIME) Icons.Rounded.AutoAwesome else Icons.Rounded.Tv
-    val pillColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
-
-    val bgScrim = MaterialTheme.colorScheme.background
-    val clampedScrim = scrimAlpha.coerceIn(0f, 1f)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to bgScrim.copy(alpha = 0.72f * clampedScrim),
-                    0.7f to bgScrim.copy(alpha = 0.35f * clampedScrim),
-                    1.0f to Color.Transparent
-                )
-            )
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = onMenuClick,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = pillColor
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
-                }
-            }
-
-            Surface(
-                onClick = onSpacePillClick,
-                modifier = Modifier.height(44.dp),
-                shape = CircleShape,
-                color = pillColor
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(
-                onClick = onSyncClick,
-                enabled = !isSyncing,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = pillColor
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.2.dp
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Sync library", modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-
-            Surface(
-                onClick = onAccountsClick,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                color = pillColor
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Person, contentDescription = "Accounts", modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -348,9 +235,22 @@ fun EpisodicReefinHeroPager(
                                 "Resume S%02d:E%02d".format(nextEp.episode.seasonNumber, nextEp.episode.episodeNumber)
                             else -> "Watch Now"
                         }
+                        val heroScheme = rememberArtworkColorScheme(artwork)
+                        val heroCtaContainer by animateColorAsState(
+                            targetValue = heroScheme.primary,
+                            animationSpec = tween(durationMillis = 320),
+                            label = "heroCtaContainer"
+                        )
+                        val heroCtaContent by animateColorAsState(
+                            targetValue = heroScheme.onPrimary,
+                            animationSpec = tween(durationMillis = 320),
+                            label = "heroCtaContent"
+                        )
                         ReefinPillCtaButton(
                             label = ctaLabel,
-                            onClick = { onPlayClick(media) }
+                            onClick = { onPlayClick(media) },
+                            containerColor = heroCtaContainer,
+                            contentColor = heroCtaContent
                         )
 
                         if (items.size > 1) {
@@ -366,7 +266,7 @@ fun EpisodicReefinHeroPager(
                                             .width(if (active) 20.dp else 6.dp)
                                             .clip(CircleShape)
                                             .background(
-                                                if (active) MaterialTheme.colorScheme.primary
+                                                if (active) heroCtaContainer
                                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                             )
                                     )
@@ -389,14 +289,18 @@ fun ReefinPillCtaButton(
     subtitle: String? = null,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     modifier: Modifier = Modifier
 ) {
+    val resolvedContainer = if (enabled) containerColor else MaterialTheme.colorScheme.surfaceContainerHigh
+    val resolvedContent = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = resolvedContainer,
+        contentColor = resolvedContent,
         modifier = modifier.height(54.dp)
     ) {
         Row(
@@ -405,7 +309,7 @@ fun ReefinPillCtaButton(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (enabled) 0.18f else 0.1f),
+                color = resolvedContent.copy(alpha = if (enabled) 0.18f else 0.1f),
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -429,7 +333,7 @@ fun ReefinPillCtaButton(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                        color = resolvedContent.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -493,6 +397,12 @@ fun EpisodicContinueRail(
                             )
                         }
                         if (entry.progressFraction > 0f) {
+                            val thumbScheme = rememberArtworkColorScheme(thumb)
+                            val progressColor by animateColorAsState(
+                                targetValue = thumbScheme.primary,
+                                animationSpec = tween(durationMillis = 280),
+                                label = "continueProgressColor"
+                            )
                             LinearProgressIndicator(
                                 progress = { entry.progressFraction },
                                 modifier = Modifier
@@ -501,7 +411,7 @@ fun EpisodicContinueRail(
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                                     .height(5.dp)
                                     .clip(CircleShape),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = progressColor,
                                 trackColor = Color.White.copy(alpha = 0.28f)
                             )
                         }
@@ -646,38 +556,44 @@ fun EpisodicPosterCard(
                 }
             }
 
-            if (allWatched) {
+            if (allWatched || media.episodes.isNotEmpty()) {
+                val badgeScheme = rememberArtworkColorScheme(poster)
+                val badgeBg by animateColorAsState(
+                    targetValue = if (allWatched) badgeScheme.primary else badgeScheme.primaryContainer,
+                    animationSpec = tween(durationMillis = 280),
+                    label = "posterBadgeBg"
+                )
+                val badgeContent by animateColorAsState(
+                    targetValue = if (allWatched) badgeScheme.onPrimary else badgeScheme.onPrimaryContainer,
+                    animationSpec = tween(durationMillis = 280),
+                    label = "posterBadgeContent"
+                )
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = badgeBg,
+                    border = BorderStroke(1.dp, badgeContent.copy(alpha = 0.14f)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Watched",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .size(13.dp)
-                    )
-                }
-            } else if (media.episodes.isNotEmpty()) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = "$unwatched",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
+                    if (allWatched) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Watched",
+                            tint = badgeContent,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(13.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "$unwatched",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = badgeContent,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

@@ -93,8 +93,7 @@ fun AppNavigation(
     navController: NavHostController,
     paddingValues: PaddingValues,
     userPreferencesRepository: UserPreferencesRepository,
-    onSearchBarActiveChange: (Boolean) -> Unit,
-    onOpenSidebar: () -> Unit
+    onSearchBarActiveChange: (Boolean) -> Unit
 ) {
     var startDestination by remember { mutableStateOf<String?>(null) }
 
@@ -147,10 +146,12 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     HomeScreen(
-                        navController = navController, 
-                        paddingValuesParent = paddingValues, 
+                        navController = navController,
+                        paddingValuesParent = paddingValues,
                         playerViewModel = playerViewModel,
-                        onOpenSidebar = onOpenSidebar
+                        onSwitchExperience = { target ->
+                            navigateToExperienceHome(navController, target)
+                        }
                     )
                 }
             }
@@ -189,24 +190,11 @@ fun AppNavigation(
                     val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
                     WatchHomeScreen(
                         paddingValuesParent = paddingValues,
-                        onOpenSidebar = onOpenSidebar,
                         onSwitchExperience = { target ->
-                            videoVm.switchExperience(target)
-                            val targetHome = when (target) {
-                                AppExperience.MUSIC -> Screen.Home.route
-                                AppExperience.MOVIES -> Screen.MoviesHome.route
-                                AppExperience.SHOWS,
-                                AppExperience.ANIME -> Screen.WatchHome.route
-                                AppExperience.COMICS -> Screen.ComicsHome.route
-                            }
-                            if (targetHome != Screen.WatchHome.route) {
-                                navController.navigateSafely(targetHome) {
-                                    popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                            }
+                            navigateToExperienceHome(navController, target)
                         },
                         onOpenAccounts = { navController.navigateSafely(Screen.Accounts.createRoute()) },
+                        onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
                         onOpenTelegramCatalog = { navController.navigateSafely(Screen.TelegramCatalog.route) },
                         onOpenCollection = { kind, value, title ->
                             navController.navigateSafely(Screen.WatchCollection.createRoute(kind, value, title))
@@ -255,7 +243,6 @@ fun AppNavigation(
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     WatchSearchScreen(
                         paddingValuesParent = paddingValues,
-                        onOpenSidebar = onOpenSidebar,
                         onOpenTitleDetail = { titleKey ->
                             navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
                         }
@@ -296,7 +283,6 @@ fun AppNavigation(
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     WatchLibraryScreen(
                         paddingValuesParent = paddingValues,
-                        onOpenSidebar = onOpenSidebar,
                         onOpenTitleDetail = { titleKey ->
                             navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
                         }
@@ -337,7 +323,10 @@ fun AppNavigation(
                 val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
                 SpaceComingSoonScreen(
                     experience = AppExperience.MOVIES,
-                    onOpenSidebar = onOpenSidebar,
+                    onSwitchExperience = { target ->
+                        navigateToExperienceHome(navController, target)
+                    },
+                    onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
                     onOpenSeriesSpace = {
                         videoVm.switchExperience(AppExperience.SHOWS)
                         navController.navigateSafely(Screen.WatchHome.route) {
@@ -364,7 +353,10 @@ fun AppNavigation(
                 val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
                 SpaceComingSoonScreen(
                     experience = AppExperience.COMICS,
-                    onOpenSidebar = onOpenSidebar,
+                    onSwitchExperience = { target ->
+                        navigateToExperienceHome(navController, target)
+                    },
+                    onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
                     onOpenSeriesSpace = {
                         videoVm.switchExperience(AppExperience.SHOWS)
                         navController.navigateSafely(Screen.WatchHome.route) {
@@ -984,8 +976,7 @@ fun AppNavigation(
             ) {
                 AudioBookmarksScreen(
                     navController = navController,
-                    playerViewModel = playerViewModel,
-                    onOpenSidebar = onOpenSidebar
+                    playerViewModel = playerViewModel
                 )
             }
             composable(
@@ -1002,6 +993,25 @@ fun AppNavigation(
                     playerViewModel = playerViewModel
                 )
             }
+        }
+    }
+}
+
+private fun navigateToExperienceHome(
+    navController: NavHostController,
+    target: AppExperience
+) {
+    val targetHome = when (target) {
+        AppExperience.MUSIC -> Screen.Home.route
+        AppExperience.MOVIES -> Screen.MoviesHome.route
+        AppExperience.SHOWS,
+        AppExperience.ANIME -> Screen.WatchHome.route
+        AppExperience.COMICS -> Screen.ComicsHome.route
+    }
+    if (navController.currentDestination?.route != targetHome) {
+        navController.navigateSafely(targetHome) {
+            popUpTo(navController.graph.startDestinationId) { inclusive = false }
+            launchSingleTop = true
         }
     }
 }

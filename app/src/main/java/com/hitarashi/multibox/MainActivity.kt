@@ -59,7 +59,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
@@ -67,7 +66,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -127,11 +125,9 @@ import com.hitarashi.multibox.data.service.MusicService
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.data.worker.SyncProgress
 import com.hitarashi.multibox.presentation.components.AllFilesAccessDialog
-import com.hitarashi.multibox.presentation.components.AppSidebarDrawer
 import com.hitarashi.multibox.presentation.components.CrashReportDialog
 import com.hitarashi.multibox.presentation.components.DacVolumeHud
 import com.hitarashi.multibox.presentation.components.DismissUndoBar
-import com.hitarashi.multibox.presentation.components.DrawerDestination
 import com.hitarashi.multibox.presentation.components.MiniPlayerBottomSpacer
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.PlayerInternalNavigationBar
@@ -923,9 +919,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-        val scope = rememberCoroutineScope()
-
         LaunchedEffect(userPreferencesRepository) {
             userPreferencesRepository.clearDeprecatedPlayerSheetPreference()
         }
@@ -940,39 +933,6 @@ class MainActivity : ComponentActivity() {
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalShowScrollbar provides showScrollbar
-        ) {
-            AppSidebarDrawer(
-                drawerState = drawerState,
-                activeExperience = activeExperience,
-                selectedRoute = currentRoute ?: Screen.Home.route,
-                onDestinationSelected = { destination ->
-                    scope.launch {
-                        drawerState.animateTo(
-                            targetValue = DrawerValue.Closed,
-                            anim = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                    }
-                    when (destination) {
-                        is DrawerDestination.Experience -> {
-                            scope.launch { userPreferencesRepository.setActiveExperience(destination.experience) }
-                            val targetHome = when (destination.experience) {
-                                com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> Screen.Home.route
-                                com.hitarashi.multibox.data.preferences.AppExperience.MOVIES -> Screen.MoviesHome.route
-                                com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
-                                com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> Screen.WatchHome.route
-                                com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> Screen.ComicsHome.route
-                            }
-                            navController.navigateSafely(targetHome) {
-                                popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        }
-                        DrawerDestination.Settings -> navController.navigateSafely(Screen.Settings.route)
-                    }
-                }
         ) {
             val railVisible = useNavigationRail && !shouldHideNavigationBar
             val animatedRailContentCornerRadius by animateDpAsState(
@@ -1094,18 +1054,7 @@ class MainActivity : ComponentActivity() {
                             navController = navController,
                             paddingValues = innerPadding,
                             userPreferencesRepository = userPreferencesRepository,
-                            onSearchBarActiveChange = { isSearchBarActive = it },
-                            onOpenSidebar = {
-                                scope.launch {
-                                    drawerState.animateTo(
-                                        targetValue = DrawerValue.Open,
-                                        anim = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
+                            onSearchBarActiveChange = { isSearchBarActive = it }
                         )
 
                         val dismissUndoBarSlice by remember {
@@ -1319,7 +1268,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
         }
     }
 

@@ -8,6 +8,8 @@ import com.hitarashi.multibox.presentation.navigation.navigateSafelyReplacing
 
 import android.content.Intent
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -87,16 +89,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.presentation.components.AlbumArtCollage
 import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
-import com.hitarashi.multibox.presentation.components.BetaInfoBottomSheet
-import com.hitarashi.multibox.presentation.components.ChangelogBottomSheet
 import com.hitarashi.multibox.presentation.components.DailyMixSection
-import com.hitarashi.multibox.presentation.components.DownloadsManagerBottomSheet
-import com.hitarashi.multibox.presentation.components.HomeGradientTopBar
 import com.hitarashi.multibox.presentation.components.HomeOptionsBottomSheet
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.MultiboxSpaceTopBar
 import com.hitarashi.multibox.presentation.components.RecentlyAddedSection
 import com.hitarashi.multibox.presentation.components.RecentlyPlayedSection
 import com.hitarashi.multibox.presentation.components.RecentlyPlayedSectionMinSongsToShow
@@ -151,7 +151,7 @@ fun HomeScreen(
     paddingValuesParent: PaddingValues,
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
-    onOpenSidebar: () -> Unit
+    onSwitchExperience: (AppExperience) -> Unit
 ) {
     val context = LocalContext.current
     val isBenchmarkMode = remember {
@@ -162,8 +162,6 @@ fun HomeScreen(
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val isMusicSyncing by settingsViewModel.isSyncing.collectAsStateWithLifecycle()
     val offlineModeEnabled by playerViewModel.offlineModeEnabled.collectAsStateWithLifecycle()
-    val downloadsUiState by playerViewModel.downloadsUiState.collectAsStateWithLifecycle()
-    var showDownloadsSheet by remember { mutableStateOf(false) }
 
     val rawDailyMixSongs by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
     val rawCuratedYourMixSongs by playerViewModel.yourMixSongs.collectAsStateWithLifecycle()
@@ -290,11 +288,8 @@ fun HomeScreen(
     val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
 
     var showOptionsBottomSheet by remember { mutableStateOf(false) }
-    var showChangelogBottomSheet by remember { mutableStateOf(false) }
-    var showBetaInfoBottomSheet by remember { mutableStateOf(false) }
     var songForOptions by remember { mutableStateOf<HomeSongOptions?>(null) }
     val sheetState = rememberModalSheetState()
-    val betaSheetState = rememberModalSheetState()
     val scope = rememberCoroutineScope()
     LocalContext.current
 
@@ -385,23 +380,17 @@ fun HomeScreen(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
             topBar = {
-                HomeGradientTopBar(
-                    onNavigationIconClick = {
-                        navController.navigateSafely(Screen.Settings.route)
-                    },
-                    onMoreOptionsClick = {
-                        showChangelogBottomSheet = true
-                    },
-                    onBetaClick = {
-                        showBetaInfoBottomSheet = true
-                    },
-                    onMenuClick = onOpenSidebar,
-                    isScrolled = isScrolledPastThreshold.value,
-                    offlineModeEnabled = offlineModeEnabled,
-                    onToggleOfflineMode = { playerViewModel.toggleOfflineMode() },
-                    activeDownloadCount = downloadsUiState.activeCount,
-                    downloadedOfflineCount = downloadsUiState.downloadedCount,
-                    onOpenDownloadsClick = { showDownloadsSheet = true }
+                val topBarSolidAlpha by animateFloatAsState(
+                    targetValue = if (isScrolledPastThreshold.value) 1f else 0f,
+                    animationSpec = tween(durationMillis = 300),
+                    label = "music_topbar_alpha"
+                )
+                MultiboxSpaceTopBar(
+                    experience = AppExperience.MUSIC,
+                    onSwitchExperience = onSwitchExperience,
+                    onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
+                    scrimAlpha = 0f,
+                    solidBackgroundAlpha = topBarSolidAlpha
                 )
             }
         ) { innerPadding ->
@@ -817,38 +806,6 @@ fun HomeScreen(
                 }
             )
         }
-    }
-    if (showChangelogBottomSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showChangelogBottomSheet = false },
-            sheetState = sheetState
-        ) {
-            ChangelogBottomSheet()
-        }
-    }
-    if (showBetaInfoBottomSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showBetaInfoBottomSheet = false },
-            sheetState = betaSheetState,
-        ) {
-            BetaInfoBottomSheet()
-        }
-    }
-    if (showDownloadsSheet) {
-        DownloadsManagerBottomSheet(
-            uiState = downloadsUiState,
-            offlineModeEnabled = offlineModeEnabled,
-            onToggleOfflineMode = { playerViewModel.setOfflineModeEnabled(it) },
-            onSelectStreamCacheLimitMb = { playerViewModel.setStreamCacheLimitMb(it) },
-            onClearStreamCache = { playerViewModel.clearStreamCache() },
-            onToggleAutoDownloadLiked = { playerViewModel.setAutoDownloadLikedEnabled(it) },
-            onToggleAutoDownloadWifiOnly = { playerViewModel.setAutoDownloadWifiOnly(it) },
-            onRetryDownload = { trackId, codec -> playerViewModel.retryOfflineDownload(trackId, codec) },
-            onCancelDownload = { trackId, codec -> playerViewModel.cancelOfflineDownload(trackId, codec) },
-            onDeleteDownload = { trackId, codec -> playerViewModel.deleteOfflineDownload(trackId, codec) },
-            onClearAllDownloads = { playerViewModel.clearAllOfflineDownloads() },
-            onDismissRequest = { showDownloadsSheet = false }
-        )
     }
     songForOptions?.let { (song, queueSongs, queueName, playFromLibrary) ->
         RecentlyPlayedSongOptionsSheet(

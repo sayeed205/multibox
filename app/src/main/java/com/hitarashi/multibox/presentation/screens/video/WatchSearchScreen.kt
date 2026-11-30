@@ -49,7 +49,6 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @Composable
 fun WatchSearchScreen(
     paddingValuesParent: PaddingValues,
-    onOpenSidebar: () -> Unit,
     onOpenTitleDetail: (titleKey: String) -> Unit,
     viewModel: VideoHubViewModel = hiltViewModel()
 ) {
@@ -91,9 +90,12 @@ fun WatchSearchScreen(
                     .fillMaxSize()
                     .padding(horizontal = 8.dp)
             ) {
-                IconButton(onClick = onOpenSidebar) {
-                    Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
                 OutlinedTextField(
                     value = query,
                     onValueChange = { viewModel.setSearchQuery(it) },

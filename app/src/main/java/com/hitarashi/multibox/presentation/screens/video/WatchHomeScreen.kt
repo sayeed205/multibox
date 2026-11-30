@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.preferences.AppExperience
+import com.hitarashi.multibox.presentation.components.MultiboxSpaceTopBar
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
@@ -63,9 +64,9 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @Composable
 fun WatchHomeScreen(
     paddingValuesParent: PaddingValues,
-    onOpenSidebar: () -> Unit,
     onSwitchExperience: (AppExperience) -> Unit,
     onOpenAccounts: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenTelegramCatalog: () -> Unit,
     onOpenCollection: (collectionKind: String, collectionValue: String, title: String) -> Unit,
     onOpenTitleDetail: (titleKey: String) -> Unit,
@@ -74,7 +75,6 @@ fun WatchHomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showSpaceSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage
@@ -263,72 +263,13 @@ fun WatchHomeScreen(
                     }
                 }
 
-                EpisodicTopBar(
+                MultiboxSpaceTopBar(
                     experience = experience,
-                    isSyncing = uiState.isSyncing,
-                    onMenuClick = onOpenSidebar,
-                    onSpacePillClick = { showSpaceSheet = true },
-                    onSyncClick = { viewModel.syncCatalog() },
-                    onAccountsClick = onOpenAccounts,
+                    onSwitchExperience = onSwitchExperience,
+                    onOpenSettings = onOpenSettings,
                     scrimAlpha = if (hasHeroBackdrop) (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f) else 1f,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
-            }
-        }
-    }
-
-    if (showSpaceSheet) {
-        ModalBottomSheet(onDismissRequest = { showSpaceSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Switch Space",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-                listOf(
-                    Triple(AppExperience.MUSIC, "Music", Icons.Rounded.MusicNote),
-                    Triple(AppExperience.MOVIES, "Movies", Icons.Rounded.Movie),
-                    Triple(AppExperience.SHOWS, "Series", Icons.Rounded.Tv),
-                    Triple(AppExperience.ANIME, "Anime", Icons.Rounded.AutoAwesome),
-                    Triple(AppExperience.COMICS, "Comics", Icons.AutoMirrored.Rounded.MenuBook)
-                ).forEach { (target, title, icon) ->
-                    val selected = target == experience
-                    ListItem(
-                        content = {
-                            Text(
-                                text = title,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        leadingContent = {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        trailingContent = if (selected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        } else null,
-                        modifier = Modifier.clickable {
-                            showSpaceSheet = false
-                            onSwitchExperience(target)
-                        }
-                    )
-                }
             }
         }
     }

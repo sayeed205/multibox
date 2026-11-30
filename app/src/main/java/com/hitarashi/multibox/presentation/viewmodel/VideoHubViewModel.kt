@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
+import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
@@ -16,7 +19,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -55,6 +60,12 @@ data class VideoHubUiState(
     val hasBotChannels: Boolean = false,
     val isTraktConnected: Boolean = false,
     val traktUsername: String? = null,
+    val telegramUser: TelegramSessionUser? = null,
+    val isTelegramConnected: Boolean = false,
+    val botTitle: String? = null,
+    val botUsername: String? = null,
+    val botAvatarPath: String? = null,
+    val connectedTrackerLabels: List<String> = emptyList(),
     val statusMessage: String? = null
 )
 
@@ -62,6 +73,7 @@ data class VideoHubUiState(
 class VideoHubViewModel @Inject constructor(
     private val videoCatalogRepository: VideoCatalogRepository,
     private val tokenStore: AppleMusicTokenStore,
+    private val telegramAuthGateway: TelegramAuthGateway,
     private val traktAuthCoordinator: TraktAuthCoordinator,
     private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository
@@ -71,6 +83,34 @@ class VideoHubViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val isSyncing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
+    private val botAvatarPath = MutableStateFlow<String?>(null)
+
+    init {
+        viewModelScope.launch {
+            combine(
+                tokenStore.observeBotBinding(),
+                telegramAuthGateway.authState
+            ) { binding, auth ->
+                if (auth is TelegramAuthState.Ready) binding?.bot?.botUserId else null
+            }
+                .distinctUntilChanged()
+                .collectLatest { botUserId ->
+                    botAvatarPath.value = botUserId?.let { id ->
+                        telegramAuthGateway.fetchUserAvatarPath(id)
+                    }
+                }
+        }
+    }
+
+    private val accountMetaSliceFlow = combine(
+        telegramAuthGateway.authState,
+        telegramAuthGateway.currentUser,
+        botAvatarPath,
+        externalTrackerCoordinator.simklAuthState,
+        externalTrackerCoordinator.mdblistAuthState
+    ) { tgAuth, tgUser, botPhoto, simklAuth, mdblistAuth ->
+        AccountMetaSlice(tgAuth, tgUser, botPhoto, simklAuth, mdblistAuth)
+    }
 
     val uiState: StateFlow<VideoHubUiState> = combine(
         videoCatalogRepository.observeCatalogTitles(),
@@ -81,9 +121,10 @@ class VideoHubViewModel @Inject constructor(
             isSyncing,
             statusMessage,
             tokenStore.observeBotBinding(),
-            traktAuthCoordinator.authState
-        ) { syncing, msg, binding, trakt ->
-            HubMetaSlice(syncing, msg, binding, trakt)
+            traktAuthCoordinator.authState,
+            accountMetaSliceFlow
+        ) { syncing, msg, binding, trakt, accountMeta ->
+            HubMetaSlice(syncing, msg, binding, trakt, accountMeta)
         }
     ) { allTitles, explicitFilter, query, activeExperience, meta ->
         val effectiveFilter = explicitFilter ?: activeExperience.mediaFilter
@@ -178,6 +219,15 @@ class VideoHubViewModel @Inject constructor(
 
         val hasChannels = meta.binding?.channels?.any { it.purpose.isVideoMediaCatalog } == true
         val traktConnected = meta.trakt as? TrackerAuthState.Connected
+        val trackerLabels = buildList {
+            traktConnected?.let { add("Trakt · ${it.username}") }
+            (meta.accountMeta.simklAuthState as? TrackerAuthState.Connected)?.let {
+                add("Simkl · ${it.username}")
+            }
+            (meta.accountMeta.mdblistAuthState as? TrackerAuthState.Connected)?.let {
+                add("MDBList · ${it.username}")
+            }
+        }
 
         VideoHubUiState(
             activeExperience = activeExperience,
@@ -201,6 +251,12 @@ class VideoHubViewModel @Inject constructor(
             hasBotChannels = hasChannels,
             isTraktConnected = traktConnected != null,
             traktUsername = traktConnected?.username,
+            telegramUser = meta.accountMeta.tgUser,
+            isTelegramConnected = meta.accountMeta.tgAuthState is TelegramAuthState.Ready,
+            botTitle = meta.binding?.bot?.title,
+            botUsername = meta.binding?.bot?.username,
+            botAvatarPath = meta.accountMeta.botAvatarPath,
+            connectedTrackerLabels = trackerLabels,
             statusMessage = meta.statusMessage
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VideoHubUiState())
@@ -273,10 +329,19 @@ class VideoHubViewModel @Inject constructor(
         )
     }
 
+    private data class AccountMetaSlice(
+        val tgAuthState: TelegramAuthState,
+        val tgUser: TelegramSessionUser?,
+        val botAvatarPath: String?,
+        val simklAuthState: TrackerAuthState,
+        val mdblistAuthState: TrackerAuthState
+    )
+
     private data class HubMetaSlice(
         val isSyncing: Boolean,
         val statusMessage: String?,
         val binding: com.hitarashi.multibox.data.applemusic.TelegramBotBinding?,
-        val trakt: TrackerAuthState
+        val trakt: TrackerAuthState,
+        val accountMeta: AccountMetaSlice
     )
 }

@@ -78,7 +78,6 @@ private enum class EpisodicSortOption(val label: String) {
 @Composable
 fun WatchLibraryScreen(
     paddingValuesParent: PaddingValues,
-    onOpenSidebar: () -> Unit,
     onOpenTitleDetail: (titleKey: String) -> Unit,
     viewModel: VideoHubViewModel = hiltViewModel()
 ) {
@@ -141,16 +140,11 @@ fun WatchLibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onOpenSidebar,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
-                }
-            }
+            Text(
+                text = spaceLabel,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold
+            )
             Surface(
                 onClick = { showSortDialog = true },
                 shape = CircleShape,
@@ -162,13 +156,6 @@ fun WatchLibraryScreen(
                 }
             }
         }
-
-        Text(
-            text = spaceLabel,
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-        )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),

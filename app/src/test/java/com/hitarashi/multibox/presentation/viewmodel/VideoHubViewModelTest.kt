@@ -90,15 +90,38 @@ class VideoHubViewModelTest {
         val tokenStore = mockk<AppleMusicTokenStore> {
             every { observeBotBinding() } returns flowOf(null)
         }
+        val telegramAuthGateway = mockk<com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(com.hitarashi.multibox.core.model.telegram.TelegramAuthState.Ready)
+            every { currentUser } returns MutableStateFlow(
+                com.hitarashi.multibox.core.model.telegram.TelegramSessionUser(
+                    id = 42L,
+                    firstName = "Alice",
+                    lastName = "Doe",
+                    username = "alicedoe",
+                    phoneNumber = "+15551234",
+                    avatarPath = "/tmp/avatar.jpg"
+                )
+            )
+        }
         val traktCoordinator = mockk<TraktAuthCoordinator> {
             every { authState } returns MutableStateFlow(TrackerAuthState.Connected("alice"))
         }
-        val externalTrackerCoordinator = mockk<com.hitarashi.multibox.data.video.ExternalTrackerCoordinator>(relaxed = true)
+        val externalTrackerCoordinator = mockk<com.hitarashi.multibox.data.video.ExternalTrackerCoordinator>(relaxed = true) {
+            every { simklAuthState } returns MutableStateFlow(TrackerAuthState.Disconnected)
+            every { mdblistAuthState } returns MutableStateFlow(TrackerAuthState.Disconnected)
+        }
         val prefs = mockk<UserPreferencesRepository> {
             every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
         }
 
-        val vm = VideoHubViewModel(repo, tokenStore, traktCoordinator, externalTrackerCoordinator, prefs)
+        val vm = VideoHubViewModel(
+            repo,
+            tokenStore,
+            telegramAuthGateway,
+            traktCoordinator,
+            externalTrackerCoordinator,
+            prefs
+        )
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 
         assertThat(vm.uiState.value.shows).containsExactly(showTitle)
@@ -106,6 +129,9 @@ class VideoHubViewModelTest {
         assertThat(vm.uiState.value.continueWatching).hasSize(1)
         assertThat(vm.uiState.value.continueWatching.first().progressFraction).isWithin(0.01f).of(0.5f)
         assertThat(vm.uiState.value.isTraktConnected).isTrue()
+        assertThat(vm.uiState.value.isTelegramConnected).isTrue()
+        assertThat(vm.uiState.value.telegramUser?.avatarPath).isEqualTo("/tmp/avatar.jpg")
+        assertThat(vm.uiState.value.connectedTrackerLabels).containsExactly("Trakt · alice")
 
         vm.setFilter(VideoMediaType.MOVIE)
         assertThat(vm.uiState.value.filteredTitles).containsExactly(movieTitle)

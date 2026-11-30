@@ -19,10 +19,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -93,6 +95,15 @@ class TdlibAuthGateway @Inject internal constructor(
     @Volatile
     private var recreateClientAfterClose = false
 
+    @Volatile
+    private var lastTdUser: TdApi.User? = null
+
+    @Volatile
+    private var trackedPhotoFileIds: Set<Int> = emptySet()
+
+    private val downloadedPhotoPaths = ConcurrentHashMap<Int, String>()
+    private val requestedPhotoDownloads = ConcurrentHashMap.newKeySet<Int>()
+
     private val updateHandler = Client.ResultHandler { update ->
         when (update) {
             is TdApi.UpdateAuthorizationState -> handleAuthorizationUpdate(update.authorizationState)
@@ -103,7 +114,21 @@ class TdlibAuthGateway @Inject internal constructor(
             is TdApi.UpdateUser -> {
                 val activeId = _currentUser.value?.id
                 if (activeId == null || activeId == update.user.id) {
-                    _currentUser.value = update.user.toSessionUser()
+                    publishUserSnapshot(update.user)
+                }
+                _updates.tryEmit(update)
+            }
+            is TdApi.UpdateFile -> {
+                val file = update.file
+                if (file != null &&
+                    file.id in trackedPhotoFileIds &&
+                    file.local?.isDownloadingCompleted == true
+                ) {
+                    val path = file.local?.path?.takeIf { it.isNotBlank() && File(it).exists() }
+                    if (path != null) {
+                        downloadedPhotoPaths[file.id] = path
+                        lastTdUser?.let(::publishUserSnapshot)
+                    }
                 }
                 _updates.tryEmit(update)
             }
@@ -174,10 +199,39 @@ class TdlibAuthGateway @Inject internal constructor(
     }
 
     override suspend fun logout(): Result<Unit> {
-        _currentUser.value = null
+        clearCachedUser()
         recreateClientAfterClose = true
         return runAuthRequest {
             sendRequest<TdApi.Ok>(TdApi.LogOut())
+        }
+    }
+
+    override suspend fun fetchUserAvatarPath(userId: Long): String? {
+        if (userId <= 0L) return null
+        return withTimeoutOrNull(4_000L) {
+            runCatching {
+                val user = sendRequest<TdApi.User>(TdApi.GetUser(userId))
+                val photo = user.profilePhoto ?: return@runCatching null
+                val candidates = listOfNotNull(photo.big, photo.small)
+                for (file in candidates) {
+                    if (file.id <= 0) continue
+                    val cached = downloadedPhotoPaths[file.id]?.takeIf { File(it).exists() }
+                    if (cached != null) return@runCatching cached
+                    val ready = file.local?.takeIf { it.isDownloadingCompleted }?.path
+                        ?.takeIf { it.isNotBlank() && File(it).exists() }
+                    if (ready != null) {
+                        downloadedPhotoPaths[file.id] = ready
+                        return@runCatching ready
+                    }
+                }
+                val target = candidates.firstOrNull { it.id > 0 } ?: return@runCatching null
+                val downloaded = sendRequest<TdApi.File>(
+                    TdApi.DownloadFile(target.id, 16, 0L, 0L, true)
+                )
+                downloaded.local?.takeIf { it.isDownloadingCompleted }?.path
+                    ?.takeIf { it.isNotBlank() && File(it).exists() }
+                    ?.also { downloadedPhotoPaths[target.id] = it }
+            }.getOrNull()
         }
     }
 
@@ -283,7 +337,7 @@ class TdlibAuthGateway @Inject internal constructor(
             is TdApi.AuthorizationStateClosed -> {
                 waitingForTdlibParams = false
                 client = null
-                _currentUser.value = null
+                clearCachedUser()
                 _authState.value = TelegramAuthState.Closed
                 if (recreateClientAfterClose) {
                     recreateClientAfterClose = false
@@ -342,9 +396,51 @@ class TdlibAuthGateway @Inject internal constructor(
         val activeClient = client ?: return
         activeClient.send(TdApi.GetMe()) { result ->
             if (result is TdApi.User) {
-                _currentUser.value = result.toSessionUser()
+                publishUserSnapshot(result)
             }
         }
+    }
+
+    private fun clearCachedUser() {
+        lastTdUser = null
+        trackedPhotoFileIds = emptySet()
+        downloadedPhotoPaths.clear()
+        requestedPhotoDownloads.clear()
+        _currentUser.value = null
+    }
+
+    private fun publishUserSnapshot(user: TdApi.User) {
+        lastTdUser = user
+        val photo = user.profilePhoto
+        val photoFiles = listOfNotNull(photo?.big, photo?.small)
+        trackedPhotoFileIds = photoFiles.mapNotNull { file -> file.id.takeIf { it > 0 } }.toSet()
+
+        val activeClient = client
+        for (file in photoFiles) {
+            if (file.id <= 0) continue
+            val localPath = file.local?.takeIf { it.isDownloadingCompleted }?.path
+                ?.takeIf { it.isNotBlank() && File(it).exists() }
+            if (localPath != null) {
+                downloadedPhotoPaths[file.id] = localPath
+            } else if (activeClient != null && requestedPhotoDownloads.add(file.id)) {
+                activeClient.send(TdApi.DownloadFile(file.id, 16, 0L, 0L, false)) { downloaded ->
+                    if (downloaded is TdApi.File && downloaded.local?.isDownloadingCompleted == true) {
+                        val readyPath = downloaded.local?.path
+                            ?.takeIf { it.isNotBlank() && File(it).exists() }
+                        if (readyPath != null) {
+                            downloadedPhotoPaths[downloaded.id] = readyPath
+                            lastTdUser?.let(::publishUserSnapshot)
+                        }
+                    }
+                }
+            }
+        }
+
+        val resolvedAvatar = photoFiles
+            .firstNotNullOfOrNull { file ->
+                downloadedPhotoPaths[file.id]?.takeIf { File(it).exists() }
+            }
+        _currentUser.value = user.toSessionUser(resolvedAvatar)
     }
 
     private suspend fun runAuthRequest(block: suspend () -> Unit): Result<Unit> {
@@ -369,7 +465,7 @@ class TdlibAuthGateway @Inject internal constructor(
         Timber.e("TDLib error %d: %s", code, rawMessage)
     }
 
-    private fun TdApi.User.toSessionUser(): TelegramSessionUser {
+    private fun TdApi.User.toSessionUser(avatarPath: String? = null): TelegramSessionUser {
         val resolvedUsername = usernames?.editableUsername?.takeIf { it.isNotBlank() }
             ?: usernames?.activeUsernames?.firstOrNull { it.isNotBlank() }
         return TelegramSessionUser(
@@ -377,7 +473,8 @@ class TdlibAuthGateway @Inject internal constructor(
             firstName = firstName.orEmpty(),
             lastName = lastName.orEmpty(),
             username = resolvedUsername,
-            phoneNumber = phoneNumber?.takeIf { it.isNotBlank() }
+            phoneNumber = phoneNumber?.takeIf { it.isNotBlank() },
+            avatarPath = avatarPath
         )
     }
 }
