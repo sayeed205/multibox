@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +32,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -72,8 +70,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
-import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
@@ -86,6 +82,8 @@ fun VideoDetailScreen(
     onBackClick: () -> Unit,
     @Suppress("UNUSED_PARAMETER") onHomeClick: () -> Unit = onBackClick,
     onPlayEpisode: (titleKey: String, episodeKey: String) -> Unit,
+    onOpenSeason: (titleKey: String, seasonNumber: Int, highlightKey: String?) -> Unit = { _, _, _ -> },
+    onOpenEpisode: (titleKey: String, episodeKey: String) -> Unit = { _, _ -> },
     viewModel: VideoDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -100,23 +98,24 @@ fun VideoDetailScreen(
         val context = LocalContext.current
         val media = uiState.media
         val snackbarHostState = remember { SnackbarHostState() }
-        var detailEpisode by remember { mutableStateOf<MediaEpisodeGroup?>(null) }
         var downloadFocusEpisode by remember { mutableStateOf<MediaEpisodeGroup?>(null) }
         var showDownloadSheet by remember { mutableStateOf(false) }
         var showArtworkSheet by remember { mutableStateOf(false) }
-        var seasonMenuExpanded by remember { mutableStateOf(false) }
         var selectedExtraCategory by remember(uiState.selectedSeason) {
             mutableStateOf<MediaExtraCategory?>(null)
         }
-        val extrasCategories = remember(uiState.extrasInSeason) {
-            uiState.extrasInSeason
+        val movieExtras = remember(media?.extras, uiState.isMovie) {
+            if (uiState.isMovie) media?.extras.orEmpty() else emptyList()
+        }
+        val extrasCategories = remember(movieExtras) {
+            movieExtras
                 .map { MediaExtraCategory.fromWire(it.episode.extraCategory) ?: MediaExtraCategory.OTHER }
                 .distinct()
         }
-        val filteredExtrasInSeason = remember(uiState.extrasInSeason, selectedExtraCategory) {
+        val filteredMovieExtras = remember(movieExtras, selectedExtraCategory) {
             val activeCat = selectedExtraCategory
-            if (activeCat == null) uiState.extrasInSeason
-            else uiState.extrasInSeason.filter {
+            if (activeCat == null) movieExtras
+            else movieExtras.filter {
                 (MediaExtraCategory.fromWire(it.episode.extraCategory) ?: MediaExtraCategory.OTHER) == activeCat
             }
         }
@@ -153,17 +152,15 @@ fun VideoDetailScreen(
                     val listState = rememberLazyListState()
                     val pullToRefreshState = rememberPullToRefreshState()
 
-                    val density = LocalDensity.current
-                    LaunchedEffect(uiState.highlightedEpisodeKey, uiState.episodesInSeason) {
+                    LaunchedEffect(uiState.highlightedEpisodeKey, media.episodes, media.extras, uiState.isMovie) {
                         val targetKey = uiState.highlightedEpisodeKey ?: return@LaunchedEffect
-                        val epIdx = uiState.episodesInSeason.indexOfFirst { it.episode.episodeKey == targetKey }
-                        if (epIdx >= 0) {
-                            val headerItems = 2 + if (uiState.seasons.isNotEmpty() || uiState.episodesInSeason.isNotEmpty()) 1 else 0
-                            val topClearancePx = with(density) { 104.dp.roundToPx() }
-                            listState.animateScrollToItem(
-                                index = (headerItems + epIdx).coerceAtLeast(0),
-                                scrollOffset = -topClearancePx
-                            )
+                        if (!uiState.isMovie) {
+                            val targetEp = (media.episodes + media.extras)
+                                .firstOrNull { it.episode.episodeKey == targetKey }
+                            if (targetEp != null) {
+                                viewModel.clearHighlightedEpisode()
+                                onOpenSeason(media.title.titleKey, targetEp.episode.seasonNumber, targetKey)
+                            }
                         }
                     }
                     val heroScrollUpPx by remember {
@@ -386,134 +383,64 @@ fun VideoDetailScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                if (hasResume) {
-                                    Surface(
-                                        onClick = {
-                                            primaryEp?.let { onPlayEpisode(media.title.titleKey, it.episode.episodeKey) }
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(50.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.RestartAlt,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Start from Beginning",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-
                                 media.title.overview?.takeIf { it.isNotBlank() }?.let { overview ->
                                     EpisodicOverviewBox(text = overview, maxCollapsedLines = 3)
                                 }
                             }
                         }
 
-                        if (uiState.seasons.isNotEmpty() || uiState.episodesInSeason.isNotEmpty()) {
-                            item(key = "reefin_season_header") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box {
-                                        val seasonTitle = when (val s = uiState.selectedSeason) {
-                                            null -> "All Episodes"
-                                            0 -> "Specials"
-                                            else -> "Season $s"
-                                        }
-                                        Surface(
-                                            onClick = { seasonMenuExpanded = true },
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                            ) {
-                                                Text(
-                                                    text = seasonTitle,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                                Icon(
-                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                    contentDescription = "Choose season",
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        DropdownMenu(
-                                            expanded = seasonMenuExpanded,
-                                            onDismissRequest = { seasonMenuExpanded = false }
-                                        ) {
-                                            uiState.seasons.forEach { season ->
-                                                val label = if (season == 0) "Specials" else "Season $season"
-                                                DropdownMenuItem(
-                                                    text = { Text(label) },
-                                                    onClick = {
-                                                        seasonMenuExpanded = false
-                                                        viewModel.selectSeason(season)
-                                                    }
-                                                )
-                                            }
+                        if (!uiState.isMovie && uiState.seasonSummaries.isNotEmpty()) {
+                            item(key = "reefin_seasons_section") {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Seasons",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${uiState.seasonSummaries.size} ${if (uiState.seasonSummaries.size == 1) "Season" else "Seasons"}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(
+                                            items = uiState.seasonSummaries,
+                                            key = { "season_${it.seasonNumber}" }
+                                        ) { season ->
+                                            EpisodicSeasonPosterCard(
+                                                season = season,
+                                                onClick = {
+                                                    onOpenSeason(media.title.titleKey, season.seasonNumber, null)
+                                                },
+                                                modifier = Modifier.width(136.dp)
+                                            )
                                         }
                                     }
-
-                                    Text(
-                                        text = "${uiState.episodesInSeason.size} Episodes",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
 
-                        items(uiState.episodesInSeason, key = { it.episode.episodeKey }) { episode ->
-                            EpisodicEpisodeRow(
-                                episode = episode,
-                                isDownloaded = VideoDownloadManager.isEpisodeDownloaded(episode),
-                                downloadProgress = VideoDownloadManager.episodeDownloadProgress(
-                                    episode,
-                                    uiState.downloadStates
-                                ),
-                                isHighlighted = episode.episode.episodeKey == uiState.highlightedEpisodeKey,
-                                onEpisodeClick = {
-                                    viewModel.clearHighlightedEpisode()
-                                    detailEpisode = episode
-                                },
-                                onToggleWatched = { viewModel.toggleWatched(episode) },
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            )
-                        }
-
-                        if (uiState.extrasInSeason.isNotEmpty()) {
+                        if (uiState.isMovie && movieExtras.isNotEmpty()) {
                             item(key = "reefin_extras_header") {
                                 EpisodicExtrasSectionHeader(
-                                    totalCount = uiState.extrasInSeason.size,
+                                    totalCount = movieExtras.size,
                                     categories = extrasCategories,
                                     selectedCategory = selectedExtraCategory,
                                     onSelectCategory = { selectedExtraCategory = it }
                                 )
                             }
-                            items(filteredExtrasInSeason, key = { it.episode.episodeKey }) { extra ->
+                            items(filteredMovieExtras, key = { it.episode.episodeKey }) { extra ->
                                 EpisodicExtraRow(
                                     extra = extra,
                                     fallbackArtworkUrl = media.title.backdropUrl ?: media.title.thumbUrl,
@@ -525,7 +452,7 @@ fun VideoDetailScreen(
                                     isHighlighted = extra.episode.episodeKey == uiState.highlightedEpisodeKey,
                                     onClick = {
                                         viewModel.clearHighlightedEpisode()
-                                        detailEpisode = extra
+                                        onOpenEpisode(media.title.titleKey, extra.episode.episodeKey)
                                     },
                                     onPlayClick = {
                                         viewModel.clearHighlightedEpisode()
@@ -558,65 +485,16 @@ fun VideoDetailScreen(
 
         val currentMedia = uiState.media
         if (currentMedia != null) {
-            detailEpisode?.let { targetEp ->
-                val latestEp = (currentMedia.episodes + currentMedia.extras)
-                    .firstOrNull { it.episode.episodeKey == targetEp.episode.episodeKey }
-                    ?: targetEp
-                val epBundle = remember(latestEp, currentMedia, uiState.primaryBundle) {
-                    if (latestEp.episode.episodeKey == uiState.primaryEpisode?.episode?.episodeKey) {
-                        uiState.primaryBundle
-                    } else {
-                        VideoCatalogRepository.resolvePlaybackBundleSync(latestEp, currentMedia)
-                    }
-                }
-                EpisodicEpisodeDetailSheet(
-                    showTitle = currentMedia.title.title,
-                    episode = latestEp,
-                    bundle = epBundle,
-                    fallbackArtworkUrl = currentMedia.title.backdropUrl ?: currentMedia.title.thumbUrl,
-                    isDownloaded = VideoDownloadManager.isEpisodeDownloaded(latestEp),
-                    downloadProgress = VideoDownloadManager.episodeDownloadProgress(latestEp, uiState.downloadStates),
-                    onToggleWatched = { viewModel.toggleWatched(latestEp) },
-                    onToggleFavorite = { viewModel.toggleEpisodeFavorite(latestEp) },
-                    onOpenDownloadSheet = {
-                        downloadFocusEpisode = latestEp
-                        detailEpisode = null
-                        showDownloadSheet = true
-                    },
-                    onDeleteDownload = { viewModel.deleteEpisodeDownload(latestEp) },
-                    onSelectAudioLang = { viewModel.selectAudioLang(latestEp, it) },
-                    onSelectSubLang = { viewModel.selectSubLang(latestEp, it) },
-                    onWatchNow = {
-                        val key = latestEp.episode.episodeKey
-                        val tKey = uiState.titleKey
-                        detailEpisode = null
-                        onPlayEpisode(tKey, key)
-                    },
-                    onDismiss = { detailEpisode = null }
-                )
-            }
-
-            if (showDownloadSheet) {
-                EpisodicDownloadOptionsSheet(
-                    media = currentMedia,
-                    selectedSeason = uiState.selectedSeason,
-                    focusEpisode = downloadFocusEpisode,
-                    defaultAudioLang = uiState.primaryBundle?.audioStream?.lang,
-                    defaultSubLang = uiState.primaryBundle?.subtitleStream?.lang,
-                    onConfirmDownload = { eps, quality, audios, subs ->
-                        viewModel.enqueueDownload(eps, quality, audios, subs)
-                    },
-                    onDismiss = { showDownloadSheet = false }
-                )
-            }
-
-            if (showArtworkSheet) {
-                EpisodicArtworkPickerSheet(
-                    media = currentMedia,
-                    onSelectArtwork = { kind, url -> viewModel.updateArtwork(kind, url) },
-                    onDismiss = { showArtworkSheet = false }
-                )
-            }
+            EpisodicMediaDialogsAndSheets(
+                currentMedia = currentMedia,
+                uiState = uiState,
+                viewModel = viewModel,
+                downloadFocusEpisode = downloadFocusEpisode,
+                showDownloadSheet = showDownloadSheet,
+                showArtworkSheet = showArtworkSheet,
+                onDismissDownloadSheet = { showDownloadSheet = false },
+                onDismissArtworkSheet = { showArtworkSheet = false }
+            )
         }
     }
 }

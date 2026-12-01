@@ -108,6 +108,18 @@ sealed class Screen(val route: String) {
                 "video_detail/${Uri.encode(titleKey)}"
             }
     }
+    object VideoSeasonDetail : Screen("video_season/{titleKey}/{seasonNumber}?highlightKey={highlightKey}") {
+        fun createRoute(titleKey: String, seasonNumber: Int, highlightEpisodeKey: String? = null): String =
+            if (!highlightEpisodeKey.isNullOrBlank()) {
+                "video_season/${Uri.encode(titleKey)}/$seasonNumber?highlightKey=${Uri.encode(highlightEpisodeKey)}"
+            } else {
+                "video_season/${Uri.encode(titleKey)}/$seasonNumber"
+            }
+    }
+    object VideoEpisodeDetail : Screen("video_episode/{titleKey}/{episodeKey}") {
+        fun createRoute(titleKey: String, episodeKey: String) =
+            "video_episode/${Uri.encode(titleKey)}/${Uri.encode(episodeKey)}"
+    }
     object VideoPlayer : Screen("video_player/{titleKey}/{episodeKey}") {
         fun createRoute(titleKey: String, episodeKey: String) =
             "video_player/${Uri.encode(titleKey)}/${Uri.encode(episodeKey)}"

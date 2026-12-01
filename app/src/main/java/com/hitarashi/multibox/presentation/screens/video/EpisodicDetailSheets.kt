@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,16 +37,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -52,6 +62,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -60,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,8 +79,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,9 +99,13 @@ import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoDownloadManager
+import com.hitarashi.multibox.presentation.viewmodel.VideoDetailUiState
+import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.io.File
 import java.time.LocalTime
@@ -106,283 +125,221 @@ fun formatEndsAtSubtitle(
     return "Ends at $formatted"
 }
 
+private data class TrackDropdownOption(
+    val key: String,
+    val label: String,
+    val selected: Boolean
+)
+
 /**
- * Reefin-matched Episode Bottom Sheet shown when tapping any episode row.
+ * Video quality, audio track, and subtitle M3E dropdown selectors shared by the episode detail screen.
  */
 @Composable
-fun EpisodicEpisodeDetailSheet(
-    showTitle: String,
+fun EpisodicTrackSelectorsSection(
     episode: MediaEpisodeGroup,
     bundle: ResolvedPlaybackBundle?,
-    fallbackArtworkUrl: String? = null,
-    isDownloaded: Boolean,
-    downloadProgress: Float?,
-    onToggleWatched: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onOpenDownloadSheet: () -> Unit,
-    onDeleteDownload: () -> Unit,
+    onSelectVideoQuality: ((String) -> Unit)? = null,
     onSelectAudioLang: (String) -> Unit,
     onSelectSubLang: (String) -> Unit,
-    onWatchNow: () -> Unit,
-    onDismiss: () -> Unit
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val ep = episode.episode
-    val isWatched = episode.progress?.isWatched == true
-    val isFavorite = ep.isFavorite
-    val sheetState = rememberModalBottomSheetState()
-
-    val durationMs = episode.progress?.durationMs?.takeIf { it > 0L }
-        ?: ((ep.runtimeMinutes ?: 0) * 60_000L)
-    val posMs = episode.progress?.positionMs ?: 0L
-    val remainingMins = when {
-        durationMs > posMs && posMs > 0L && !isWatched -> ((durationMs - posMs) / 60_000L).toInt().coerceAtLeast(1)
-        ep.runtimeMinutes != null && ep.runtimeMinutes!! > 0 -> ep.runtimeMinutes
-        else -> null
+    val videoStreams = remember(episode.videoStreams) {
+        episode.videoStreams.distinctBy { it.telegramMessageId }
     }
-    val endsAt = remember(remainingMins) {
-        formatEndsAtSubtitle(remainingMins, DateFormat.is24HourFormat(context))
+    val audioStreams = remember(episode.audioStreams) {
+        episode.audioStreams.distinctBy { it.telegramMessageId }
     }
+    val subStreams = remember(episode.subtitleStreams) {
+        episode.subtitleStreams.distinctBy { it.telegramMessageId }
+    }
+    if (videoStreams.size <= 1 && audioStreams.size <= 1 && subStreams.isEmpty()) return
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = showTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val subtitleText = if (ep.isExtra) {
-                    buildList {
-                        if (ep.seasonNumber > 0) add("Season ${ep.seasonNumber}")
-                        MediaExtraCategory.fromWire(ep.extraCategory)?.displayLabel?.let(::add)
-                        ep.episodeTitle?.takeIf { it.isNotBlank() }?.let(::add)
-                    }.joinToString(" · ")
-                } else {
-                    "S%d:E%d - %s".format(
-                        ep.seasonNumber,
-                        ep.episodeNumber,
-                        ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
-                    )
-                }
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        if (videoStreams.size > 1 && onSelectVideoQuality != null) {
+            val videoOptions = videoStreams.map { stream ->
+                TrackDropdownOption(
+                    key = stream.qualityLabel,
+                    label = stream.qualityLabel,
+                    selected = bundle?.videoStream?.telegramMessageId == stream.telegramMessageId
                 )
             }
+            ExpressiveTrackDropdownRow(
+                label = "Video Version",
+                icon = Icons.Rounded.HighQuality,
+                options = videoOptions,
+                onSelect = onSelectVideoQuality
+            )
+        }
+        if (audioStreams.size > 1) {
+            val audioOptions = audioStreams.map { stream ->
+                TrackDropdownOption(
+                    key = VideoCatalogRepository.trackPreferenceKey(stream),
+                    label = VideoCatalogRepository.formatAudioChipLabel(stream),
+                    selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
+                        (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang)
+                )
+            }
+            ExpressiveTrackDropdownRow(
+                label = "Audio Track",
+                icon = Icons.Rounded.Audiotrack,
+                options = audioOptions,
+                onSelect = onSelectAudioLang
+            )
+        }
+        if (subStreams.isNotEmpty()) {
+            val subOptions = buildList {
+                add(
+                    TrackDropdownOption(
+                        key = VideoCatalogRepository.SUB_OFF_SENTINEL,
+                        label = "Off",
+                        selected = bundle?.subtitleStream == null
+                    )
+                )
+                subStreams.forEach { stream ->
+                    add(
+                        TrackDropdownOption(
+                            key = VideoCatalogRepository.trackPreferenceKey(stream),
+                            label = VideoCatalogRepository.formatSubtitleChipLabel(stream),
+                            selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
+                                (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang)
+                        )
+                    )
+                }
+            }
+            ExpressiveTrackDropdownRow(
+                label = "Subtitles",
+                icon = Icons.Rounded.Subtitles,
+                options = subOptions,
+                onSelect = onSelectSubLang
+            )
+        }
+    }
+}
 
-            Box(
+@Composable
+private fun ExpressiveTrackDropdownRow(
+    label: String,
+    icon: ImageVector,
+    options: List<TrackDropdownOption>,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val activeOption = options.firstOrNull { it.selected } ?: options.firstOrNull() ?: return
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { anchorWidthPx = it.size.width }
+    ) {
+        Surface(
+            onClick = { expanded = true },
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (expanded) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.77f)
-                    .clip(AbsoluteSmoothCornerShape(18.dp, 60))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val art = remember(ep.stillUrl, ep.isExtra, fallbackArtworkUrl) {
-                    val still = ep.stillUrl?.takeIf { it.isNotBlank() }
-                    when {
-                        still != null && still.startsWith("/") -> File(still).takeIf { it.exists() }
-                        still != null -> still
-                        ep.isExtra -> fallbackArtworkUrl?.takeIf { it.isNotBlank() }
-                        else -> null
-                    }
-                }
-                if (art != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(art).crossfade(true).build(),
-                        contentDescription = ep.episodeTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
+                    Text(
+                        text = activeOption.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        DropdownMenuPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuGroup(
+                shapes = MenuDefaults.groupShape(index = 0, count = 1),
+                containerColor = MenuDefaults.groupStandardContainerColor
+            ) {
+                Column(
+                    modifier = Modifier
+                        .then(
+                            if (anchorWidthPx > 0) {
+                                Modifier.widthIn(min = with(density) { anchorWidthPx.toDp() })
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    options.forEachIndexed { index, option ->
+                        DropdownMenuItem(
+                            onClick = {
+                                expanded = false
+                                onSelect(option.key)
+                            },
+                            text = {
+                                Text(
+                                    text = option.label,
+                                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (option.selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingContent = if (option.selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            shape = MenuDefaults.itemShape(index = index, count = options.size).shape,
+                            colors = MenuDefaults.itemColors()
                         )
                     }
                 }
-                if (downloadProgress != null) {
-                    LinearProgressIndicator(
-                        progress = { downloadProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                    )
-                }
             }
-
-            val formattedDate = remember(ep.airDate) { formatEpisodicDate(ep.airDate) }
-            val ratingText = ep.rating?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f", it) }
-            val runtimeText = ep.runtimeMinutes?.takeIf { it > 0 }?.let { "${it}min" }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (ratingText != null) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFF5C518)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = Color.Black,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = ratingText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.Black
-                            )
-                        }
-                    }
-                }
-                val dateAndRuntime = listOfNotNull(formattedDate, runtimeText).joinToString("  •  ")
-                if (dateAndRuntime.isNotEmpty()) {
-                    Text(
-                        text = if (ratingText != null) "•  $dateAndRuntime" else dateAndRuntime,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            ep.overview?.takeIf { it.isNotBlank() }?.let { overview ->
-                EpisodicOverviewBox(text = overview, maxCollapsedLines = 3)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                if (!ep.isExtra) {
-                    ReefinCircularAction(
-                        icon = Icons.Rounded.Check,
-                        label = "Watched",
-                        active = isWatched,
-                        onClick = onToggleWatched
-                    )
-                }
-                ReefinCircularAction(
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    label = "Favorite",
-                    active = isFavorite,
-                    onClick = onToggleFavorite
-                )
-                ReefinCircularAction(
-                    icon = when {
-                        isDownloaded -> Icons.Rounded.DeleteOutline
-                        downloadProgress != null -> Icons.Rounded.DownloadDone
-                        else -> Icons.Rounded.Download
-                    },
-                    label = when {
-                        isDownloaded -> "Remove DL"
-                        downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
-                        else -> "Download"
-                    },
-                    active = isDownloaded || downloadProgress != null,
-                    onClick = {
-                        if (isDownloaded) onDeleteDownload() else onOpenDownloadSheet()
-                    }
-                )
-            }
-
-            val audioStreams = episode.audioStreams
-            val subStreams = episode.subtitleStreams
-            if (audioStreams.size > 1 || subStreams.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (audioStreams.size > 1) {
-                        Text("Audio Track", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            audioStreams.distinctBy { it.telegramMessageId }.forEach { stream ->
-                                val key = VideoCatalogRepository.trackPreferenceKey(stream)
-                                FilterChip(
-                                    selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
-                                        (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang),
-                                    onClick = { onSelectAudioLang(key) },
-                                    label = { Text(VideoCatalogRepository.formatAudioChipLabel(stream)) }
-                                )
-                            }
-                        }
-                    }
-                    if (subStreams.isNotEmpty()) {
-                        Text("Subtitles", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = bundle?.subtitleStream == null,
-                                onClick = { onSelectSubLang(VideoCatalogRepository.SUB_OFF_SENTINEL) },
-                                label = { Text("Off") }
-                            )
-                            subStreams.distinctBy { it.telegramMessageId }.forEach { stream ->
-                                val packGroup = stream.fontTitle?.takeIf {
-                                    it.isNotBlank() && !it.contains("subs,", ignoreCase = true)
-                                }
-                                val chipLabel = if (packGroup != null && !stream.qualityLabel.contains(packGroup, ignoreCase = true)) {
-                                    "$packGroup · ${stream.qualityLabel}"
-                                } else {
-                                    stream.qualityLabel
-                                }
-                                val key = VideoCatalogRepository.trackPreferenceKey(stream)
-                                FilterChip(
-                                    selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
-                                        (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
-                                    onClick = { onSelectSubLang(key) },
-                                    label = { Text(chipLabel) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            val watchLabel = if (posMs > 60_000L && !isWatched) "Resume" else "Watch Now"
-            ReefinPillCtaButton(
-                label = watchLabel,
-                subtitle = endsAt,
-                enabled = bundle != null,
-                onClick = onWatchNow,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }
@@ -594,24 +551,47 @@ fun EpisodicDownloadOptionsSheet(
 @Composable
 fun EpisodicArtworkPickerSheet(
     media: MediaTitleWithStreams,
+    season: MediaSeasonSummary? = null,
     onSelectArtwork: (MediaArtworkKind, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var activeKind by remember { mutableStateOf(MediaArtworkKind.POSTER) }
+    val availableKinds = remember(season) {
+        if (season != null) listOf(MediaArtworkKind.POSTER, MediaArtworkKind.BANNER)
+        else MediaArtworkKind.entries
+    }
+    var activeKind by remember(season) { mutableStateOf(MediaArtworkKind.POSTER) }
     var customUrl by remember(activeKind) { mutableStateOf("") }
 
-    val currentUrlForKind = when (activeKind) {
-        MediaArtworkKind.POSTER -> media.title.posterUrl
-        MediaArtworkKind.BANNER -> media.title.bannerUrl
-        MediaArtworkKind.BACKDROP -> media.title.backdropUrl
-        MediaArtworkKind.LOGO -> media.title.logoUrl
-        MediaArtworkKind.THUMB -> media.title.thumbUrl
+    val currentUrlForKind = if (season != null) {
+        when (activeKind) {
+            MediaArtworkKind.POSTER -> season.posterUrl
+            MediaArtworkKind.BANNER, MediaArtworkKind.BACKDROP -> season.bannerUrl
+            else -> null
+        }
+    } else {
+        when (activeKind) {
+            MediaArtworkKind.POSTER -> media.title.posterUrl
+            MediaArtworkKind.BANNER -> media.title.bannerUrl
+            MediaArtworkKind.BACKDROP -> media.title.backdropUrl
+            MediaArtworkKind.LOGO -> media.title.logoUrl
+            MediaArtworkKind.THUMB -> media.title.thumbUrl
+        }
     }
 
-    val candidates = remember(media.artworkOptions, media.title, activeKind) {
+    val candidates = remember(media.artworkOptions, season?.artworkOptions, media.title, activeKind) {
         buildList {
-            media.artworkOptions.filter { it.kind == activeKind }.forEach { add(it) }
+            if (season != null) {
+                season.artworkOptions.filter { it.kind == activeKind }.forEach { add(it) }
+                if (activeKind == MediaArtworkKind.BANNER) {
+                    season.artworkOptions.filter { it.kind == MediaArtworkKind.BACKDROP }.forEach { alt ->
+                        if (none { it.url == alt.url }) add(alt.copy(kind = activeKind))
+                    }
+                }
+            }
+            media.artworkOptions.filter { it.kind == activeKind }.forEach { opt ->
+                if (none { it.url == opt.url }) add(opt)
+            }
             currentUrlForKind?.takeIf { u -> none { it.url == u } }?.let { url ->
                 add(MediaArtworkOption(activeKind, "Current", url))
             }
@@ -637,13 +617,13 @@ fun EpisodicArtworkPickerSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Customize Artwork",
+                text = if (season != null) "${season.label} Artwork" else "Customize Artwork",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(MediaArtworkKind.entries, key = { it.name }) { kind ->
+                items(availableKinds, key = { it.name }) { kind ->
                     FilterChip(
                         selected = activeKind == kind,
                         onClick = { activeKind = kind },
@@ -903,5 +883,48 @@ private fun resolveProviderPageUrl(
         "rotten_tomatoes" -> "https://www.rottentomatoes.com/search?search=$slugTitle"
         "metacritic" -> "https://www.metacritic.com/search/$slugTitle/"
         else -> null
+    }
+}
+
+@Composable
+fun EpisodicMediaDialogsAndSheets(
+    currentMedia: MediaTitleWithStreams,
+    uiState: VideoDetailUiState,
+    viewModel: VideoDetailViewModel,
+    downloadFocusEpisode: MediaEpisodeGroup?,
+    showDownloadSheet: Boolean,
+    showArtworkSheet: Boolean = false,
+    artworkForSelectedSeason: Boolean = false,
+    onDismissDownloadSheet: () -> Unit,
+    onDismissArtworkSheet: () -> Unit = {}
+) {
+    if (showDownloadSheet) {
+        EpisodicDownloadOptionsSheet(
+            media = currentMedia,
+            selectedSeason = uiState.selectedSeason,
+            focusEpisode = downloadFocusEpisode,
+            defaultAudioLang = uiState.primaryBundle?.audioStream?.lang,
+            defaultSubLang = uiState.primaryBundle?.subtitleStream?.lang,
+            onConfirmDownload = { eps, quality, audios, subs ->
+                viewModel.enqueueDownload(eps, quality, audios, subs)
+            },
+            onDismiss = onDismissDownloadSheet
+        )
+    }
+
+    if (showArtworkSheet) {
+        val targetSeason = uiState.selectedSeasonSummary
+        EpisodicArtworkPickerSheet(
+            media = currentMedia,
+            season = if (artworkForSelectedSeason) targetSeason else null,
+            onSelectArtwork = { kind, url ->
+                if (artworkForSelectedSeason && targetSeason != null) {
+                    viewModel.updateSeasonArtwork(targetSeason.seasonNumber, kind, url)
+                } else {
+                    viewModel.updateArtwork(kind, url)
+                }
+            },
+            onDismiss = onDismissArtworkSheet
+        )
     }
 }

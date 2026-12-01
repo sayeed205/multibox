@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.TelegramVideoStreamKey
@@ -32,7 +33,9 @@ data class VideoDetailUiState(
     val media: MediaTitleWithStreams? = null,
     val isMovie: Boolean = false,
     val seasons: List<Int> = emptyList(),
+    val seasonSummaries: List<MediaSeasonSummary> = emptyList(),
     val selectedSeason: Int? = null,
+    val selectedSeasonSummary: MediaSeasonSummary? = null,
     val episodesInSeason: List<MediaEpisodeGroup> = emptyList(),
     val extrasInSeason: List<MediaEpisodeGroup> = emptyList(),
     val primaryEpisode: MediaEpisodeGroup? = null,
@@ -52,11 +55,16 @@ class VideoDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val titleKey: String = Uri.decode(savedStateHandle.get<String>("titleKey").orEmpty())
+    private val fixedSeasonNumber: Int? = savedStateHandle.get<Int>("seasonNumber")?.takeIf { it >= 0 }
+    private val fixedEpisodeKey: String? = savedStateHandle
+        .get<String>("episodeKey")
+        ?.let(Uri::decode)
+        ?.takeIf { it.isNotBlank() }
     private val initialHighlightEpisodeKey: String? = savedStateHandle
         .get<String>("highlightKey")
         ?.let(Uri::decode)
         ?.takeIf { it.isNotBlank() }
-    private val selectedSeasonFlow = MutableStateFlow<Int?>(null)
+    private val selectedSeasonFlow = MutableStateFlow<Int?>(fixedSeasonNumber)
     private val highlightedEpisodeKeyFlow = MutableStateFlow(initialHighlightEpisodeKey)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
@@ -67,7 +75,21 @@ class VideoDetailViewModel @Inject constructor(
     init {
         videoCatalogRepository.observeTitle(titleKey)
             .map { media ->
-                media?.title?.posterUrl ?: media?.title?.bannerUrl ?: media?.title?.backdropUrl
+                val epArtwork = fixedEpisodeKey?.let { epKey ->
+                    (media?.episodes.orEmpty() + media?.extras.orEmpty())
+                        .firstOrNull { it.episode.episodeKey == epKey }
+                        ?.episode
+                        ?.stillUrl
+                        ?.takeIf { it.isNotBlank() && !it.startsWith("/") }
+                }
+                val seasonPoster = fixedSeasonNumber?.let { seasonNum ->
+                    media?.seasonsMetadata?.firstOrNull { it.seasonNumber == seasonNum }?.posterUrl
+                }
+                epArtwork
+                    ?: seasonPoster
+                    ?: media?.title?.posterUrl
+                    ?: media?.title?.bannerUrl
+                    ?: media?.title?.backdropUrl
             }
             .distinctUntilChanged()
             .onEach { artUrl ->
@@ -108,33 +130,43 @@ class VideoDetailViewModel @Inject constructor(
             )
         }
         val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
-        val seasons = (media.episodes + media.extras)
-            .map { it.episode.seasonNumber }
-            .distinct()
-            .sorted()
+        val seasonSummaries = media.buildSeasonSummaries()
+        val seasons = seasonSummaries.map { it.seasonNumber }
         val highlightedEp = highlightedKey?.let { key ->
             (media.episodes + media.extras).firstOrNull { it.episode.episodeKey == key }
         }
         val nextUp = media.nextUpEpisode ?: media.episodes.firstOrNull()
+        val fixedEpisode = fixedEpisodeKey?.let { epKey ->
+            (media.episodes + media.extras).firstOrNull { it.episode.episodeKey == epKey }
+        }
         val activeSeason = when {
+            fixedSeasonNumber != null -> fixedSeasonNumber
+            fixedEpisode != null -> fixedEpisode.episode.seasonNumber
             explicitSeason != null && explicitSeason in seasons -> explicitSeason
             highlightedEp != null -> highlightedEp.episode.seasonNumber
             nextUp != null -> nextUp.episode.seasonNumber
             else -> seasons.firstOrNull()
         }
-        val seasonEpisodes = if (activeSeason == null) {
+        val selectedSummary = activeSeason?.let { seasonNum ->
+            seasonSummaries.firstOrNull { it.seasonNumber == seasonNum }
+        }
+        val seasonEpisodes = selectedSummary?.episodes ?: if (activeSeason == null) {
             media.episodes
         } else {
             media.episodes
                 .filter { it.episode.seasonNumber == activeSeason }
                 .sortedBy { it.episode.episodeNumber }
         }
-        val seasonExtras = if (activeSeason == null) {
+        val seasonExtras = selectedSummary?.extras ?: if (activeSeason == null) {
             media.extras
         } else {
             media.extras.filter { it.episode.seasonNumber == activeSeason }
         }
-        val focused = nextUp ?: seasonEpisodes.firstOrNull()
+        val focused = when {
+            fixedEpisode != null -> fixedEpisode
+            fixedSeasonNumber != null -> selectedSummary?.primaryEpisode ?: seasonEpisodes.firstOrNull()
+            else -> nextUp ?: seasonEpisodes.firstOrNull()
+        }
         val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
 
         VideoDetailUiState(
@@ -142,7 +174,9 @@ class VideoDetailViewModel @Inject constructor(
             media = media,
             isMovie = isMovie,
             seasons = seasons,
+            seasonSummaries = seasonSummaries,
             selectedSeason = activeSeason,
+            selectedSeasonSummary = selectedSummary,
             episodesInSeason = seasonEpisodes,
             extrasInSeason = seasonExtras,
             primaryEpisode = focused,
@@ -207,6 +241,13 @@ class VideoDetailViewModel @Inject constructor(
         }
     }
 
+    fun updateSeasonArtwork(seasonNumber: Int, kind: MediaArtworkKind, url: String?) {
+        viewModelScope.launch {
+            videoCatalogRepository.setSeasonArtworkSelection(titleKey, seasonNumber, kind, url)
+            statusMessageFlow.value = "Season $seasonNumber ${kind.displayLabel.lowercase()} updated."
+        }
+    }
+
     fun enqueueDownload(
         episodes: List<MediaEpisodeGroup>,
         preferredQualityLabel: String?,
@@ -252,6 +293,12 @@ class VideoDetailViewModel @Inject constructor(
         val targetWatched = !(episode.progress?.isWatched == true)
         viewModelScope.launch {
             videoCatalogRepository.setEpisodeWatched(episode, targetWatched)
+        }
+    }
+
+    fun toggleSeasonWatched(season: MediaSeasonSummary) {
+        viewModelScope.launch {
+            videoCatalogRepository.setSeasonWatched(season.episodes, !season.allWatched)
         }
     }
 

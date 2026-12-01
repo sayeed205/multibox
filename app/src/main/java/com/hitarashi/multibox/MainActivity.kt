@@ -794,6 +794,8 @@ class MainActivity : ComponentActivity() {
                 Screen.ComicsHome.route,
                 Screen.WatchCollection.route,
                 Screen.VideoDetail.route,
+                Screen.VideoSeasonDetail.route,
+                Screen.VideoEpisodeDetail.route,
                 Screen.VideoPlayer.route,
                 Screen.PlaylistDetail.route,
                 Screen.DailyMixScreen.route,

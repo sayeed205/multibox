@@ -44,7 +44,9 @@ import com.hitarashi.multibox.presentation.screens.AccountsScreen
 import com.hitarashi.multibox.presentation.screens.SpaceComingSoonScreen
 import com.hitarashi.multibox.presentation.screens.TelegramCatalogScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoDetailScreen
+import com.hitarashi.multibox.presentation.screens.video.VideoEpisodeDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoPlayerScreen
+import com.hitarashi.multibox.presentation.screens.video.VideoSeasonDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.WatchCollectionScreen
 import com.hitarashi.multibox.presentation.screens.video.WatchHomeScreen
 import com.hitarashi.multibox.presentation.screens.video.WatchLibraryScreen
@@ -392,6 +394,58 @@ fun AppNavigation(
                                 popUpTo(Screen.WatchHome.route) { inclusive = true }
                             }
                         },
+                        onPlayEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                        },
+                        onOpenSeason = { titleKey, seasonNumber, highlightKey ->
+                            navController.navigateSafely(
+                                Screen.VideoSeasonDetail.createRoute(titleKey, seasonNumber, highlightKey)
+                            )
+                        },
+                        onOpenEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoEpisodeDetail.createRoute(titleKey, episodeKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.VideoSeasonDetail.route,
+                arguments = listOf(
+                    navArgument("titleKey") { type = NavType.StringType },
+                    navArgument("seasonNumber") { type = NavType.IntType },
+                    navArgument("highlightKey") { type = NavType.StringType; nullable = true; defaultValue = null }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    VideoSeasonDetailScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onPlayEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                        },
+                        onOpenEpisode = { titleKey, episodeKey ->
+                            navController.navigateSafely(Screen.VideoEpisodeDetail.createRoute(titleKey, episodeKey))
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.VideoEpisodeDetail.route,
+                arguments = listOf(
+                    navArgument("titleKey") { type = NavType.StringType },
+                    navArgument("episodeKey") { type = NavType.StringType }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    VideoEpisodeDetailScreen(
+                        onBackClick = { navController.popBackStack() },
                         onPlayEpisode = { titleKey, episodeKey ->
                             navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
                         }

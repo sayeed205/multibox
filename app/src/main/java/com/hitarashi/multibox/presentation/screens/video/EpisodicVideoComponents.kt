@@ -90,6 +90,7 @@ import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
@@ -514,12 +515,96 @@ fun EpisodicPosterRail(
 }
 
 @Composable
+fun EpisodicPosterArtworkBox(
+    posterUrl: String?,
+    fallbackLabel: String,
+    showBadge: Boolean,
+    badgeCount: Int,
+    allWatched: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        var loadFailed by remember(posterUrl) { mutableStateOf(false) }
+        if (!posterUrl.isNullOrBlank() && !loadFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(posterUrl).crossfade(true).build(),
+                contentDescription = fallbackLabel,
+                contentScale = ContentScale.Crop,
+                onError = {
+                    loadFailed = true
+                    Timber.w(it.result.throwable, "Poster art failed: %s", posterUrl)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = fallbackLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
+
+        if (allWatched || (showBadge && badgeCount > 0)) {
+            val badgeScheme = rememberArtworkColorScheme(posterUrl)
+            val badgeBg by animateColorAsState(
+                targetValue = if (allWatched) badgeScheme.primary else badgeScheme.primaryContainer,
+                animationSpec = tween(durationMillis = 280),
+                label = "posterBadgeBg"
+            )
+            val badgeContent by animateColorAsState(
+                targetValue = if (allWatched) badgeScheme.onPrimary else badgeScheme.onPrimaryContainer,
+                animationSpec = tween(durationMillis = 280),
+                label = "posterBadgeContent"
+            )
+            Surface(
+                shape = CircleShape,
+                color = badgeBg,
+                border = BorderStroke(1.dp, badgeContent.copy(alpha = 0.14f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                if (allWatched) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Watched",
+                        tint = badgeContent,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(13.dp)
+                    )
+                } else {
+                    Text(
+                        text = "$badgeCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = badgeContent,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun EpisodicPosterCard(
     media: MediaTitleWithStreams,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val poster = media.title.posterUrl ?: media.title.backdropUrl
     val unwatched = media.episodes.count { it.progress?.isWatched != true }
     val allWatched = media.episodes.isNotEmpty() && unwatched == 0
@@ -528,79 +613,13 @@ fun EpisodicPosterCard(
         modifier = modifier.clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(AbsoluteSmoothCornerShape(16.dp, 60))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        ) {
-            var loadFailed by remember(poster) { mutableStateOf(false) }
-            if (!poster.isNullOrBlank() && !loadFailed) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(poster).crossfade(true).build(),
-                    contentDescription = media.title.title,
-                    contentScale = ContentScale.Crop,
-                    onError = {
-                        loadFailed = true
-                        Timber.w(it.result.throwable, "Poster art failed: %s", poster)
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = media.title.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            if (allWatched || media.episodes.isNotEmpty()) {
-                val badgeScheme = rememberArtworkColorScheme(poster)
-                val badgeBg by animateColorAsState(
-                    targetValue = if (allWatched) badgeScheme.primary else badgeScheme.primaryContainer,
-                    animationSpec = tween(durationMillis = 280),
-                    label = "posterBadgeBg"
-                )
-                val badgeContent by animateColorAsState(
-                    targetValue = if (allWatched) badgeScheme.onPrimary else badgeScheme.onPrimaryContainer,
-                    animationSpec = tween(durationMillis = 280),
-                    label = "posterBadgeContent"
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = badgeBg,
-                    border = BorderStroke(1.dp, badgeContent.copy(alpha = 0.14f)),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    if (allWatched) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Watched",
-                            tint = badgeContent,
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .size(13.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "$unwatched",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = badgeContent,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-        }
+        EpisodicPosterArtworkBox(
+            posterUrl = poster,
+            fallbackLabel = media.title.title,
+            showBadge = media.episodes.isNotEmpty(),
+            badgeCount = unwatched,
+            allWatched = allWatched
+        )
 
         Text(
             text = media.title.title,
@@ -619,6 +638,51 @@ fun EpisodicPosterCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun EpisodicSeasonPosterCard(
+    season: MediaSeasonSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val airYear = remember(season.airDate) { season.airDate?.take(4)?.toIntOrNull() }
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        EpisodicPosterArtworkBox(
+            posterUrl = season.posterUrl,
+            fallbackLabel = season.label,
+            showBadge = season.episodeCount > 0 || season.extras.isNotEmpty(),
+            badgeCount = season.badgeCount,
+            allWatched = season.allWatched
+        )
+
+        Text(
+            text = season.label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        val sub = buildList {
+            airYear?.let { add(it.toString()) }
+            when {
+                season.episodeCount > 0 -> add("${season.episodeCount} ${if (season.episodeCount == 1) "ep" else "eps"}")
+                season.extras.isNotEmpty() -> add("${season.extras.size} ${if (season.extras.size == 1) "extra" else "extras"}")
+            }
+        }.joinToString(" · ")
+        if (sub.isNotEmpty()) {
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -710,7 +774,7 @@ fun EpisodicPinnedHeroBackdrop(
 @Composable
 fun EpisodicDetailTopBar(
     onBackClick: () -> Unit,
-    onChangeArtworkClick: () -> Unit,
+    onChangeArtworkClick: (() -> Unit)? = null,
     scrimAlpha: Float = 1f
 ) {
     val bgScrim = MaterialTheme.colorScheme.background
@@ -741,14 +805,16 @@ fun EpisodicDetailTopBar(
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
         }
 
-        IconButton(
-            onClick = onChangeArtworkClick,
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            )
-        ) {
-            Icon(Icons.Rounded.Image, contentDescription = "Change artwork")
+        if (onChangeArtworkClick != null) {
+            IconButton(
+                onClick = onChangeArtworkClick,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
+                Icon(Icons.Rounded.Image, contentDescription = "Change artwork")
+            }
         }
     }
 }
