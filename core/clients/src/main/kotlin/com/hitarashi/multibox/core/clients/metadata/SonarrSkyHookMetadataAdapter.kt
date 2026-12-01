@@ -11,6 +11,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -153,6 +154,43 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
             )
         }.orEmpty()
 
+        val firstAirBySeason = episodes
+            .filter { !it.airDate.isNullOrBlank() }
+            .groupBy { it.seasonNumber }
+            .mapValues { (_, eps) -> eps.mapNotNull { it.airDate }.minOrNull() }
+        val seasons = (obj["seasons"] as? JsonArray)?.mapNotNull { elem ->
+            val sObj = elem as? JsonObject ?: return@mapNotNull null
+            val seasonNum = (sObj["seasonNumber"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val sImages = sObj["images"] as? JsonArray
+            val sArtworks = buildList {
+                sImages?.forEach { imgElem ->
+                    val imgObj = imgElem as? JsonObject ?: return@forEach
+                    val url = imgObj.strOrNull("url") ?: return@forEach
+                    val kind = when (imgObj.strOrNull("coverType")?.lowercase(Locale.ROOT)) {
+                        "poster" -> MediaArtworkKind.POSTER
+                        "fanart", "backdrop" -> MediaArtworkKind.BACKDROP
+                        "banner" -> MediaArtworkKind.BANNER
+                        "thumb" -> MediaArtworkKind.THUMB
+                        else -> null
+                    } ?: return@forEach
+                    add(MediaArtworkOption(kind = kind, source = "TVDB", url = url))
+                }
+            }
+            val sPoster = sArtworks.firstOrNull { it.kind == MediaArtworkKind.POSTER }?.url
+            val sBanner = sArtworks.firstOrNull { it.kind == MediaArtworkKind.BANNER }?.url
+                ?: sArtworks.firstOrNull { it.kind == MediaArtworkKind.BACKDROP }?.url
+            if (sPoster == null && sBanner == null && sArtworks.isEmpty() && firstAirBySeason[seasonNum] == null) {
+                return@mapNotNull null
+            }
+            MediaSeasonMetadata(
+                seasonNumber = seasonNum,
+                posterUrl = sPoster,
+                bannerUrl = sBanner,
+                airDate = firstAirBySeason[seasonNum],
+                artworkOptions = sArtworks
+            )
+        }.orEmpty()
+
         return ResolvedMediaMetadata(
             title = title,
             overview = obj.strOrNull("overview"),
@@ -172,6 +210,7 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
             malId = firstIntString(obj["malIds"] as? JsonArray) ?: fallbackIds.mal,
             tvdbId = resolvedTvdbId,
             episodes = episodes,
+            seasons = seasons,
             providerRatings = ratings,
             artworkOptions = artworks
         )

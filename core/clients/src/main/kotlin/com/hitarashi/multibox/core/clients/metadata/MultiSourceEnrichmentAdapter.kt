@@ -9,6 +9,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +34,7 @@ data class EnrichedSupplementalData(
     val ratings: List<MediaProviderRating> = emptyList(),
     val artworks: List<MediaArtworkOption> = emptyList(),
     val episodes: List<ResolvedEpisodeMetadata> = emptyList(),
+    val seasons: List<MediaSeasonMetadata> = emptyList(),
     val resolvedIds: MediaExternalIds? = null,
     val letterboxdSlug: String? = null,
     val logoUrl: String? = null,
@@ -166,10 +168,12 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
         val allRatings = parts.flatMap { it.ratings }.distinctBy { it.provider }
         val allArtworks = parts.flatMap { it.artworks }.distinctBy { "${it.kind.wireValue}|${it.url}" }
         val mergedEpisodes = mergeEpisodeMetadata(parts.map { it.episodes })
+        val mergedSeasons = mergeSeasonMetadata(parts.map { it.seasons })
         return@coroutineScope EnrichedSupplementalData(
             ratings = allRatings,
             artworks = allArtworks,
             episodes = mergedEpisodes,
+            seasons = mergedSeasons,
             resolvedIds = bridgedIds,
             letterboxdSlug = simklPart?.letterboxdSlug,
             logoUrl = parts.firstNotNullOfOrNull { it.logoUrl },
@@ -555,10 +559,21 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
             )
         }.orEmpty()
 
+        val cinemetaSeasons = buildEpisodeAverageSeasonRatings("imdb", episodes) { season ->
+            "https://www.imdb.com/title/$cleanImdb/episodes/?season=$season"
+        }.map { (season, epAvg) ->
+            MediaSeasonMetadata(
+                seasonNumber = season,
+                rating = epAvg.normalizedTenScale,
+                providerRatings = listOf(epAvg)
+            )
+        }
+
         return EnrichedSupplementalData(
             ratings = ratings,
             artworks = artworks,
             episodes = episodes,
+            seasons = cinemetaSeasons,
             logoUrl = logo
         )
     }
@@ -619,10 +634,45 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
             )
         }.orEmpty()
 
+        val tvMazeAvgBySeason = buildEpisodeAverageSeasonRatings("tvmaze", episodes) { null }
+        val seasonsText = okHttpClient.executeText(
+            Request.Builder().url("https://api.tvmaze.com/shows/$showId/seasons").get().build()
+        ).getOrNull()
+        val seasonsArr = seasonsText?.let { runCatching { json.parseToJsonElement(it) as? JsonArray }.getOrNull() }
+        val rawSeasons = seasonsArr?.mapNotNull { elem ->
+            val s = elem as? JsonObject ?: return@mapNotNull null
+            val num = (s["number"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val sImg = (s["image"] as? JsonObject)?.let { it.strOrNull("original") ?: it.strOrNull("medium") }
+            val sSummary = cleanHtmlSummary(s.strOrNull("summary"))
+            val avgRating = tvMazeAvgBySeason[num]
+            MediaSeasonMetadata(
+                seasonNumber = num,
+                name = s.strOrNull("name"),
+                overview = sSummary,
+                posterUrl = sImg,
+                airDate = s.strOrNull("premiereDate")?.take(10),
+                rating = avgRating?.normalizedTenScale,
+                providerRatings = listOfNotNull(avgRating),
+                artworkOptions = listOfNotNull(sImg?.let { MediaArtworkOption(MediaArtworkKind.POSTER, "TVmaze", it) })
+            )
+        }.orEmpty()
+        val rawNums = rawSeasons.mapTo(HashSet()) { it.seasonNumber }
+        val extraRatingOnlySeasons = tvMazeAvgBySeason.entries
+            .filter { (seasonNum, _) -> seasonNum !in rawNums }
+            .map { (seasonNum, avgRating) ->
+                MediaSeasonMetadata(
+                    seasonNumber = seasonNum,
+                    rating = avgRating.normalizedTenScale,
+                    providerRatings = listOf(avgRating)
+                )
+            }
+        val seasons = rawSeasons + extraRatingOnlySeasons
+
         return EnrichedSupplementalData(
             ratings = ratings,
             artworks = artworks,
             episodes = episodes,
+            seasons = seasons,
             endYear = if (ongoing) null else tvMazeEnded,
             isOngoing = ongoing
         )
@@ -744,6 +794,66 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
         private val RT_AUDIENCE_REGEX = Regex("\"audienceScore\"\\s*:\\s*\\{[^}]*\"scorePercent\"\\s*:\\s*\"(\\d+)%\"")
         private val JSON_LD_RATING_REGEX = Regex("\"ratingValue\"\\s*:\\s*\"?([0-9]+(?:\\.[0-9]+)?)\"?")
         private val MAL_HTML_SCORE_REGEX = Regex("itemprop=\"ratingValue\"[^>]*>([0-9]+(?:\\.[0-9]+)?)")
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+
+        private fun cleanHtmlSummary(raw: String?): String? = raw
+            ?.replace(HTML_TAG_REGEX, " ")
+            ?.replace("&amp;", "&")
+            ?.replace("&quot;", "\"")
+            ?.replace("&#39;", "'")
+            ?.replace("&apos;", "'")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        fun mergeSeasonMetadata(
+            layers: List<List<MediaSeasonMetadata>>
+        ): List<MediaSeasonMetadata> {
+            val map = LinkedHashMap<Int, MediaSeasonMetadata>()
+            for (layer in layers) {
+                for (season in layer) {
+                    val prev = map[season.seasonNumber]
+                    map[season.seasonNumber] = if (prev == null) {
+                        season
+                    } else {
+                        prev.copy(
+                            name = prev.name ?: season.name,
+                            overview = prev.overview ?: season.overview,
+                            posterUrl = prev.posterUrl ?: season.posterUrl,
+                            bannerUrl = prev.bannerUrl ?: season.bannerUrl,
+                            airDate = prev.airDate ?: season.airDate,
+                            rating = prev.rating ?: season.rating,
+                            providerRatings = (prev.providerRatings + season.providerRatings)
+                                .distinctBy { it.provider },
+                            artworkOptions = (prev.artworkOptions + season.artworkOptions)
+                                .distinctBy { "${it.kind.wireValue}|${it.url}" }
+                        )
+                    }
+                }
+            }
+            return map.values.sortedBy { it.seasonNumber }
+        }
+
+        private fun buildEpisodeAverageSeasonRatings(
+            provider: String,
+            episodes: List<ResolvedEpisodeMetadata>,
+            urlForSeason: (Int) -> String?
+        ): Map<Int, MediaProviderRating> {
+            if (episodes.isEmpty()) return emptyMap()
+            return episodes
+                .filter { it.rating != null && it.rating > 0f }
+                .groupBy { it.seasonNumber }
+                .mapValues { (season, eps) ->
+                    val scores = eps.mapNotNull { it.rating }
+                    val avg = (scores.sum() / scores.size.toFloat())
+                    MediaProviderRating(
+                        provider = provider,
+                        scoreText = String.format(Locale.US, "%.1f", avg),
+                        normalizedTenScale = avg,
+                        pageUrl = urlForSeason(season)
+                    )
+                }
+        }
 
         fun mergeEpisodeMetadata(
             layers: List<List<ResolvedEpisodeMetadata>>

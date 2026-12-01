@@ -7,6 +7,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
@@ -82,15 +83,96 @@ data class VideoListSummary(
     val updatedAt: Long
 )
 
+data class MediaSeasonSummary(
+    val seasonNumber: Int,
+    val label: String,
+    val customName: String? = null,
+    val overview: String? = null,
+    val posterUrl: String? = null,
+    val bannerUrl: String? = null,
+    val airDate: String? = null,
+    val averageEpisodeRating: Float? = null,
+    val providerRatings: List<MediaProviderRating> = emptyList(),
+    val artworkOptions: List<MediaArtworkOption> = emptyList(),
+    val episodes: List<MediaEpisodeGroup>,
+    val extras: List<MediaEpisodeGroup>
+) {
+    val episodeCount: Int get() = episodes.size
+    val unwatchedCount: Int get() = episodes.count { it.progress?.isWatched != true }
+    val allWatched: Boolean get() = episodes.isNotEmpty() && unwatchedCount == 0
+    val badgeCount: Int get() = if (episodes.isNotEmpty()) unwatchedCount else extras.size
+    val primaryEpisode: MediaEpisodeGroup?
+        get() = nextUpInSeason() ?: episodes.firstOrNull()
+
+    fun nextUpInSeason(): MediaEpisodeGroup? {
+        if (episodes.isEmpty()) return null
+        val sorted = episodes.sortedBy { it.episode.episodeNumber }
+        val inProgress = sorted
+            .filter { p ->
+                val prog = p.progress
+                prog != null && !prog.isWatched && prog.positionMs > 0L
+            }
+            .maxByOrNull { it.progress?.lastWatchedAt ?: 0L }
+        if (inProgress != null) return inProgress
+
+        val lastWatched = sorted
+            .filter { it.progress?.isWatched == true }
+            .maxWithOrNull(
+                compareBy<MediaEpisodeGroup> { it.progress?.lastWatchedAt ?: 0L }
+                    .thenBy { it.episode.episodeNumber }
+            ) ?: return sorted.firstOrNull()
+        val idx = sorted.indexOfFirst { it.episode.episodeKey == lastWatched.episode.episodeKey }
+        return if (idx >= 0 && idx + 1 < sorted.size) sorted[idx + 1] else sorted.firstOrNull()
+    }
+}
+
 data class MediaTitleWithStreams(
     val title: MediaTitleEntity,
     val genres: List<String>,
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList(),
+    val seasonsMetadata: List<MediaSeasonMetadata> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
     val extras: List<MediaEpisodeGroup> = emptyList(),
     val latestProgress: MediaWatchProgressEntity?
 ) {
+    fun buildSeasonSummaries(): List<MediaSeasonSummary> {
+        if (title.mediaType == VideoMediaType.MOVIE.wireValue) return emptyList()
+        val seasonMetaByNumber = seasonsMetadata.associateBy { it.seasonNumber }
+        val episodesBySeason = episodes.groupBy { it.episode.seasonNumber }
+        val extrasBySeason = extras.groupBy { it.episode.seasonNumber }
+        val seasonNumbers = (episodesBySeason.keys + extrasBySeason.keys)
+            .distinct()
+            .sortedWith(compareBy { if (it == 0) Int.MAX_VALUE else it })
+        return seasonNumbers.map { season ->
+            val meta = seasonMetaByNumber[season]
+            val seasonEpisodes = episodesBySeason[season].orEmpty().sortedBy { it.episode.episodeNumber }
+            val seasonExtras = extrasBySeason[season].orEmpty()
+            val ratedEps = seasonEpisodes.mapNotNull { it.episode.rating?.takeIf { r -> r > 0f } }
+            val avgEpRating = if (ratedEps.isNotEmpty()) ratedEps.sum() / ratedEps.size.toFloat() else null
+            val effectiveRating = meta?.rating?.takeIf { it > 0f } ?: avgEpRating
+            val seasonArtworks = buildList {
+                meta?.artworkOptions?.let(::addAll)
+                meta?.posterUrl?.let { add(MediaArtworkOption(MediaArtworkKind.POSTER, "Season", it)) }
+                meta?.bannerUrl?.let { add(MediaArtworkOption(MediaArtworkKind.BANNER, "Season", it)) }
+            }.distinctBy { "${it.kind.wireValue}|${it.url}" }
+            MediaSeasonSummary(
+                seasonNumber = season,
+                label = if (season == 0) "Specials" else "Season $season",
+                customName = meta?.name?.takeIf { !it.equals("Season $season", ignoreCase = true) },
+                overview = meta?.overview,
+                posterUrl = meta?.posterUrl ?: title.posterUrl ?: title.backdropUrl,
+                bannerUrl = meta?.bannerUrl ?: title.bannerUrl ?: title.backdropUrl ?: title.posterUrl,
+                airDate = meta?.airDate ?: seasonEpisodes.firstNotNullOfOrNull { it.episode.airDate },
+                averageEpisodeRating = effectiveRating,
+                providerRatings = meta?.providerRatings.orEmpty(),
+                artworkOptions = seasonArtworks,
+                episodes = seasonEpisodes,
+                extras = seasonExtras
+            )
+        }
+    }
+
     val nextUpEpisode: MediaEpisodeGroup?
         get() {
             val sorted = episodes.sortedWith(
@@ -162,10 +244,7 @@ class VideoCatalogRepository @Inject constructor(
                                 return@sumOf 0
                             }
                         totalMessages += scanResult.messages.size
-                        val existingRows = mediaCatalogDao.getStreamsByMessages(
-                            channel.chatId,
-                            scanResult.messages.map { it.messageId }
-                        )
+                        val existingRows = mediaCatalogDao.getStreamsForChat(channel.chatId)
                         existingRows.forEach { row ->
                             existingLocalPaths[row.telegramChatId to row.telegramMessageId] = row.localPath
                         }
@@ -306,6 +385,7 @@ class VideoCatalogRepository @Inject constructor(
             rating = meta.rating ?: entity.rating,
             ratingsJson = catalogJson.encodeToString(meta.providerRatings),
             artworkOptionsJson = catalogJson.encodeToString(meta.artworkOptions),
+            seasonsJson = catalogJson.encodeToString(meta.seasons),
             status = meta.status ?: entity.status,
             totalEpisodes = meta.totalEpisodes ?: entity.totalEpisodes,
             tmdbId = mergedIds.tmdb,
@@ -369,6 +449,17 @@ class VideoCatalogRepository @Inject constructor(
         mediaCatalogDao.setEpisodeFavorite(episodeKey, favorite)
     }
 
+    suspend fun setSeasonWatched(
+        episodesInSeason: List<MediaEpisodeGroup>,
+        watched: Boolean
+    ) {
+        for (episode in episodesInSeason) {
+            if ((episode.progress?.isWatched == true) != watched) {
+                setEpisodeWatched(episode, watched)
+            }
+        }
+    }
+
     suspend fun setArtworkSelection(
         titleKey: String,
         kind: MediaArtworkKind,
@@ -383,6 +474,34 @@ class VideoCatalogRepository @Inject constructor(
             bannerUrl = if (kind == MediaArtworkKind.BANNER) clean else entity.bannerUrl,
             logoUrl = if (kind == MediaArtworkKind.LOGO) clean else entity.logoUrl,
             thumbUrl = if (kind == MediaArtworkKind.THUMB) clean else entity.thumbUrl
+        )
+    }
+
+    suspend fun setSeasonArtworkSelection(
+        titleKey: String,
+        seasonNumber: Int,
+        kind: MediaArtworkKind,
+        url: String?
+    ) = withContext(Dispatchers.IO) {
+        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext
+        val clean = url?.trim()?.takeIf { it.isNotEmpty() }
+        val existingSeasons = parseSeasonsJson(entity.seasonsJson).toMutableList()
+        val idx = existingSeasons.indexOfFirst { it.seasonNumber == seasonNumber }
+        val base = if (idx >= 0) existingSeasons[idx] else MediaSeasonMetadata(seasonNumber = seasonNumber)
+        val updatedArtworks = if (clean != null) {
+            (listOf(MediaArtworkOption(kind, "Custom", clean)) + base.artworkOptions)
+                .distinctBy { "${it.kind.wireValue}|${it.url}" }
+        } else {
+            base.artworkOptions
+        }
+        val updatedSeason = base.copy(
+            posterUrl = if (kind == MediaArtworkKind.POSTER) clean else base.posterUrl,
+            bannerUrl = if (kind == MediaArtworkKind.BANNER || kind == MediaArtworkKind.BACKDROP) clean else base.bannerUrl,
+            artworkOptions = updatedArtworks
+        )
+        if (idx >= 0) existingSeasons[idx] = updatedSeason else existingSeasons.add(updatedSeason)
+        mediaCatalogDao.upsertTitles(
+            listOf(entity.copy(seasonsJson = catalogJson.encodeToString(existingSeasons.sortedBy { it.seasonNumber })))
         )
     }
 
@@ -684,7 +803,15 @@ class VideoCatalogRepository @Inject constructor(
                                 .thenByDescending { it.fileSizeBytes }
                                 .thenBy { it.telegramMessageId }
                         ),
-                    subtitleStreams = epStreams.filter { it.kind == MediaStreamKind.SUBTITLE.wireValue },
+                    subtitleStreams = epStreams
+                        .filter { it.kind == MediaStreamKind.SUBTITLE.wireValue }
+                        .sortedWith(
+                            compareBy<TelegramMediaStreamEntity> { isCommentaryStream(it) }
+                                .thenByDescending { it.lang.equals("en", ignoreCase = true) || it.lang.equals("eng", ignoreCase = true) }
+                                .thenBy { isHearingImpairedLabel(it.qualityLabel) }
+                                .thenBy { it.lang.orEmpty().lowercase() }
+                                .thenBy { it.telegramMessageId }
+                        ),
                     progress = progressByEp[ep.episodeKey]
                 )
             }
@@ -700,6 +827,7 @@ class VideoCatalogRepository @Inject constructor(
             genres = parseGenresJson(title.genresJson),
             providerRatings = parseProviderRatingsJson(title.ratingsJson),
             artworkOptions = parseArtworkOptionsJson(title.artworkOptionsJson),
+            seasonsMetadata = parseSeasonsJson(title.seasonsJson),
             episodes = regularGroups,
             extras = sortedExtras,
             latestProgress = progress.filter { it.episodeKey in regularKeys }.maxByOrNull { it.lastWatchedAt }
@@ -712,6 +840,10 @@ class VideoCatalogRepository @Inject constructor(
 
     private fun parseArtworkOptionsJson(raw: String): List<MediaArtworkOption> = runCatching {
         catalogJson.decodeFromString<List<MediaArtworkOption>>(raw)
+    }.getOrDefault(emptyList())
+
+    private fun parseSeasonsJson(raw: String): List<MediaSeasonMetadata> = runCatching {
+        catalogJson.decodeFromString<List<MediaSeasonMetadata>>(raw)
     }.getOrDefault(emptyList())
 
     private fun parseGenresJson(raw: String): List<String> = runCatching {
@@ -989,6 +1121,17 @@ class VideoCatalogRepository @Inject constructor(
             return stream.qualityLabel
         }
 
+        fun formatSubtitleChipLabel(stream: TelegramMediaStreamEntity): String {
+            val packGroup = stream.fontTitle?.takeIf {
+                it.isNotBlank() && !it.contains("subs,", ignoreCase = true)
+            }
+            return if (packGroup != null && !stream.qualityLabel.contains(packGroup, ignoreCase = true)) {
+                "$packGroup · ${stream.qualityLabel}"
+            } else {
+                stream.qualityLabel
+            }
+        }
+
         fun resolvePlaybackBundleSync(
             episodeGroup: MediaEpisodeGroup,
             title: MediaTitleWithStreams
@@ -1010,7 +1153,12 @@ class VideoCatalogRepository @Inject constructor(
             val chosenSub = stickyPrefs?.preferredSubLang?.let { prefSub ->
                 if (prefSub == SUB_OFF_SENTINEL) null
                 else matchPreferredStream(episodeGroup.subtitleStreams, prefSub)
-            } ?: episodeGroup.subtitleStreams.firstOrNull { it.lang == "en" || it.lang == "eng" }
+            } ?: episodeGroup.subtitleStreams.firstOrNull {
+                (it.lang.equals("en", ignoreCase = true) || it.lang.equals("eng", ignoreCase = true)) &&
+                    !isCommentaryStream(it)
+            } ?: episodeGroup.subtitleStreams.firstOrNull {
+                it.lang.equals("en", ignoreCase = true) || it.lang.equals("eng", ignoreCase = true)
+            } ?: episodeGroup.subtitleStreams.firstOrNull { !isCommentaryStream(it) }
                 ?: episodeGroup.subtitleStreams.firstOrNull()
 
             return ResolvedPlaybackBundle(
@@ -1054,6 +1202,13 @@ class VideoCatalogRepository @Inject constructor(
 
         private fun isCommentaryLabel(label: String?): Boolean =
             label?.contains("commentary", ignoreCase = true) == true
+
+        private fun isHearingImpairedLabel(label: String?): Boolean =
+            label?.let {
+                it.contains("SDH", ignoreCase = true) ||
+                    it.contains("(HI)", ignoreCase = true) ||
+                    it.contains("Hearing", ignoreCase = true)
+            } == true
         private val LANGUAGE_DISPLAY_NAMES = mapOf(
             "jpn" to "Japanese", "ja" to "Japanese",
             "eng" to "English", "en" to "English", "enm" to "English",

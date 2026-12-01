@@ -3,6 +3,7 @@ package com.hitarashi.multibox.core.clients
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 
 data class ResolvedEpisodeMetadata(
@@ -37,6 +38,7 @@ data class ResolvedMediaMetadata(
     val malId: String? = null,
     val tvdbId: String? = null,
     val episodes: List<ResolvedEpisodeMetadata> = emptyList(),
+    val seasons: List<MediaSeasonMetadata> = emptyList(),
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList()
 )

@@ -49,6 +49,9 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_episodes WHERE episode_key = :episodeKey LIMIT 1")
     suspend fun getEpisodeByKey(episodeKey: String): MediaEpisodeEntity?
 
+    @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId ORDER BY telegram_message_id DESC")
+    suspend fun getStreamsForChat(chatId: Long): List<TelegramMediaStreamEntity>
+
     @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun getStreamsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramMediaStreamEntity>
 

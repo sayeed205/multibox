@@ -11,6 +11,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -53,6 +54,24 @@ class AniListMetadataAdapter @Inject constructor(
                 bannerImage
                 coverImage { extraLarge large }
                 streamingEpisodes { title thumbnail }
+                relations {
+                  edges {
+                    relationType
+                    node {
+                      id
+                      idMal
+                      type
+                      format
+                      title { romaji english }
+                      averageScore
+                      description(asHtml: false)
+                      bannerImage
+                      coverImage { extraLarge large }
+                      seasonYear
+                      startDate { year }
+                    }
+                  }
+                }
               }
             }
         """.trimIndent()
@@ -68,7 +87,13 @@ class AniListMetadataAdapter @Inject constructor(
             .header("Accept", "application/json")
             .build()
         val root = okHttpClient.executeJsonObject(request, json).getOrNull() ?: return null
-        return parseMediaObject(root, ids)
+        val parsed = parseMediaObject(root, ids) ?: return null
+        val extraSeasons = collectSequelTvSeasons(root, parsed.seasons)
+        return parsed.copy(
+            seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                listOf(parsed.seasons, extraSeasons)
+            )
+        )
     }
 
     fun search(queryText: String): List<MediaSearchHit> {
@@ -182,6 +207,20 @@ class AniListMetadataAdapter @Inject constructor(
             ((media["endDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull
         }
 
+        val season1 = MediaSeasonMetadata(
+            seasonNumber = 1,
+            overview = stripHtml(media.strOrNull("description")),
+            posterUrl = poster,
+            bannerUrl = banner,
+            airDate = (media["seasonYear"] as? JsonPrimitive)?.intOrNull?.toString()
+                ?: ((media["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull?.toString(),
+            rating = score10,
+            providerRatings = ratings,
+            artworkOptions = artworks.filter {
+                it.kind == MediaArtworkKind.POSTER || it.kind == MediaArtworkKind.BANNER
+            }
+        )
+
         return ResolvedMediaMetadata(
             title = title,
             originalTitle = originalTitle,
@@ -202,9 +241,119 @@ class AniListMetadataAdapter @Inject constructor(
             malId = resolvedMalId,
             tvdbId = fallbackIds.tvdb,
             episodes = streamingEpisodes,
+            seasons = listOf(season1),
             providerRatings = ratings,
             artworkOptions = artworks
         )
+    }
+
+    private fun collectSequelTvSeasons(
+        firstRoot: JsonObject,
+        initial: List<MediaSeasonMetadata>
+    ): List<MediaSeasonMetadata> {
+        val collected = mutableListOf<MediaSeasonMetadata>()
+        var currentMedia = (firstRoot["data"] as? JsonObject)?.get("Media") as? JsonObject ?: return emptyList()
+        var currentSeason = initial.maxOfOrNull { it.seasonNumber } ?: 1
+        val visited = HashSet<Int>()
+        (currentMedia["id"] as? JsonPrimitive)?.intOrNull?.let(visited::add)
+
+        for (step in 0 until 6) {
+            val edges = (currentMedia["relations"] as? JsonObject)?.get("edges") as? JsonArray ?: break
+            val sequelNode = edges.firstNotNullOfOrNull { elem ->
+                val edge = elem as? JsonObject ?: return@firstNotNullOfOrNull null
+                if (edge.strOrNull("relationType") != "SEQUEL") return@firstNotNullOfOrNull null
+                val node = edge["node"] as? JsonObject ?: return@firstNotNullOfOrNull null
+                if (node.strOrNull("type") != "ANIME") return@firstNotNullOfOrNull null
+                val fmt = node.strOrNull("format")
+                if (fmt != "TV" && fmt != "ONA") return@firstNotNullOfOrNull null
+                val nodeId = (node["id"] as? JsonPrimitive)?.intOrNull ?: return@firstNotNullOfOrNull null
+                if (!visited.add(nodeId)) return@firstNotNullOfOrNull null
+                node
+            } ?: break
+
+            val titleObj = sequelNode["title"] as? JsonObject
+            val nodeTitle = titleObj?.strOrNull("english") ?: titleObj?.strOrNull("romaji").orEmpty()
+            val explicitSeason = SEASON_NUMBER_REGEX.find(nodeTitle)?.let { match ->
+                match.groupValues.drop(1).firstNotNullOfOrNull { it.toIntOrNull() }
+            }
+            val nextSeason = when {
+                explicitSeason != null && explicitSeason >= currentSeason -> explicitSeason
+                PART_CONTINUATION_REGEX.containsMatchIn(nodeTitle) -> currentSeason
+                else -> currentSeason + 1
+            }
+            currentSeason = nextSeason
+
+            val coverObj = sequelNode["coverImage"] as? JsonObject
+            val sPoster = coverObj?.strOrNull("extraLarge") ?: coverObj?.strOrNull("large")
+            val sBanner = sequelNode.strOrNull("bannerImage")
+            val sScore = (sequelNode["averageScore"] as? JsonPrimitive)?.intOrNull?.let { it / 10f }
+            val sAlId = (sequelNode["id"] as? JsonPrimitive)?.intOrNull
+            val sArtworks = buildList {
+                sPoster?.let { add(MediaArtworkOption(MediaArtworkKind.POSTER, "AniList", it)) }
+                sBanner?.let { add(MediaArtworkOption(MediaArtworkKind.BANNER, "AniList", it)) }
+            }
+            val sRatings = sScore?.let { r ->
+                listOf(
+                    MediaProviderRating(
+                        provider = "anilist",
+                        scoreText = String.format(Locale.US, "%.1f", r),
+                        normalizedTenScale = r,
+                        pageUrl = sAlId?.let { "https://anilist.co/anime/$it" }
+                    )
+                )
+            }.orEmpty()
+            val sYear = (sequelNode["seasonYear"] as? JsonPrimitive)?.intOrNull
+                ?: ((sequelNode["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull
+            collected += MediaSeasonMetadata(
+                seasonNumber = nextSeason,
+                overview = stripHtml(sequelNode.strOrNull("description")),
+                posterUrl = sPoster,
+                bannerUrl = sBanner,
+                airDate = sYear?.toString(),
+                rating = sScore,
+                providerRatings = sRatings,
+                artworkOptions = sArtworks
+            )
+
+            if (sAlId == null) break
+            val nextQuery = """
+                query (${'$'}id: Int) {
+                  Media(id: ${'$'}id, type: ANIME) {
+                    id
+                    relations {
+                      edges {
+                        relationType
+                        node {
+                          id
+                          idMal
+                          type
+                          format
+                          title { romaji english }
+                          averageScore
+                          description(asHtml: false)
+                          bannerImage
+                          coverImage { extraLarge large }
+                          seasonYear
+                          startDate { year }
+                        }
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val payload = buildJsonObject {
+                put("query", nextQuery)
+                put("variables", buildJsonObject { put("id", sAlId) })
+            }.toString()
+            val req = Request.Builder()
+                .url(ANILIST_URL)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json")
+                .build()
+            val nextRoot = okHttpClient.executeJsonObject(req, json).getOrNull() ?: break
+            currentMedia = (nextRoot["data"] as? JsonObject)?.get("Media") as? JsonObject ?: break
+        }
+        return collected
     }
 
     private fun stripHtml(raw: String?): String? =
@@ -219,5 +368,7 @@ class AniListMetadataAdapter @Inject constructor(
         val MULTI_SPACE_REGEX = Regex("\\s{2,}")
         val EP_NUMBER_REGEX = Regex("(?i)\\bEpisode\\s+(\\d+)\\b")
         val EP_PREFIX_REGEX = Regex("(?i)^Episode\\s+\\d+\\s*[-:]?\\s*")
+        val SEASON_NUMBER_REGEX = Regex("(?i)\\b(?:Season|Series)\\s+(\\d+)\\b|\\b(\\d+)(?:st|nd|rd|th)\\s+Season\\b")
+        val PART_CONTINUATION_REGEX = Regex("(?i)\\bPart\\s+[2-9]\\b|\\bCour\\s+[2-9]\\b")
     }
 }

@@ -12,6 +12,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -54,10 +55,11 @@ class TraktMetadataAdapter @Inject constructor(
             idObj.strOrNull("slug") ?: (idObj["trakt"] as? JsonPrimitive)?.intOrNull?.toString()
         } ?: parsed.imdbId ?: return parsed
 
+        val seasons = fetchShowSeasons(slugOrId, clientId)
         val episodes = seasonsNeeded.sorted().flatMap { season ->
             fetchSeasonEpisodes(slugOrId, season, clientId)
         }
-        return parsed.copy(episodes = episodes)
+        return parsed.copy(episodes = episodes, seasons = seasons)
     }
 
     fun search(query: String, type: VideoMediaType?, limit: Int = 10): List<MediaSearchHit> {
@@ -219,6 +221,53 @@ class TraktMetadataAdapter @Inject constructor(
                 airDate = airDate,
                 runtimeMinutes = (obj["runtime"] as? JsonPrimitive)?.intOrNull,
                 rating = epRating
+            )
+        }
+    }
+
+    private fun fetchShowSeasons(
+        slugOrId: String,
+        clientId: String
+    ): List<MediaSeasonMetadata> {
+        val url = "$API_BASE/shows/$slugOrId/seasons?extended=full"
+        val text = okHttpClient.executeText(traktGet(url, clientId)).getOrNull() ?: return emptyList()
+        val arr = runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+            ?: return emptyList()
+        return arr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val seasonNum = (obj["number"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val imagesObj = obj["images"] as? JsonObject
+            val artworks = buildList {
+                extractAllImages(imagesObj, "poster").forEach {
+                    add(MediaArtworkOption(MediaArtworkKind.POSTER, "Trakt", it))
+                }
+                extractAllImages(imagesObj, "thumb").forEach {
+                    add(MediaArtworkOption(MediaArtworkKind.BANNER, "Trakt", it))
+                }
+            }
+            val ratingVal = (obj["rating"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0f }
+            val votes = (obj["votes"] as? JsonPrimitive)?.intOrNull
+            val ratings = ratingVal?.let { r ->
+                listOf(
+                    MediaProviderRating(
+                        provider = "trakt",
+                        scoreText = String.format(Locale.US, "%.1f", r),
+                        normalizedTenScale = r,
+                        voteCount = votes,
+                        pageUrl = "https://trakt.tv/shows/$slugOrId/seasons/$seasonNum"
+                    )
+                )
+            }.orEmpty()
+            MediaSeasonMetadata(
+                seasonNumber = seasonNum,
+                name = obj.strOrNull("title"),
+                overview = obj.strOrNull("overview"),
+                posterUrl = artworks.firstOrNull { it.kind == MediaArtworkKind.POSTER }?.url,
+                bannerUrl = artworks.firstOrNull { it.kind == MediaArtworkKind.BANNER }?.url,
+                airDate = obj.strOrNull("first_aired")?.take(10),
+                rating = ratingVal,
+                providerRatings = ratings,
+                artworkOptions = artworks
             )
         }
     }

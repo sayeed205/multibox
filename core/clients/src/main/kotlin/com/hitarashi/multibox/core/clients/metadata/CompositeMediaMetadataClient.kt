@@ -82,6 +82,16 @@ class CompositeMediaMetadataClient @Inject constructor(
                 mal = effectiveIds.mal ?: webSupplement?.resolvedIds?.mal,
                 tvdb = effectiveIds.tvdb ?: traktSupplement?.tvdbId ?: webSupplement?.resolvedIds?.tvdb
             )
+            val bridgedTvdb = enrichedIds.tvdb?.takeIf { it.isNotBlank() }
+            val discoveredSkyhook = if (
+                type == VideoMediaType.ANIME &&
+                primary.seasons.isEmpty() &&
+                bridgedTvdb != null
+            ) {
+                runCatching { sonarrAdapter.resolve(bridgedTvdb, enrichedIds) }.getOrNull()
+            } else {
+                null
+            }
 
             val (simklRatings, mdblistRatings) = coroutineScope {
                 val simklDef = async {
@@ -99,6 +109,7 @@ class CompositeMediaMetadataClient @Inject constructor(
 
             val combinedRatings = buildList {
                 addAll(primary.providerRatings)
+                discoveredSkyhook?.providerRatings?.let(::addAll)
                 traktSupplement?.providerRatings?.let(::addAll)
                 webSupplement?.ratings?.let(::addAll)
                 addAll(simklRatings)
@@ -107,6 +118,7 @@ class CompositeMediaMetadataClient @Inject constructor(
 
             val combinedArtworks = buildList {
                 addAll(primary.artworkOptions)
+                discoveredSkyhook?.artworkOptions?.let(::addAll)
                 traktSupplement?.artworkOptions?.let(::addAll)
                 webSupplement?.artworks?.let(::addAll)
             }.distinctBy { "${it.kind.wireValue}|${it.url}" }
@@ -114,8 +126,17 @@ class CompositeMediaMetadataClient @Inject constructor(
             val mergedEpisodes = MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
                 listOfNotNull(
                     primary.episodes,
+                    discoveredSkyhook?.episodes,
                     traktSupplement?.episodes,
                     webSupplement?.episodes
+                )
+            )
+            val mergedSeasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                listOfNotNull(
+                    primary.seasons,
+                    discoveredSkyhook?.seasons,
+                    traktSupplement?.seasons,
+                    webSupplement?.seasons
                 )
             )
             val resolvedEndYear = when {
@@ -133,15 +154,18 @@ class CompositeMediaMetadataClient @Inject constructor(
                 tvdbId = enrichedIds.tvdb,
                 endYear = resolvedEndYear,
                 bannerUrl = primary.bannerUrl
+                    ?: discoveredSkyhook?.bannerUrl
                     ?: traktSupplement?.bannerUrl
                     ?: webSupplement?.bannerUrl,
                 logoUrl = primary.logoUrl
+                    ?: discoveredSkyhook?.logoUrl
                     ?: traktSupplement?.logoUrl
                     ?: webSupplement?.logoUrl,
                 thumbUrl = primary.thumbUrl
                     ?: traktSupplement?.thumbUrl
                     ?: webSupplement?.thumbUrl,
                 episodes = mergedEpisodes,
+                seasons = mergedSeasons,
                 providerRatings = combinedRatings,
                 artworkOptions = combinedArtworks
             )
@@ -197,6 +221,7 @@ class CompositeMediaMetadataClient @Inject constructor(
                         } else {
                             aniMeta.episodes
                         },
+                        seasons = skyhook.seasons,
                         providerRatings = (aniMeta.providerRatings + skyhook.providerRatings)
                             .distinctBy { it.provider },
                         artworkOptions = (skyhook.artworkOptions + aniMeta.artworkOptions)

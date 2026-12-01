@@ -162,6 +162,19 @@ data class ParsedMediaCaption(
 }
 
 @Serializable
+data class MediaSeasonMetadata(
+    val seasonNumber: Int,
+    val name: String? = null,
+    val overview: String? = null,
+    val posterUrl: String? = null,
+    val bannerUrl: String? = null,
+    val airDate: String? = null,
+    val rating: Float? = null,
+    val providerRatings: List<MediaProviderRating> = emptyList(),
+    val artworkOptions: List<MediaArtworkOption> = emptyList()
+)
+
+@Serializable
 enum class MediaArtworkKind(val wireValue: String, val displayLabel: String) {
     POSTER("poster", "Primary Poster"),
     BANNER("banner", "Banner"),

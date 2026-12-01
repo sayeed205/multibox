@@ -49,6 +49,8 @@ data class MediaTitleEntity(
     val ratingsJson: String = "[]",
     @ColumnInfo(name = "artwork_options_json", defaultValue = "[]")
     val artworkOptionsJson: String = "[]",
+    @ColumnInfo(name = "seasons_json", defaultValue = "[]")
+    val seasonsJson: String = "[]",
     @ColumnInfo(name = "status")
     val status: String? = null,
     @ColumnInfo(name = "total_episodes")

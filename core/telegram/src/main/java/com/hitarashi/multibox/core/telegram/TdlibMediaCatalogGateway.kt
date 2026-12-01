@@ -326,6 +326,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     ): Result<HistoryScanPageResult<T>> = withContext(Dispatchers.IO) {
         runCatching {
             val collected = mutableListOf<T>()
+            val seenIds = HashSet<Long>()
             var fromMessageId = 0L
             var remaining = maxMessages.coerceIn(1, 10_000)
             var reachedHistoryEnd = false
@@ -342,22 +343,22 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                     break
                 }
 
+                var newlySeen = 0
                 msgs.forEach { msg ->
                     oldestSeenMessageId = oldestSeenMessageId?.let { minOf(it, msg.id) } ?: msg.id
-                    extractor(chatId, msg)?.let(collected::add)
+                    if (seenIds.add(msg.id)) {
+                        newlySeen++
+                        extractor(chatId, msg)?.let(collected::add)
+                    }
                 }
 
                 val oldestId = msgs.last().id
-                if (oldestId == fromMessageId) {
-                    reachedHistoryEnd = true
-                    break
-                }
-                if (msgs.size < pageLimit) {
+                if (oldestId == fromMessageId || newlySeen == 0) {
                     reachedHistoryEnd = true
                     break
                 }
                 fromMessageId = oldestId
-                remaining -= msgs.size
+                remaining -= newlySeen
             }
             HistoryScanPageResult(
                 items = collected,

@@ -136,6 +136,9 @@ class TdlibMediaCatalogGatewayTest {
         coEvery {
             authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 0L })
         } returns TdApi.Messages(4, arrayOf(audioMsg, docAudioByCaption, nonAudioDoc, textMsg))
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 97L })
+        } returns TdApi.Messages(0, emptyArray())
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
         val result = gateway.scanChatAudioMessages(chatId = -1001L, maxMessages = 10)
@@ -186,6 +189,9 @@ class TdlibMediaCatalogGatewayTest {
         coEvery {
             authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 901L })
         } returns TdApi.Messages(1, arrayOf(page2Msg))
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 50L })
+        } returns TdApi.Messages(0, emptyArray())
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
         val result = gateway.scanChatAudioMessages(chatId = -1001L, maxMessages = 150)
@@ -442,12 +448,52 @@ class TdlibMediaCatalogGatewayTest {
         coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.OpenChat>()) } returns TdApi.Ok()
         coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.CloseChat>()) } returns TdApi.Ok()
         coEvery { authGateway.sendRequest<TdApi.FoundChatMessages>(any<TdApi.SearchChatMessages>()) } returns TdApi.FoundChatMessages(1, arrayOf(freshMsg), 0L)
-        coEvery { authGateway.sendRequest<TdApi.Messages>(any<TdApi.GetChatHistory>()) } returns TdApi.Messages(1, arrayOf(staleMsg))
+        coEvery { authGateway.sendRequest<TdApi.Messages>(any<TdApi.GetChatHistory>()) } returnsMany listOf(
+            TdApi.Messages(1, arrayOf(staleMsg)),
+            TdApi.Messages(0, emptyArray())
+        )
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
         val result = gateway.scanChatMediaHistory(chatId = -1001L, maxMessages = 50).getOrThrow()
 
         assertThat(result.messages).hasSize(1)
         assertThat(result.messages.single().caption).contains(""""subs":["ENG: Full"]""")
+    }
+
+    @Test
+    fun `scanChatMediaHistory continues paging when TDLib returns short non-empty pages`() = runTest {
+        val authGateway = stubAuthGateway()
+        fun docMsg(idVal: Long) = TdApi.Message().apply {
+            id = idVal
+            date = 1_700_000_000
+            content = TdApi.MessageDocument().apply {
+                document = TdApi.Document().apply {
+                    fileName = "ep_$idVal.mks"
+                    mimeType = "application/octet-stream"
+                    this.document = makeRemoteFile(id = idVal.toInt(), uniqueId = "u$idVal")
+                }
+                caption = TdApi.FormattedText().apply { text = """{"type":"show","ids":{"tmdb":1396},"s":1,"e":1,"kind":"sub","lang":"eng"}""" }
+            }
+        }
+        val msg2 = docMsg(200L)
+        val msg1 = docMsg(100L)
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.OpenChat>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.CloseChat>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.FoundChatMessages>(any<TdApi.SearchChatMessages>()) } returns TdApi.FoundChatMessages(0, emptyArray(), 0L)
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 0L })
+        } returns TdApi.Messages(1, arrayOf(msg2))
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 200L })
+        } returns TdApi.Messages(1, arrayOf(msg1))
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 100L })
+        } returns TdApi.Messages(0, emptyArray())
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val result = gateway.scanChatMediaHistory(chatId = -1001L, maxMessages = 100).getOrThrow()
+
+        assertThat(result.reachedHistoryEnd).isTrue()
+        assertThat(result.messages.map { it.messageId }).containsExactly(200L, 100L).inOrder()
     }
 }

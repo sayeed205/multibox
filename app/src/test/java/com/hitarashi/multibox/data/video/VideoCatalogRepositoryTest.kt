@@ -6,6 +6,8 @@ import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
+import com.hitarashi.multibox.core.model.media.MediaStreamKind
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import io.mockk.coVerify
 import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
@@ -20,8 +22,10 @@ import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
+import com.hitarashi.multibox.data.database.MediaTitleWithEpisodesRelation
 import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import kotlinx.coroutines.flow.first
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -535,5 +539,193 @@ class VideoCatalogRepositoryTest {
             .isEqualTo(30L)
         assertThat(VideoCatalogRepository.formatAudioChipLabel(commentary))
             .isEqualTo("ENG · AC3 2.0 Commentary by Vince Gilligan")
+    }
+
+    @Test
+    fun `buildSeasonSummaries groups episodes and extras per season with season posters and watched counts`() {
+        val show = MediaTitleEntity(
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            title = "Breaking Bad",
+            posterUrl = "https://img.test/show_poster.jpg"
+        )
+        fun ep(season: Int, num: Int, watched: Boolean = false) = MediaEpisodeGroup(
+            episode = MediaEpisodeEntity(
+                episodeKey = "tmdb:tv:1396|s${season}e$num",
+                titleKey = "tmdb:tv:1396",
+                seasonNumber = season,
+                episodeNumber = num,
+                airDate = "2008-01-20"
+            ),
+            videoStreams = emptyList(),
+            audioStreams = emptyList(),
+            subtitleStreams = emptyList(),
+            progress = if (watched) MediaWatchProgressEntity(
+                episodeKey = "tmdb:tv:1396|s${season}e$num",
+                titleKey = "tmdb:tv:1396",
+                seasonNumber = season,
+                episodeNumber = num,
+                isWatched = true
+            ) else null
+        )
+        val extra = MediaEpisodeGroup(
+            episode = MediaEpisodeEntity(
+                episodeKey = "tmdb:tv:1396|s2|extra|abc",
+                titleKey = "tmdb:tv:1396",
+                seasonNumber = 2,
+                episodeNumber = 0,
+                isExtra = true,
+                extraCategory = "featurette"
+            ),
+            videoStreams = emptyList(),
+            audioStreams = emptyList(),
+            subtitleStreams = emptyList(),
+            progress = null
+        )
+        val title = MediaTitleWithStreams(
+            title = show,
+            genres = emptyList(),
+            seasonsMetadata = listOf(
+                MediaSeasonMetadata(
+                    seasonNumber = 1,
+                    overview = "Season 1 summary",
+                    posterUrl = "https://img.test/s1_poster.jpg",
+                    airDate = "2008-01-20"
+                ),
+                MediaSeasonMetadata(
+                    seasonNumber = 2,
+                    overview = "Season 2 summary",
+                    posterUrl = "https://img.test/s2_poster.jpg",
+                    airDate = "2009-03-08"
+                )
+            ),
+            episodes = listOf(ep(1, 1, watched = true), ep(1, 2, watched = true), ep(2, 1), ep(2, 2)),
+            extras = listOf(extra),
+            latestProgress = null
+        )
+
+        val summaries = title.buildSeasonSummaries()
+        assertThat(summaries).hasSize(2)
+        assertThat(summaries[0].label).isEqualTo("Season 1")
+        assertThat(summaries[0].posterUrl).isEqualTo("https://img.test/s1_poster.jpg")
+        assertThat(summaries[0].allWatched).isTrue()
+        assertThat(summaries[0].unwatchedCount).isEqualTo(0)
+
+        assertThat(summaries[1].label).isEqualTo("Season 2")
+        assertThat(summaries[1].posterUrl).isEqualTo("https://img.test/s2_poster.jpg")
+        assertThat(summaries[1].overview).isEqualTo("Season 2 summary")
+        assertThat(summaries[1].unwatchedCount).isEqualTo(2)
+        assertThat(summaries[1].extras).hasSize(1)
+        assertThat(summaries[1].allWatched).isFalse()
+
+        val movieTitle = title.copy(title = show.copy(mediaType = "movie"))
+        assertThat(movieTitle.buildSeasonSummaries()).isEmpty()
+    }
+
+    @Test
+    fun `observeTitle sorts non-commentary English subtitles first and avoids commentary default`() = runTest {
+        val show = MediaTitleEntity(
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            title = "Breaking Bad"
+        )
+        val ep = MediaEpisodeEntity(
+            episodeKey = "tmdb:tv:1396|s1e1",
+            titleKey = "tmdb:tv:1396",
+            seasonNumber = 1,
+            episodeNumber = 1
+        )
+        fun mkStream(msgId: Long, kind: String, lang: String?, quality: String) = TelegramMediaStreamEntity(
+            episodeKey = ep.episodeKey,
+            titleKey = show.titleKey,
+            mediaType = "show",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            kind = kind,
+            lang = lang,
+            telegramChatId = if (kind == "video") -1001L else -1003L,
+            telegramMessageId = msgId,
+            fileId = msgId.toInt(),
+            uniqueFileId = "u$msgId",
+            fileName = "f$msgId.mks",
+            qualityLabel = quality
+        )
+        val relation = MediaTitleWithEpisodesRelation(
+            title = show,
+            episodes = listOf(ep),
+            streams = listOf(
+                mkStream(msgId = 10L, kind = MediaStreamKind.VIDEO.wireValue, lang = "en", quality = "1080p"),
+                mkStream(msgId = 20L, kind = MediaStreamKind.SUBTITLE.wireValue, lang = "eng", quality = "ENG · (Commentary)"),
+                mkStream(msgId = 21L, kind = MediaStreamKind.SUBTITLE.wireValue, lang = "eng", quality = "ENG · (SDH)"),
+                mkStream(msgId = 22L, kind = MediaStreamKind.SUBTITLE.wireValue, lang = "fre", quality = "FRE · French"),
+                mkStream(msgId = 23L, kind = MediaStreamKind.SUBTITLE.wireValue, lang = "eng", quality = "ENG · English")
+            ),
+            progress = emptyList()
+        )
+        val dao = mockk<MediaCatalogDao>(relaxed = true) {
+            every { observeTitleWithDetails(show.titleKey) } returns flowOf(relation)
+        }
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = mockk(relaxed = true),
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        val built = repo.observeTitle(show.titleKey).first()!!
+        val subs = built.episodes.single().subtitleStreams
+        assertThat(subs.map { it.telegramMessageId }).containsExactly(23L, 21L, 22L, 20L).inOrder()
+
+        val bundle = VideoCatalogRepository.resolvePlaybackBundleSync(built.episodes.single(), built)
+        assertThat(bundle?.subtitleStream?.telegramMessageId).isEqualTo(23L)
+    }
+
+    @Test
+    fun `syncAssignedVideoChannels prunes streams deleted from Telegram channel`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>()
+        val resolver = mockk<MediaMetadataClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        val bot = TelegramBotSummary(1L, 10L, "Bot", "bot")
+        every { tokenStore.observeBotBinding() } returns flowOf(
+            TelegramBotBinding(
+                bot = bot,
+                channels = listOf(TelegramAssignedChannel(-1003L, TelegramChannelPurpose.SUBTITLE, "Subs"))
+            )
+        )
+        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true)
+        )
+        coEvery { dao.getStreamsForChat(-1003L) } returns listOf(
+            TelegramMediaStreamEntity(
+                episodeKey = "anilist:6447|s2e5",
+                titleKey = "anilist:6447",
+                mediaType = "anime",
+                seasonNumber = 2,
+                episodeNumber = 5,
+                kind = "sub",
+                lang = "eng",
+                telegramChatId = -1003L,
+                telegramMessageId = 999L,
+                fileId = 1,
+                uniqueFileId = "u999",
+                fileName = "Breakage.mks",
+                qualityLabel = "ENG"
+            )
+        )
+        coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
+
+        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
+        val report = repo.syncAssignedVideoChannels().getOrThrow()
+
+        assertThat(report.removedStreams).isEqualTo(1)
+        coVerify { dao.deleteStreamsByMessages(-1003L, listOf(999L)) }
+        coVerify { dao.deleteOrphanEpisodes() }
+        coVerify { dao.deleteOrphanTitles() }
     }
 }
