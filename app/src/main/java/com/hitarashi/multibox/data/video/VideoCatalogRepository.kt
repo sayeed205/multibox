@@ -1,27 +1,35 @@
 package com.hitarashi.multibox.data.video
 
+import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
+import com.hitarashi.multibox.core.clients.NoOpMediaCreditsClient
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
+import com.hitarashi.multibox.core.model.media.MediaCreditScopes
+import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
+import com.hitarashi.multibox.core.model.media.MediaPersonIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaStreamCaptionParser
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
 import com.hitarashi.multibox.core.model.media.ParsedMediaCaption
+import com.hitarashi.multibox.core.model.media.PersonProfile
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.database.MediaCatalogDao
+import com.hitarashi.multibox.data.database.MediaCreditsCacheEntity
 import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.MediaTitleWithEpisodesRelation
 import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
+import com.hitarashi.multibox.data.database.PersonProfileCacheEntity
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import com.hitarashi.multibox.data.database.VideoListEntity
 import com.hitarashi.multibox.data.database.VideoListItemEntity
@@ -212,7 +220,8 @@ class VideoCatalogRepository @Inject constructor(
     private val tokenStore: AppleMusicTokenStore,
     private val metadataClient: MediaMetadataClient,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val scrobbleCoordinator: MediaScrobbleCoordinator
+    private val scrobbleCoordinator: MediaScrobbleCoordinator,
+    private val creditsClient: MediaCreditsClient = NoOpMediaCreditsClient
 ) {
     private val syncMutex = Mutex()
 
@@ -274,6 +283,7 @@ class VideoCatalogRepository @Inject constructor(
                     mediaCatalogDao.deleteImageVideoStreams()
                     mediaCatalogDao.deleteOrphanEpisodes()
                     mediaCatalogDao.deleteOrphanTitles()
+                    mediaCatalogDao.deleteOrphanCreditsCache()
 
                     val hydrated = hydrateMissingMetadata()
                     VideoSyncReport(
@@ -1102,7 +1112,155 @@ class VideoCatalogRepository @Inject constructor(
         }
     }
 
+    fun observeCredits(titleKey: String, scopeKey: String): Flow<MediaCreditsBundle?> =
+        mediaCatalogDao.observeCreditsCache(titleKey, scopeKey).map { cached ->
+            cached?.bundleJson?.let(MediaCreditsBundle::decode)
+        }
+
+    suspend fun ensureCreditsLoaded(
+        titleKey: String,
+        scopeKey: String,
+        forceRefresh: Boolean = false
+    ): MediaCreditsBundle? = withContext(Dispatchers.IO) {
+        if (titleKey.isBlank() || scopeKey.isBlank()) return@withContext null
+        val cached = mediaCatalogDao.getCreditsCache(titleKey, scopeKey)
+        val cachedBundle = cached?.bundleJson?.let(MediaCreditsBundle::decode)
+        val now = System.currentTimeMillis()
+        val isFresh = cached != null && cachedBundle != null && (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
+        if (!forceRefresh && isFresh) {
+            return@withContext cachedBundle
+        }
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
+            return@withContext cachedBundle
+        }
+        val titleEntity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext cachedBundle
+        val type = VideoMediaType.fromWire(titleEntity.mediaType) ?: return@withContext cachedBundle
+        val ids = MediaExternalIds(
+            tmdb = titleEntity.tmdbId,
+            imdb = titleEntity.imdbId,
+            anilist = titleEntity.anilistId,
+            mal = titleEntity.malId,
+            tvdb = titleEntity.tvdbId
+        )
+
+        val resolved = when {
+            scopeKey == MediaCreditScopes.SERIES_SCOPE ->
+                creditsClient.getTitleCredits(type, ids).getOrNull()
+            scopeKey.startsWith("season:") -> {
+                val seasonNum = scopeKey.removePrefix("season:").toIntOrNull()
+                if (seasonNum != null && seasonNum >= 0) {
+                    creditsClient.getSeasonCredits(ids, seasonNum).getOrNull()
+                } else {
+                    null
+                }
+            }
+            scopeKey.startsWith("episode:") -> {
+                val match = EPISODE_SCOPE_REGEX.matchEntire(scopeKey)
+                val seasonNum = match?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val epNum = match?.groupValues?.getOrNull(2)?.toIntOrNull()
+                if (seasonNum != null && epNum != null && seasonNum >= 0 && epNum > 0) {
+                    creditsClient.getEpisodeCredits(ids, seasonNum, epNum).getOrNull()
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+        if (resolved != null && !resolved.isEmpty) {
+            mediaCatalogDao.upsertCreditsCache(
+                MediaCreditsCacheEntity(
+                    titleKey = titleKey,
+                    scopeKey = scopeKey,
+                    bundleJson = MediaCreditsBundle.encode(resolved),
+                    fetchedAt = now
+                )
+            )
+            return@withContext resolved
+        }
+        cachedBundle
+    }
+
+    suspend fun loadPersonProfile(
+        personKey: String,
+        idsHint: MediaPersonIds? = null,
+        forceRefresh: Boolean = false
+    ): PersonProfile? = withContext(Dispatchers.IO) {
+        if (personKey.isBlank()) return@withContext null
+        val cached = mediaCatalogDao.getPersonProfileCache(personKey)
+        val cachedProfile = cached?.profileJson?.let(PersonProfile::decode)
+        val now = System.currentTimeMillis()
+        val isFresh = cached != null && cachedProfile != null && (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
+        val rawProfile = if (!forceRefresh && isFresh) {
+            cachedProfile
+        } else if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
+            cachedProfile
+        } else {
+            val fetched = creditsClient.getPersonProfile(personKey, idsHint).getOrNull()
+            if (fetched != null) {
+                val encoded = PersonProfile.encode(fetched)
+                mediaCatalogDao.upsertPersonProfileCache(
+                    PersonProfileCacheEntity(
+                        personKey = personKey,
+                        profileJson = encoded,
+                        fetchedAt = now
+                    )
+                )
+                if (fetched.personKey != personKey) {
+                    mediaCatalogDao.upsertPersonProfileCache(
+                        PersonProfileCacheEntity(
+                            personKey = fetched.personKey,
+                            profileJson = encoded,
+                            fetchedAt = now
+                        )
+                    )
+                }
+                fetched
+            } else {
+                cachedProfile
+            }
+        } ?: return@withContext null
+
+        matchPersonProfileAgainstLibrary(rawProfile)
+    }
+
+    suspend fun matchPersonProfileAgainstLibrary(
+        profile: PersonProfile,
+        libraryTitles: List<MediaTitleEntity>? = null
+    ): PersonProfile = withContext(Dispatchers.IO) {
+        val titles = libraryTitles ?: mediaCatalogDao.getAllTitles()
+        if (titles.isEmpty()) return@withContext profile
+        profile.withMatchedLibrary { creditType, creditIds ->
+            val matched = findMatchingLibraryTitle(creditType, creditIds, titles)
+            matched?.let { it.titleKey to it.mediaType }
+        }
+    }
+
+    private fun findMatchingLibraryTitle(
+        creditType: VideoMediaType,
+        creditIds: MediaExternalIds,
+        titles: List<MediaTitleEntity>
+    ): MediaTitleEntity? {
+        val creditIsMovie = creditType == VideoMediaType.MOVIE
+        val creditImdb = creditIds.imdb?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val creditTmdb = creditIds.tmdb?.trim()?.takeIf { it.isNotEmpty() }
+        val creditTvdb = creditIds.tvdb?.trim()?.takeIf { it.isNotEmpty() }
+        val creditAni = creditIds.anilist?.trim()?.takeIf { it.isNotEmpty() }
+        val creditMal = creditIds.mal?.trim()?.takeIf { it.isNotEmpty() }
+
+        return titles.firstOrNull { title ->
+            val titleIsMovie = title.mediaType == VideoMediaType.MOVIE.wireValue
+            if (titleIsMovie != creditIsMovie) return@firstOrNull false
+            (creditImdb != null && title.imdbId?.trim()?.equals(creditImdb, ignoreCase = true) == true) ||
+                (creditTmdb != null && title.tmdbId?.trim() == creditTmdb) ||
+                (creditTvdb != null && title.tvdbId?.trim() == creditTvdb) ||
+                (creditAni != null && title.anilistId?.trim() == creditAni) ||
+                (creditMal != null && title.malId?.trim() == creditMal)
+        }
+    }
+
     companion object {
+        private const val CREDITS_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+        private val EPISODE_SCOPE_REGEX = Regex("""^episode:s(\d+)e(\d+)$""")
         private const val TOKEN_DELIM = "|"
         private const val WATCHED_THRESHOLD_RATIO = 0.90f
         const val SUB_OFF_SENTINEL = "off"

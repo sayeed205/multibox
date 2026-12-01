@@ -1,14 +1,22 @@
 package com.hitarashi.multibox.data.video
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaCreditPerson
+import com.hitarashi.multibox.core.model.media.MediaCreditScopes
+import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaPersonIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
+import com.hitarashi.multibox.core.model.media.PersonCreditEntry
+import com.hitarashi.multibox.core.model.media.PersonProfile
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.data.database.MediaCreditsCacheEntity
 import io.mockk.coVerify
 import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
@@ -727,5 +735,111 @@ class VideoCatalogRepositoryTest {
         coVerify { dao.deleteStreamsByMessages(-1003L, listOf(999L)) }
         coVerify { dao.deleteOrphanEpisodes() }
         coVerify { dao.deleteOrphanTitles() }
+    }
+
+    @Test
+    fun `ensureCreditsLoaded caches series, season, and episode scopes independently`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val creditsClient = mockk<MediaCreditsClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        val titleEntity = MediaTitleEntity(
+            titleKey = "tmdb:tv:1396",
+            mediaType = "show",
+            title = "Breaking Bad",
+            tmdbId = "1396",
+            imdbId = "tt0903747"
+        )
+        coEvery { dao.getCreditsCache(any(), any()) } returns null
+        coEvery { dao.getTitleByKey("tmdb:tv:1396") } returns titleEntity
+
+        val epBundle = MediaCreditsBundle(
+            cast = listOf(
+                MediaCreditPerson(
+                    personKey = "trakt:297737",
+                    ids = MediaPersonIds(trakt = "297737"),
+                    name = "Bryan Cranston",
+                    roleOrJob = "Walter White"
+                )
+            ),
+            source = "trakt"
+        )
+        coEvery {
+            creditsClient.getEpisodeCredits(match { it.tmdb == "1396" }, 2, 7)
+        } returns Result.success(epBundle)
+
+        val cacheSlot = slot<MediaCreditsCacheEntity>()
+        coEvery { dao.upsertCreditsCache(capture(cacheSlot)) } returns Unit
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true),
+            creditsClient = creditsClient
+        )
+
+        val resolved = repo.ensureCreditsLoaded("tmdb:tv:1396", MediaCreditScopes.forEpisode(2, 7))
+        assertThat(resolved).isEqualTo(epBundle)
+        assertThat(cacheSlot.captured.scopeKey).isEqualTo("episode:s2e7")
+    }
+
+    @Test
+    fun `loadPersonProfile matches library shows and movies without tmdb namespace collisions`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val creditsClient = mockk<MediaCreditsClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        coEvery { dao.getPersonProfileCache("trakt:297737") } returns null
+        coEvery { dao.getAllTitles() } returns listOf(
+            MediaTitleEntity(
+                titleKey = "tmdb:tv:1396",
+                mediaType = "show",
+                title = "Breaking Bad",
+                tmdbId = "1396",
+                imdbId = "tt0903747"
+            )
+        )
+        coEvery { creditsClient.getPersonProfile("trakt:297737", null) } returns Result.success(
+            PersonProfile(
+                personKey = "trakt:297737",
+                ids = MediaPersonIds(trakt = "297737"),
+                name = "Bryan Cranston",
+                credits = listOf(
+                    PersonCreditEntry(
+                        title = "Breaking Bad",
+                        mediaType = VideoMediaType.SHOW,
+                        ids = MediaExternalIds(tmdb = "1396"),
+                        roleOrJob = "Walter White",
+                        isCrew = false
+                    ),
+                    PersonCreditEntry(
+                        title = "Some Unrelated Film With Same Numeric TMDB ID",
+                        mediaType = VideoMediaType.MOVIE,
+                        ids = MediaExternalIds(tmdb = "1396"),
+                        roleOrJob = "Cameo",
+                        isCrew = false
+                    )
+                )
+            )
+        )
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true),
+            creditsClient = creditsClient
+        )
+
+        val profile = repo.loadPersonProfile("trakt:297737")!!
+        assertThat(profile.credits[0].matchedLibraryTitleKey).isEqualTo("tmdb:tv:1396")
+        assertThat(profile.credits[1].matchedLibraryTitleKey).isNull()
     }
 }

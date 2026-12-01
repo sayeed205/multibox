@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
+import com.hitarashi.multibox.core.model.media.MediaCreditScopes
+import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
@@ -15,12 +17,15 @@ import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.data.video.VideoDownloadState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -40,6 +45,8 @@ data class VideoDetailUiState(
     val extrasInSeason: List<MediaEpisodeGroup> = emptyList(),
     val primaryEpisode: MediaEpisodeGroup? = null,
     val primaryBundle: ResolvedPlaybackBundle? = null,
+    val credits: MediaCreditsBundle? = null,
+    val isLoadingCredits: Boolean = false,
     val isRefreshingMetadata: Boolean = false,
     val downloadStates: Map<TelegramVideoStreamKey, VideoDownloadState> = emptyMap(),
     val statusMessage: String? = null,
@@ -67,7 +74,24 @@ class VideoDetailViewModel @Inject constructor(
     private val selectedSeasonFlow = MutableStateFlow<Int?>(fixedSeasonNumber)
     private val highlightedEpisodeKeyFlow = MutableStateFlow(initialHighlightEpisodeKey)
     private val isRefreshingFlow = MutableStateFlow(false)
+    private val isLoadingCreditsFlow = MutableStateFlow(false)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
+
+    private val creditsScopeFlow: StateFlow<String?> = videoCatalogRepository.observeTitle(titleKey)
+        .map { media -> resolveCreditsScopeKey(media) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, resolveInitialScopeKey())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val observedCreditsFlow: StateFlow<MediaCreditsBundle?> = creditsScopeFlow
+        .flatMapLatest { scopeKey ->
+            if (titleKey.isBlank() || scopeKey.isNullOrBlank()) {
+                flowOf(null)
+            } else {
+                videoCatalogRepository.observeCredits(titleKey, scopeKey)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _showColorScheme = MutableStateFlow<ColorSchemePair?>(null)
     val showColorScheme: StateFlow<ColorSchemePair?> = _showColorScheme.asStateFlow()
@@ -106,6 +130,50 @@ class VideoDetailViewModel @Inject constructor(
                 runCatching { videoCatalogRepository.ensureLatestEnrichment(titleKey) }
             }
         }
+
+        creditsScopeFlow
+            .onEach { scopeKey ->
+                if (titleKey.isNotBlank() && !scopeKey.isNullOrBlank()) {
+                    loadCreditsForScope(scopeKey, forceRefresh = false)
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private fun resolveInitialScopeKey(): String? = when {
+        fixedEpisodeKey != null -> null
+        fixedSeasonNumber != null -> MediaCreditScopes.forSeason(fixedSeasonNumber)
+        titleKey.isNotBlank() -> MediaCreditScopes.forTitle()
+        else -> null
+    }
+
+    private fun resolveCreditsScopeKey(media: MediaTitleWithStreams?): String? {
+        if (titleKey.isBlank()) return null
+        if (fixedEpisodeKey != null) {
+            val ep = (media?.episodes.orEmpty() + media?.extras.orEmpty())
+                .firstOrNull { it.episode.episodeKey == fixedEpisodeKey }
+                ?.episode
+                ?: return null
+            if (ep.isExtra) return null
+            return if (media?.title?.mediaType == VideoMediaType.MOVIE.wireValue) {
+                MediaCreditScopes.forTitle()
+            } else {
+                MediaCreditScopes.forEpisode(ep.seasonNumber, ep.episodeNumber)
+            }
+        }
+        if (fixedSeasonNumber != null) {
+            return MediaCreditScopes.forSeason(fixedSeasonNumber)
+        }
+        return MediaCreditScopes.forTitle()
+    }
+
+    private suspend fun loadCreditsForScope(scopeKey: String, forceRefresh: Boolean) {
+        isLoadingCreditsFlow.value = true
+        try {
+            runCatching { videoCatalogRepository.ensureCreditsLoaded(titleKey, scopeKey, forceRefresh) }
+        } finally {
+            isLoadingCreditsFlow.value = false
+        }
     }
 
     val uiState: StateFlow<VideoDetailUiState> = combine(
@@ -116,10 +184,13 @@ class VideoDetailViewModel @Inject constructor(
         ) { media, explicitSeason, highlightedKey ->
             Triple(media, explicitSeason, highlightedKey)
         },
+        combine(observedCreditsFlow, isLoadingCreditsFlow) { credits, loadingCredits ->
+            credits to loadingCredits
+        },
         isRefreshingFlow,
         videoDownloadManager.downloadStates,
         statusMessageFlow
-    ) { (media, explicitSeason, highlightedKey), isRefreshing, dlStates, statusMsg ->
+    ) { (media, explicitSeason, highlightedKey), (credits, loadingCredits), isRefreshing, dlStates, statusMsg ->
         if (media == null) {
             return@combine VideoDetailUiState(
                 titleKey = titleKey,
@@ -181,6 +252,8 @@ class VideoDetailViewModel @Inject constructor(
             extrasInSeason = seasonExtras,
             primaryEpisode = focused,
             primaryBundle = bundle,
+            credits = credits,
+            isLoadingCredits = loadingCredits,
             isRefreshingMetadata = isRefreshing,
             downloadStates = dlStates,
             statusMessage = statusMsg,
@@ -206,7 +279,12 @@ class VideoDetailViewModel @Inject constructor(
             isRefreshingFlow.value = true
             try {
                 val ok = videoCatalogRepository.refreshTitleMetadata(titleKey)
-                if (!ok) statusMessageFlow.value = "Could not reach metadata providers."
+                creditsScopeFlow.value?.let { scopeKey ->
+                    loadCreditsForScope(scopeKey, forceRefresh = true)
+                }
+                if (!ok && creditsScopeFlow.value == null) {
+                    statusMessageFlow.value = "Could not reach metadata providers."
+                }
             } finally {
                 isRefreshingFlow.value = false
             }

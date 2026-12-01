@@ -32,6 +32,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import android.net.Uri
+import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.LaunchTab
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
@@ -43,6 +44,7 @@ import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.screens.AccountsScreen
 import com.hitarashi.multibox.presentation.screens.SpaceComingSoonScreen
 import com.hitarashi.multibox.presentation.screens.TelegramCatalogScreen
+import com.hitarashi.multibox.presentation.screens.video.PersonDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoEpisodeDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoPlayerScreen
@@ -375,6 +377,15 @@ fun AppNavigation(
                     }
                 )
             }
+            val openPerson: (MediaCreditPerson) -> Unit = { person ->
+                navController.navigateSafely(
+                    Screen.PersonDetail.createRoute(
+                        personKey = person.personKey,
+                        name = person.name,
+                        headshotUrl = person.headshotUrl ?: person.characterImageUrl
+                    )
+                )
+            }
             composable(
                 route = Screen.VideoDetail.route,
                 arguments = listOf(
@@ -404,7 +415,8 @@ fun AppNavigation(
                         },
                         onOpenEpisode = { titleKey, episodeKey ->
                             navController.navigateSafely(Screen.VideoEpisodeDetail.createRoute(titleKey, episodeKey))
-                        }
+                        },
+                        onOpenPerson = openPerson
                     )
                 }
             }
@@ -428,7 +440,8 @@ fun AppNavigation(
                         },
                         onOpenEpisode = { titleKey, episodeKey ->
                             navController.navigateSafely(Screen.VideoEpisodeDetail.createRoute(titleKey, episodeKey))
-                        }
+                        },
+                        onOpenPerson = openPerson
                     )
                 }
             }
@@ -448,6 +461,28 @@ fun AppNavigation(
                         onBackClick = { navController.popBackStack() },
                         onPlayEpisode = { titleKey, episodeKey ->
                             navController.navigateSafely(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                        },
+                        onOpenPerson = openPerson
+                    )
+                }
+            }
+            composable(
+                route = Screen.PersonDetail.route,
+                arguments = listOf(
+                    navArgument("personKey") { type = NavType.StringType },
+                    navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("headshot") { type = NavType.StringType; nullable = true; defaultValue = null }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    PersonDetailScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onOpenTitle = { titleKey ->
+                            navController.navigateSafely(Screen.VideoDetail.createRoute(titleKey))
                         }
                     )
                 }

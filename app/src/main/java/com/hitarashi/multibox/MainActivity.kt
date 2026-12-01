@@ -796,6 +796,7 @@ class MainActivity : ComponentActivity() {
                 Screen.VideoDetail.route,
                 Screen.VideoSeasonDetail.route,
                 Screen.VideoEpisodeDetail.route,
+                Screen.PersonDetail.route,
                 Screen.VideoPlayer.route,
                 Screen.PlaylistDetail.route,
                 Screen.DailyMixScreen.route,

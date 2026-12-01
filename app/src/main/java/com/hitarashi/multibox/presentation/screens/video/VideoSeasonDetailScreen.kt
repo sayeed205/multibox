@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.VideoDownloadManager
@@ -64,6 +65,7 @@ fun VideoSeasonDetailScreen(
     onBackClick: () -> Unit,
     onPlayEpisode: (titleKey: String, episodeKey: String) -> Unit,
     onOpenEpisode: (titleKey: String, episodeKey: String) -> Unit = { _, _ -> },
+    onOpenPerson: (MediaCreditPerson) -> Unit = {},
     viewModel: VideoDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -399,6 +401,16 @@ fun VideoSeasonDetailScreen(
                                         providerRatings = season?.providerRatings.orEmpty(),
                                         fallbackScore = season?.averageEpisodeRating
                                     )
+                                }
+
+                                if (uiState.isLoadingCredits || uiState.credits?.isEmpty == false) {
+                                    item(key = "season_credits_section") {
+                                        EpisodicCreditsRailsSection(
+                                            credits = uiState.credits,
+                                            isLoading = uiState.isLoadingCredits,
+                                            onPersonClick = onOpenPerson
+                                        )
+                                    }
                                 }
                             }
 

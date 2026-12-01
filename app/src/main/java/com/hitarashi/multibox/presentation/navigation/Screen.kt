@@ -120,6 +120,20 @@ sealed class Screen(val route: String) {
         fun createRoute(titleKey: String, episodeKey: String) =
             "video_episode/${Uri.encode(titleKey)}/${Uri.encode(episodeKey)}"
     }
+    object PersonDetail : Screen("video_person/{personKey}?name={name}&headshot={headshot}") {
+        fun createRoute(
+            personKey: String,
+            name: String? = null,
+            headshotUrl: String? = null
+        ): String {
+            val base = "video_person/${Uri.encode(personKey)}"
+            val queryParts = buildList {
+                if (!name.isNullOrBlank()) add("name=${Uri.encode(name)}")
+                if (!headshotUrl.isNullOrBlank()) add("headshot=${Uri.encode(headshotUrl)}")
+            }
+            return if (queryParts.isEmpty()) base else "$base?${queryParts.joinToString("&")}"
+        }
+    }
     object VideoPlayer : Screen("video_player/{titleKey}/{episodeKey}") {
         fun createRoute(titleKey: String, episodeKey: String) =
             "video_player/${Uri.encode(titleKey)}/${Uri.encode(episodeKey)}"
