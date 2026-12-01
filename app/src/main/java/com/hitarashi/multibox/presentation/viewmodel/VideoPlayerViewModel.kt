@@ -17,6 +17,8 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ts.Ac3Extractor
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import com.hitarashi.multibox.data.service.player.MultiboxMediaDataSourceFactory
@@ -168,6 +170,21 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    fun persistSubtitleOffPreference(positionMs: Long, durationMs: Long) {
+        val ep = _uiState.value.episode ?: return
+        viewModelScope.launch {
+            videoCatalogRepository.saveWatchProgress(
+                episodeKey = ep.episode.episodeKey,
+                titleKey = ep.episode.titleKey,
+                seasonNumber = ep.episode.seasonNumber,
+                episodeNumber = ep.episode.episodeNumber,
+                positionMs = positionMs.coerceAtLeast(0L),
+                durationMs = durationMs.coerceAtLeast(0L),
+                preferredSubLang = VideoCatalogRepository.SUB_OFF_SENTINEL
+            )
+        }
+    }
+
     fun persistProgress(positionMs: Long, durationMs: Long) {
         val state = _uiState.value
         val ep = state.episode ?: return
@@ -190,8 +207,29 @@ class VideoPlayerViewModel @Inject constructor(
      */
     fun buildMediaSource(bundle: ResolvedPlaybackBundle, assHandler: AssHandler): MediaSource {
         val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
-        val extractorsFactory = DefaultExtractorsFactory()
+        val baseExtractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
             .withAssMkvSupport(assSubtitleParserFactory, assHandler)
+        val episodeFallbackDurationUs = _uiState.value.episode?.let { ep ->
+            ep.progress?.durationMs?.takeIf { it > 0L }?.times(1_000L)
+                ?: ep.episode.runtimeMinutes?.takeIf { it > 0 }?.let { it * 60L * C.MICROS_PER_SECOND }
+        } ?: 0L
+        val audioDurationSec = (bundle.audioStream?.durationSec ?: 0)
+            .takeIf { it > 0 }
+            ?: bundle.videoStream.durationSec
+        val expectedDtsDurationUs = if (audioDurationSec > 0) {
+            audioDurationSec.toLong() * C.MICROS_PER_SECOND
+        } else {
+            episodeFallbackDurationUs
+        }
+        val extractorsFactory = ExtractorsFactory {
+            val base = baseExtractorsFactory.createExtractors().filterNot { it is Ac3Extractor }
+            arrayOf(
+                RawDtsExtractor(expectedDurationUs = expectedDtsDurationUs),
+                SeekableAc3Extractor(),
+                *base.toTypedArray()
+            )
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setSubtitleParserFactory(assSubtitleParserFactory)
 

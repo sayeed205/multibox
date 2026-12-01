@@ -94,8 +94,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -141,11 +143,16 @@ fun VideoPlayerScreen(
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .withAssSupport(assHandler)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 90_000, 2_500, 4_000)
+            .build()
         val audioAttributes = AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
         ExoPlayer.Builder(context, renderersFactory)
+            .setLoadControl(loadControl)
+            .setSeekParameters(SeekParameters.EXACT)
             .build()
             .apply {
                 setAudioAttributes(audioAttributes, true)
@@ -283,7 +290,17 @@ fun VideoPlayerScreen(
                 if (extracted.isNotEmpty()) {
                     chapters = extracted
                 }
-                embeddedSubTracks = extractSubtitleTracks(tracks)
+                val subs = extractSubtitleTracks(tracks)
+                embeddedSubTracks = subs
+                val wantsSubtitleActive = uiState.bundle?.subtitleStream != null &&
+                    !exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                if (wantsSubtitleActive && subs.isNotEmpty() && subs.none { it.isSelected }) {
+                    val target = subs.first()
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                        .buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(target.trackGroup, target.trackIndex))
+                        .build()
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -331,9 +348,24 @@ fun VideoPlayerScreen(
         val bundle = uiState.bundle ?: return@LaunchedEffect
         playbackError = null
         isBuffering = true
+        val preferredSubLangs = buildList {
+            bundle.subtitleStream?.lang?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                add(raw)
+                when (raw.lowercase()) {
+                    "eng", "en" -> { add("en"); add("eng") }
+                    "fra", "fre", "fr" -> { add("fr"); add("fre"); add("fra") }
+                    "deu", "ger", "de" -> { add("de"); add("ger"); add("deu") }
+                    "spa", "es" -> { add("es"); add("spa") }
+                    "por", "pt" -> { add("pt"); add("por") }
+                    "hin", "hi" -> { add("hi"); add("hin") }
+                }
+            }
+        }.distinct()
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, bundle.subtitleStream == null)
+            .setPreferredTextLanguages(*preferredSubLangs.toTypedArray())
+            .setSelectUndeterminedTextLanguage(bundle.subtitleStream != null)
             .build()
         val mediaSource = viewModel.buildMediaSource(bundle, assHandler)
         if (uiState.initialPositionMs > 0L) {
@@ -422,6 +454,16 @@ fun VideoPlayerScreen(
     }
 
     val subtitleTextFractions = remember { floatArrayOf(0.044f, 0.056f, 0.070f) }
+    val transparentSubtitleStyle = remember {
+        CaptionStyleCompat(
+            AndroidColor.WHITE,
+            AndroidColor.TRANSPARENT,
+            AndroidColor.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            AndroidColor.BLACK,
+            null
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -438,18 +480,10 @@ fun VideoPlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     subtitleView?.apply {
-                        setStyle(
-                            CaptionStyleCompat(
-                                AndroidColor.WHITE,
-                                AndroidColor.TRANSPARENT,
-                                AndroidColor.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                AndroidColor.BLACK,
-                                null
-                            )
-                        )
-                        setApplyEmbeddedStyles(true)
-                        setApplyEmbeddedFontSizes(true)
+                        setViewType(SubtitleView.VIEW_TYPE_CANVAS)
+                        setStyle(transparentSubtitleStyle)
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
                         setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
                         withAssSupport(assHandler)
                     }
@@ -458,9 +492,14 @@ fun VideoPlayerScreen(
             update = { playerView ->
                 playerView.resizeMode = resizeMode
                 playerView.keepScreenOn = isPlaying
-                playerView.subtitleView?.setFractionalTextSize(
-                    subtitleTextFractions[subtitleScaleIndex.coerceIn(0, subtitleTextFractions.lastIndex)]
-                )
+                playerView.subtitleView?.apply {
+                    setStyle(transparentSubtitleStyle)
+                    setApplyEmbeddedStyles(false)
+                    setApplyEmbeddedFontSizes(false)
+                    setFractionalTextSize(
+                        subtitleTextFractions[subtitleScaleIndex.coerceIn(0, subtitleTextFractions.lastIndex)]
+                    )
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -1108,10 +1147,11 @@ fun VideoPlayerScreen(
                 onSelectSource = { stream ->
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                         .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
                     viewModel.selectSubtitleLang(
-                        "msg:${stream.telegramMessageId}",
+                        VideoCatalogRepository.trackPreferenceKey(stream),
                         exoPlayer.currentPosition,
                         exoPlayer.duration
                     )
@@ -1123,6 +1163,10 @@ fun VideoPlayerScreen(
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
+                        viewModel.persistSubtitleOffPreference(
+                            exoPlayer.currentPosition,
+                            exoPlayer.duration
+                        )
                     } else {
                         viewModel.selectSubtitleLang(
                             VideoCatalogRepository.SUB_OFF_SENTINEL,

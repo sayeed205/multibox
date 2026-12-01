@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Speed
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaSegmentKind
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import java.util.Date
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -493,12 +494,19 @@ fun VideoAudioPickerSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                streams.forEach { stream ->
-                    SheetOptionRow(
-                        label = stream.qualityLabel,
-                        selected = stream.telegramMessageId == activeMessageId,
-                        onClick = { onSelectAudio(stream) }
-                    )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(streams) { _, stream ->
+                        SheetOptionRow(
+                            label = VideoCatalogRepository.formatAudioChipLabel(stream),
+                            selected = stream.telegramMessageId == activeMessageId,
+                            onClick = { onSelectAudio(stream) }
+                        )
+                    }
                 }
             }
         }
@@ -619,7 +627,7 @@ fun VideoSubtitlePickerSheet(
                 } else if (subtitleSources.isNotEmpty()) {
                     itemsIndexed(subtitleSources) { _, src ->
                         SheetOptionRow(
-                            label = src.qualityLabel,
+                            label = VideoCatalogRepository.formatSubtitleChipLabel(src),
                             selected = src.telegramMessageId == activeSourceMessageId && subEnabled,
                             onClick = { onSelectSource(src) }
                         )
