@@ -6,6 +6,7 @@ import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
 import com.hitarashi.multibox.core.clients.AppleMusicStorefrontProvider
 import com.hitarashi.multibox.core.clients.ListenBrainzClient
 import com.hitarashi.multibox.core.clients.MdblistClientIdProvider
+import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MusicBrainzClient
@@ -13,6 +14,7 @@ import com.hitarashi.multibox.core.clients.MusicBrainzUserAgentProvider
 import com.hitarashi.multibox.core.clients.SimklClientIdProvider
 import com.hitarashi.multibox.core.clients.TrackerTokenStore
 import com.hitarashi.multibox.core.clients.TraktClientIdProvider
+import com.hitarashi.multibox.core.clients.metadata.CompositeMediaCreditsClient
 import com.hitarashi.multibox.core.clients.metadata.CompositeMediaMetadataClient
 import com.hitarashi.multibox.core.clients.music.AppleMusicClientAdapter
 import com.hitarashi.multibox.core.clients.music.ListenBrainzClientAdapter
@@ -39,6 +41,10 @@ abstract class CoreClientsModule {
     @Binds
     @Singleton
     abstract fun bindMediaMetadataClient(impl: CompositeMediaMetadataClient): MediaMetadataClient
+
+    @Binds
+    @Singleton
+    abstract fun bindMediaCreditsClient(impl: CompositeMediaCreditsClient): MediaCreditsClient
 
     @Binds
     @Singleton

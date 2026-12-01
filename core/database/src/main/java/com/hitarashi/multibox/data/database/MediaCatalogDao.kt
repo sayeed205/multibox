@@ -158,4 +158,25 @@ interface MediaCatalogDao {
 
     @Query("DELETE FROM video_lists WHERE list_key = :listKey")
     suspend fun deleteVideoList(listKey: String)
+
+    @Query("SELECT * FROM media_credits_cache WHERE title_key = :titleKey AND scope_key = :scopeKey LIMIT 1")
+    suspend fun getCreditsCache(titleKey: String, scopeKey: String): MediaCreditsCacheEntity?
+
+    @Query("SELECT * FROM media_credits_cache WHERE title_key = :titleKey AND scope_key = :scopeKey LIMIT 1")
+    fun observeCreditsCache(titleKey: String, scopeKey: String): Flow<MediaCreditsCacheEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCreditsCache(item: MediaCreditsCacheEntity)
+
+    @Query("DELETE FROM media_credits_cache WHERE title_key NOT IN (SELECT DISTINCT title_key FROM media_titles)")
+    suspend fun deleteOrphanCreditsCache()
+
+    @Query("SELECT * FROM person_profiles_cache WHERE person_key = :personKey LIMIT 1")
+    suspend fun getPersonProfileCache(personKey: String): PersonProfileCacheEntity?
+
+    @Query("SELECT * FROM person_profiles_cache WHERE person_key = :personKey LIMIT 1")
+    fun observePersonProfileCache(personKey: String): Flow<PersonProfileCacheEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPersonProfileCache(item: PersonProfileCacheEntity)
 }

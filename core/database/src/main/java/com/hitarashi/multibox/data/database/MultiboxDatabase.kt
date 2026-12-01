@@ -30,9 +30,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaWatchProgressEntity::class,
         PendingMediaScrobbleEntity::class,
         VideoListEntity::class,
-        VideoListItemEntity::class
+        VideoListItemEntity::class,
+        MediaCreditsCacheEntity::class,
+        PersonProfileCacheEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -42,7 +44,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
-        AutoMigration(from = 8, to = 9)
+        AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 9, to = 10)
     ]
 )
 abstract class MultiboxDatabase : RoomDatabase() {

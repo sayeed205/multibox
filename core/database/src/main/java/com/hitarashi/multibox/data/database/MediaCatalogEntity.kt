@@ -310,3 +310,38 @@ data class VideoListWithItemsRelation(
     )
     val items: List<VideoListItemEntity>
 )
+
+@Entity(
+    tableName = "media_credits_cache",
+    primaryKeys = ["title_key", "scope_key"],
+    indices = [
+        Index(value = ["title_key"]),
+        Index(value = ["fetched_at"])
+    ]
+)
+data class MediaCreditsCacheEntity(
+    @ColumnInfo(name = "title_key")
+    val titleKey: String,
+    @ColumnInfo(name = "scope_key")
+    val scopeKey: String,
+    @ColumnInfo(name = "bundle_json")
+    val bundleJson: String,
+    @ColumnInfo(name = "fetched_at")
+    val fetchedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "person_profiles_cache",
+    indices = [
+        Index(value = ["fetched_at"])
+    ]
+)
+data class PersonProfileCacheEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "person_key")
+    val personKey: String,
+    @ColumnInfo(name = "profile_json")
+    val profileJson: String,
+    @ColumnInfo(name = "fetched_at")
+    val fetchedAt: Long = System.currentTimeMillis()
+)
