@@ -991,4 +991,71 @@ class VideoCatalogRepositoryTest {
         assertThat(formatContinueSubLine(movieEntry, showProgressOnly = true))
             .isEqualTo("2024 · ★ 8.4 · 30m left")
     }
+
+    @Test
+    fun `hydrateMissingMetadata marks movie episode rows hydrated and preserves custom cut titles`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val metadataClient = mockk<MediaMetadataClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        val movieEntity = MediaTitleEntity(
+            titleKey = "tmdb:movie:603",
+            mediaType = VideoMediaType.MOVIE.wireValue,
+            title = "The Matrix (1999)",
+            tmdbId = "603"
+        )
+        val mainRow = MediaEpisodeEntity(
+            episodeKey = "tmdb:movie:603|movie",
+            titleKey = "tmdb:movie:603",
+            seasonNumber = 0,
+            episodeNumber = 0,
+            episodeTitle = "The Matrix (1999)",
+            metadataFetchedAt = 0L
+        )
+        val cutRow = MediaEpisodeEntity(
+            episodeKey = "tmdb:movie:603|movie|cut|extended_cut",
+            titleKey = "tmdb:movie:603",
+            seasonNumber = 0,
+            episodeNumber = 0,
+            episodeTitle = "Extended Cut",
+            metadataFetchedAt = 0L
+        )
+        coEvery { dao.getTitlesPendingMetadata() } returns listOf(movieEntity)
+        coEvery { dao.getEpisodesForTitle("tmdb:movie:603") } returns listOf(mainRow, cutRow)
+        coEvery {
+            metadataClient.resolveMedia(VideoMediaType.MOVIE, any(), any())
+        } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "The Matrix",
+                overview = "Welcome to the Real World.",
+                releaseYear = 1999,
+                backdropUrl = "https://img/matrix_bg.jpg",
+                tmdbId = "603"
+            )
+        )
+        val upsertedEpisodes = slot<List<MediaEpisodeEntity>>()
+        coEvery { dao.upsertEpisodes(capture(upsertedEpisodes)) } returns Unit
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = metadataClient,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        val hydrated = repo.hydrateMissingMetadata()
+        assertThat(hydrated).isEqualTo(1)
+        assertThat(upsertedEpisodes.captured).hasSize(2)
+        val hydratedMain = upsertedEpisodes.captured.first { it.episodeKey == "tmdb:movie:603|movie" }
+        val hydratedCut = upsertedEpisodes.captured.first { it.episodeKey == "tmdb:movie:603|movie|cut|extended_cut" }
+        assertThat(hydratedMain.episodeTitle).isEqualTo("The Matrix")
+        assertThat(hydratedMain.metadataFetchedAt).isGreaterThan(0L)
+        assertThat(hydratedMain.stillUrl).isEqualTo("https://img/matrix_bg.jpg")
+        assertThat(hydratedCut.episodeTitle).isEqualTo("Extended Cut")
+        assertThat(hydratedCut.metadataFetchedAt).isGreaterThan(0L)
+    }
+
 }

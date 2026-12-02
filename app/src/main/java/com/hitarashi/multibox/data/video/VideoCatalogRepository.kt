@@ -450,7 +450,31 @@ class VideoCatalogRepository @Inject constructor(
             markCatalogChanged(now)
         }
 
-        if (meta.episodes.isNotEmpty()) {
+        if (type == VideoMediaType.MOVIE) {
+            val movieThumb = meta.backdropUrl ?: meta.posterUrl
+            val updatedMovies = existingEpisodes
+                .filterNot { it.isExtra }
+                .map { epEntity ->
+                    val resolvedTitle = if (
+                        epEntity.episodeTitle.isNullOrBlank() ||
+                        epEntity.episodeTitle == entity.title
+                    ) {
+                        updatedTitle.title
+                    } else {
+                        epEntity.episodeTitle
+                    }
+                    epEntity.copy(
+                        episodeTitle = resolvedTitle,
+                        overview = meta.overview ?: epEntity.overview,
+                        stillUrl = epEntity.stillUrl ?: movieThumb,
+                        airDate = epEntity.airDate ?: meta.releaseYear?.toString(),
+                        metadataFetchedAt = now
+                    )
+                }
+            if (updatedMovies.isNotEmpty()) {
+                mediaCatalogDao.upsertEpisodes(updatedMovies)
+            }
+        } else if (meta.episodes.isNotEmpty()) {
             val metaByPair = meta.episodes.associateBy { it.seasonNumber to it.episodeNumber }
             val updatedEpisodes = existingEpisodes
                 .filterNot { it.isExtra }
@@ -795,10 +819,11 @@ class VideoCatalogRepository @Inject constructor(
                         titleKey = resolvedKey,
                         seasonNumber = parsed.effectiveSeason,
                         episodeNumber = parsed.effectiveEpisode,
-                        episodeTitle = if (parsed.type == VideoMediaType.MOVIE) {
-                            titleEntity.title
-                        } else {
-                            "Episode ${parsed.effectiveEpisode}"
+                        episodeTitle = when {
+                            parsed.type == VideoMediaType.MOVIE && !parsed.edition.isNullOrBlank() ->
+                                parsed.edition
+                            parsed.type == VideoMediaType.MOVIE -> titleEntity.title
+                            else -> "Episode ${parsed.effectiveEpisode}"
                         }
                     )
                 }
@@ -954,6 +979,9 @@ class VideoCatalogRepository @Inject constructor(
                 extraCategoryLabel ?: "Extra",
                 extraName
             ).joinToString(" · ")
+            isMovie -> parsed?.edition ?: episodeEntity?.episodeTitle?.takeIf {
+                it.isNotBlank() && !it.equals(titleEntity?.title, ignoreCase = true)
+            }
             !isMovie && season != null && episode != null && (season > 0 || episode > 0) ->
                 "S%02dE%02d".format(Locale.ROOT, season, episode)
             else -> null

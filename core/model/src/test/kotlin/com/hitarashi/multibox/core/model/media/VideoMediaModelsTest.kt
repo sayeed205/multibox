@@ -132,9 +132,29 @@ class VideoMediaModelsTest {
         assertThat(a.episodeKey("tmdb:tv:1396")).isEqualTo(v.episodeKey("tmdb:tv:1396"))
 
         val m = MediaStreamCaptionParser.parse(movieExtra)!!
+        assertThat(m.type).isEqualTo(VideoMediaType.MOVIE)
         assertThat(m.isExtra).isTrue()
         assertThat(m.extra?.category).isEqualTo(MediaExtraCategory.BEHIND_THE_SCENES)
         assertThat(m.effectiveSeason).isEqualTo(0)
         assertThat(m.episodeKey("imdb:tt1375666")).isEqualTo("imdb:tt1375666|s0|extra|abcd1234")
+    }
+
+    @Test
+    fun `parses movie cuts safely and ignores surrounding curly braces in caption prose`() {
+        val mainCut = MediaStreamCaptionParser.parse(
+            """Release {4K HDR}\n{"type":"movie","ids":{"tmdb":603,"imdb":"tt0133093"},"kind":"video","res":"2160p"}\n[Mirror {1}]"""
+        )!!
+        val extendedVideo = MediaStreamCaptionParser.parse(
+            """{"type":"movie","ids":{"tmdb":603},"cut":"Extended Cut","kind":"video","res":"1080p"}"""
+        )!!
+        val extendedAudio = MediaStreamCaptionParser.parse(
+            """{"type":"movie","ids":{"imdb":"tt0133093"},"edition":"Extended Cut","kind":"audio","lang":"eng"}"""
+        )!!
+
+        assertThat(mainCut.edition).isNull()
+        assertThat(mainCut.episodeKey("tmdb:movie:603")).isEqualTo("tmdb:movie:603|movie")
+        assertThat(extendedVideo.edition).isEqualTo("Extended Cut")
+        assertThat(extendedVideo.episodeKey("tmdb:movie:603")).isEqualTo("tmdb:movie:603|movie|cut|extended_cut")
+        assertThat(extendedAudio.episodeKey("tmdb:movie:603")).isEqualTo(extendedVideo.episodeKey("tmdb:movie:603"))
     }
 }

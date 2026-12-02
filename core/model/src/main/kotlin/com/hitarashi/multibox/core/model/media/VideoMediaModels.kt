@@ -142,7 +142,8 @@ data class ParsedMediaCaption(
     val subs: List<String> = emptyList(),
     val group: String? = null,
     val segments: List<MediaSegment> = emptyList(),
-    val extra: MediaExtraInfo? = null
+    val extra: MediaExtraInfo? = null,
+    val edition: String? = null
 ) {
     val isExtra: Boolean
         get() = extra != null
@@ -156,6 +157,8 @@ data class ParsedMediaCaption(
     fun episodeKey(resolvedTitleKey: String): String =
         when {
             extra != null -> "$resolvedTitleKey|s${effectiveSeason}|extra|${extra.id}"
+            type == VideoMediaType.MOVIE && !edition.isNullOrBlank() ->
+                "$resolvedTitleKey|movie|cut|${normalizeSlug(edition, fallback = "cut")}"
             type == VideoMediaType.MOVIE -> "$resolvedTitleKey|movie"
             else -> "$resolvedTitleKey|s${effectiveSeason}e$effectiveEpisode"
         }
@@ -262,13 +265,7 @@ object MediaStreamCaptionParser {
     }
 
     fun parse(caption: String?): ParsedMediaCaption? {
-        if (caption.isNullOrBlank()) return null
-        val start = caption.indexOf('{')
-        val end = caption.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        val obj = runCatching {
-            lenientJson.parseToJsonElement(caption.substring(start, end + 1)) as? JsonObject
-        }.getOrNull() ?: return null
+        val obj = parseCaptionJsonObject(caption) ?: return null
 
         val type = VideoMediaType.fromWire((obj["type"] as? JsonPrimitive)?.contentOrNull)
             ?: return null
@@ -293,12 +290,11 @@ object MediaStreamCaptionParser {
             val name = readString(ext, "name") ?: return@let null
             val category = MediaExtraCategory.fromWire(readString(ext, "cat"))
                 ?: MediaExtraCategory.OTHER
-            val id = readString(ext, "id") ?: name.lowercase(Locale.ROOT)
-                .replace(Regex("[^a-z0-9]+"), "_")
-                .trim('_')
-                .ifEmpty { "extra" }
+            val id = readString(ext, "id") ?: normalizeSlug(name, fallback = "extra")
             MediaExtraInfo(category = category, name = name, id = id)
         }
+        val edition = (readString(obj, "cut") ?: readString(obj, "edition"))
+            ?.takeIf { type == VideoMediaType.MOVIE && extra == null }
 
         if (type.isEpisodic && extra == null && rawEpisode == null && rawSeason == null) {
             return null
@@ -336,8 +332,63 @@ object MediaStreamCaptionParser {
             subs = subs,
             group = group,
             segments = segments,
-            extra = extra
+            extra = extra,
+            edition = edition
         )
+    }
+
+    private fun parseCaptionJsonObject(caption: String?): JsonObject? {
+        if (caption.isNullOrBlank()) return null
+        val candidates = extractBalancedJsonObjects(caption)
+        val parsedCandidates = candidates.mapNotNull { candidate ->
+            runCatching { lenientJson.parseToJsonElement(candidate) as? JsonObject }.getOrNull()
+        }
+        parsedCandidates.firstOrNull { obj ->
+            obj.containsKey("type") && obj.containsKey("kind")
+        }?.let { return it }
+        parsedCandidates.firstOrNull()?.let { return it }
+
+        val start = caption.indexOf('{')
+        val end = caption.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return runCatching {
+            lenientJson.parseToJsonElement(caption.substring(start, end + 1)) as? JsonObject
+        }.getOrNull()
+    }
+
+    private fun extractBalancedJsonObjects(text: String): List<String> {
+        val results = mutableListOf<String>()
+        var depth = 0
+        var startIndex = -1
+        var inString = false
+        var escaped = false
+
+        for (i in text.indices) {
+            val ch = text[i]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> if (depth > 0) inString = true
+                '{' -> {
+                    if (depth == 0) startIndex = i
+                    depth++
+                }
+                '}' -> if (depth > 0) {
+                    depth--
+                    if (depth == 0 && startIndex >= 0) {
+                        results += text.substring(startIndex, i + 1)
+                        startIndex = -1
+                    }
+                }
+            }
+        }
+        return results
     }
 
     private fun readSegments(element: kotlinx.serialization.json.JsonElement?): List<MediaSegment> {
@@ -387,3 +438,9 @@ object MediaStreamCaptionParser {
         return text
     }
 }
+
+private fun normalizeSlug(raw: String, fallback: String): String =
+    raw.lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), "_")
+        .trim('_')
+        .ifEmpty { fallback }

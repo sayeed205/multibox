@@ -6,7 +6,7 @@ Reference for all Telegram message captions, supported containers/codecs, and ch
 
 ## 1. Split-Media Video Catalog (`MediaStreamCaptionParser`)
 
-Split-media uploads (Video, Audio, Subtitles, Extras) attach a compact JSON object in the Telegram message caption (within Telegram's 1,024-character limit). The parser scans the first `{` through the last `}` in the caption, ignores unknown keys, and uses lenient JSON parsing.
+Split-media uploads (Video, Audio, Subtitles, Extras) attach a compact JSON object in the Telegram message caption (within Telegram's 1,024-character limit). The parser scans balanced JSON `{...}` blocks (ignoring stray braces in surrounding prose and unknown JSON keys) and uses lenient JSON parsing.
 
 ### Common Fields
 
@@ -17,6 +17,7 @@ Split-media uploads (Video, Audio, Subtitles, Extras) attach a compact JSON obje
 | `ids` | Yes | Object (or top-level keys) with ≥ 1 of: `tmdb`, `imdb`, `anilist`, `mal`, `tvdb` | Values may be integers or strings (`"tt0903747"` lowercased). Overlapping ID sets merge to the same title. |
 | `s` | Episodic | Integer (`season` alias accepted) | Season number (`0` forced for movies). Defaults to `1` if `e` or `extra` is set on shows/anime without `s`. |
 | `e` | Regular Episodes | Integer (`episode` alias accepted) | Episode number (`0` forced for movies and extras). Episodic uploads without `extra` must include `s` or `e`. |
+| `cut` | Movies (Optional) | String (`edition` alias accepted, e.g. `"Extended Cut"`, `"Director's Cut"`) | Groups distinct movie cuts/editions cleanly so audio & subtitle streams never cross-match between editions. |
 | `extra` | Extras Only | `{"cat": "<category>", "name": "<title>", "id": "<slug>"}` | Marks attachment as an Extra instead of a regular episode. |
 | `group` | No | String (e.g. `"ReleaseGroup"`) | Release/fansub group displayed in quality/track labels. |
 
@@ -89,8 +90,9 @@ Each entry maps a segment key to `[startSec, endSec]` (`0 <= startSec < endSec`)
 {"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747","tvdb":81189},"s":1,"e":1,"kind":"sub","lang":"eng","title":"English"}
 {"type":"anime","ids":{"anilist":16498,"mal":16498},"s":1,"e":1,"kind":"sub","lang":"eng","group":"GroupB","subs":["ENG: Full","ENG: Signs-Songs"]}
 
-// Movie & Featurette / Extra
+// Movie & Alternate Cut / Featurette
 {"type":"movie","ids":{"tmdb":27205,"imdb":"tt1375666"},"kind":"video","res":"2160p","codec":"hevc","bit":10,"hdr":"HDR10"}
+{"type":"movie","ids":{"tmdb":603,"imdb":"tt0133093"},"cut":"Extended Cut","kind":"video","res":"1080p","codec":"hevc"}
 {"type":"show","ids":{"tmdb":1396,"imdb":"tt0903747","tvdb":81189},"s":1,"extra":{"cat":"deleted_scene","name":"Extended Opening","id":"ext_opening"},"kind":"video","res":"1080p","codec":"hevc","bit":10}
 ```
 
