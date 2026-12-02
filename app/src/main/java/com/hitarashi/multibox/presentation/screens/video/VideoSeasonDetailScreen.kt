@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -114,7 +113,7 @@ fun VideoSeasonDetailScreen(
         ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (media == null) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    EpisodicSeasonSkeleton(modifier = Modifier.fillMaxSize())
                     EpisodicDetailTopBar(onBackClick = onBackClick)
                 } else {
                     val seasonEpisodes = season?.episodes ?: uiState.episodesInSeason
@@ -266,23 +265,22 @@ fun VideoSeasonDetailScreen(
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         if (seasonEpisodes.isNotEmpty()) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceEvenly
-                                            ) {
-                                                ReefinCircularAction(
-                                                    icon = Icons.Rounded.Check,
-                                                    label = if (seasonAllWatched) "Watched" else "Watched it?",
-                                                    active = seasonAllWatched,
-                                                    onClick = { season?.let { viewModel.toggleSeasonWatched(it) } }
+                                            ReefinQuickActionsBar(
+                                                actions = listOf(
+                                                    ReefinActionSpec(
+                                                        icon = Icons.Rounded.Check,
+                                                        label = if (seasonAllWatched) "Watched" else "Watched it?",
+                                                        active = seasonAllWatched,
+                                                        onClick = { season?.let { viewModel.toggleSeasonWatched(it) } }
+                                                    ),
+                                                    ReefinActionSpec(
+                                                        icon = Icons.Rounded.Download,
+                                                        label = "Download",
+                                                        active = seasonDownloaded,
+                                                        onClick = { showDownloadSheet = true }
+                                                    )
                                                 )
-                                                ReefinCircularAction(
-                                                    icon = Icons.Rounded.Download,
-                                                    label = "Download",
-                                                    active = seasonDownloaded,
-                                                    onClick = { showDownloadSheet = true }
-                                                )
-                                            }
+                                            )
 
                                             val primaryEpLabel = primaryEp?.let {
                                                 val ep = it.episode

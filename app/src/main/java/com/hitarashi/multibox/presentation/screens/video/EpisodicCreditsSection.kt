@@ -43,7 +43,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.hitarashi.multibox.presentation.components.ShimmerBox
+import com.hitarashi.multibox.presentation.components.rememberModalSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -332,26 +333,23 @@ private fun CreditsRailPlaceholder(title: String) {
                         .padding(4.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Box(
+                    ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.78f)
                             .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
                     )
-                    Box(
+                    ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth(0.8f)
                             .height(12.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
                     )
-                    Box(
+                    ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth(0.55f)
                             .height(10.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f))
                     )
                 }
             }
@@ -367,7 +365,7 @@ private fun CreditsFullListBottomSheet(
     onPersonClick: (MediaCreditPerson) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val isDark = LocalMultiboxDarkTheme.current
     val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)

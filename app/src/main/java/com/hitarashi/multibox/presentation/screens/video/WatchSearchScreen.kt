@@ -1,50 +1,90 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.hitarashi.multibox.presentation.screens.video
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.preferences.AppExperience
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
+import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import java.util.Locale
 
 @Composable
 fun WatchSearchScreen(
@@ -59,6 +99,16 @@ fun WatchSearchScreen(
     val label = if (uiState.activeExperience == AppExperience.ANIME) "Anime" else "Series"
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 
+    val searchBarState = rememberContainedSearchBarState()
+    val textFieldState = rememberTextFieldState(initialText = query)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect { current -> viewModel.setSearchQuery(current) }
+    }
+
     val visibleItems = remember(uiState.filteredTitles, selectedGenre) {
         val g = selectedGenre
         if (g == null) {
@@ -70,90 +120,143 @@ fun WatchSearchScreen(
         }
     }
 
+    val popularSuggestions = remember(uiState.spaceTitles) {
+        uiState.spaceTitles
+            .sortedByDescending { it.title.rating ?: 0f }
+            .take(6)
+    }
+
+    val isExpanded = searchBarState.currentValue == SearchBarValue.Expanded ||
+        searchBarState.targetValue == SearchBarValue.Expanded
+    val barColors = SearchBarDefaults.containedColors(searchBarState)
+
+    val inputField = @Composable {
+        SearchBarDefaults.InputField(
+            textFieldState = textFieldState,
+            searchBarState = searchBarState,
+            colors = barColors.inputFieldColors,
+            onSearch = { scope.launch { searchBarState.animateToCollapsed() } },
+            placeholder = {
+                Text(
+                    text = "Search $label & genres...",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                if (isExpanded) {
+                    IconButton(onClick = { scope.launch { searchBarState.animateToCollapsed() } }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null
+                    )
+                }
+            },
+            trailingIcon = {
+                if (textFieldState.text.isNotEmpty()) {
+                    IconButton(onClick = { textFieldState.clearText() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search"
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    ExpandedFullScreenContainedSearchBar(
+        state = searchBarState,
+        inputField = inputField,
+        colors = barColors
+    ) {
+        WatchExpandedSearchSuggestions(
+            query = query,
+            genres = uiState.genreSections.map { it.genre to it.items.size },
+            popularTitles = popularSuggestions,
+            matchingTitles = visibleItems,
+            onSelectGenre = { genre ->
+                selectedGenre = genre
+                scope.launch { searchBarState.animateToCollapsed() }
+            },
+            onOpenTitle = { titleKey ->
+                scope.launch { searchBarState.animateToCollapsed() }
+                onOpenTitleDetail(titleKey)
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        Surface(
-            shape = AbsoluteSmoothCornerShape(28.dp, 60),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        SearchBar(
+            state = searchBarState,
+            inputField = inputField,
+            colors = barColors,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
-                .height(56.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        )
+
+        if (uiState.genreSections.isNotEmpty()) {
+            val genreOptions = remember(uiState.genreSections) {
+                listOf<String?>(null) + uiState.genreSections.map { it.genre }
+            }
+            LazyRow(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp)
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { viewModel.setSearchQuery(it) },
-                    placeholder = {
+                items(
+                    items = genreOptions,
+                    key = { it ?: "__all__" }
+                ) { genre ->
+                    val optionLabel = genre ?: "All"
+                    val selected = selectedGenre.equals(genre, ignoreCase = true) ||
+                        (genre == null && selectedGenre == null)
+                    ToggleButton(
+                        checked = selected,
+                        onCheckedChange = {
+                            selectedGenre = if (genre != null && selected) null else genre
+                        },
+                        modifier = Modifier.height(36.dp),
+                        shapes = ToggleButtonDefaults.shapesFor(36.dp),
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        elevation = null
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                        }
                         Text(
-                            text = "Search $label & genres...",
+                            text = optionLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                     }
-                } else {
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Rounded.Search, contentDescription = null)
-                    }
-                }
-            }
-        }
-
-        if (uiState.genreSections.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                item(key = "genre_all") {
-                    FilterChip(
-                        selected = selectedGenre == null,
-                        onClick = { selectedGenre = null },
-                        label = { Text("All") },
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                }
-                items(uiState.genreSections, key = { it.genre }) { section ->
-                    FilterChip(
-                        selected = selectedGenre.equals(section.genre, ignoreCase = true),
-                        onClick = {
-                            selectedGenre = if (selectedGenre.equals(section.genre, ignoreCase = true)) {
-                                null
-                            } else {
-                                section.genre
-                            }
-                        },
-                        label = { Text(section.genre) },
-                        shape = RoundedCornerShape(16.dp)
-                    )
                 }
             }
         }
@@ -193,4 +296,243 @@ fun WatchSearchScreen(
             }
         }
     }
+}
+
+@Composable
+private fun WatchExpandedSearchSuggestions(
+    query: String,
+    genres: List<Pair<String, Int>>,
+    popularTitles: List<MediaTitleWithStreams>,
+    matchingTitles: List<MediaTitleWithStreams>,
+    onSelectGenre: (String) -> Unit,
+    onOpenTitle: (String) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        if (query.isBlank()) {
+            if (genres.isNotEmpty()) {
+                item(key = "genres_header") {
+                    Text(
+                        text = "Browse by Genre",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                item(key = "genres_group") {
+                    val topGenres = genres.take(6)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        topGenres.forEachIndexed { index, (genre, count) ->
+                            SegmentedListItem(
+                                onClick = { onSelectGenre(genre) },
+                                shapes = ListItemDefaults.segmentedShapes(index = index, count = topGenres.size),
+                                colors = ListItemDefaults.segmentedColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Category,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = "$count ${if (count == 1) "title" else "titles"}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                content = {
+                                    Text(text = genre, fontWeight = FontWeight.Medium)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (popularTitles.isNotEmpty()) {
+                item(key = "popular_header") {
+                    Text(
+                        text = "Top Rated in Library",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
+                item(key = "popular_group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        popularTitles.forEachIndexed { index, item ->
+                            WatchSearchResultSegmentedRow(
+                                item = item,
+                                index = index,
+                                totalCount = popularTitles.size,
+                                onClick = { onOpenTitle(item.title.titleKey) }
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (matchingTitles.isEmpty()) {
+            item(key = "search_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No results for \"$query\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            item(key = "results_count") {
+                Text(
+                    text = "${matchingTitles.size} ${if (matchingTitles.size == 1) "result" else "results"}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+            item(key = "results_group") {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    matchingTitles.forEachIndexed { index, item ->
+                        WatchSearchResultSegmentedRow(
+                            item = item,
+                            index = index,
+                            totalCount = matchingTitles.size,
+                            onClick = { onOpenTitle(item.title.titleKey) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchSearchResultSegmentedRow(
+    item: MediaTitleWithStreams,
+    index: Int,
+    totalCount: Int,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = LocalMultiboxDarkTheme.current
+    val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
+    val poster = item.title.posterUrl ?: item.title.backdropUrl
+    val mediaType = VideoMediaType.fromWire(item.title.mediaType) ?: VideoMediaType.SHOW
+
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = totalCount),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        leadingContent = {
+            Box(
+                modifier = Modifier
+                    .width(46.dp)
+                    .aspectRatio(0.67f)
+                    .clip(AbsoluteSmoothCornerShape(8.dp, 60))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(0.8.dp, imageOutline, AbsoluteSmoothCornerShape(8.dp, 60)),
+                contentAlignment = Alignment.Center
+            ) {
+                var failed by remember(poster) { mutableStateOf(false) }
+                if (!poster.isNullOrBlank() && !failed) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(poster)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = item.title.title,
+                        contentScale = ContentScale.Crop,
+                        onError = { failed = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    val icon = when (mediaType) {
+                        VideoMediaType.MOVIE -> Icons.Rounded.Movie
+                        VideoMediaType.ANIME -> Icons.Rounded.AutoAwesome
+                        VideoMediaType.SHOW -> Icons.Rounded.Tv
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        },
+        supportingContent = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item.title.releaseYear?.let { yr ->
+                    Text(
+                        text = yr.toString(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                    )
+                }
+                item.title.rating?.takeIf { it > 0f }?.let { r ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = Color(0xFFFFD54F),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f", r),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                        )
+                    }
+                }
+                if (item.genres.isNotEmpty()) {
+                    Text(
+                        text = item.genres.take(2).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        content = {
+            Text(
+                text = item.title.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    )
 }

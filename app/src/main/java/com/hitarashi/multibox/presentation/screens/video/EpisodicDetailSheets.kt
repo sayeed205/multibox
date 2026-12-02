@@ -53,7 +53,6 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuGroup
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -65,10 +64,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -128,7 +127,9 @@ fun formatEndsAtSubtitle(
 private data class TrackDropdownOption(
     val key: String,
     val label: String,
-    val selected: Boolean
+    val selected: Boolean,
+    val supportingText: String? = null,
+    val isSecondary: Boolean = false
 )
 
 /**
@@ -143,6 +144,7 @@ fun EpisodicTrackSelectorsSection(
     onSelectSubLang: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val videoStreams = remember(episode.videoStreams) {
         episode.videoStreams.distinctBy { it.telegramMessageId }
     }
@@ -160,10 +162,19 @@ fun EpisodicTrackSelectorsSection(
     ) {
         if (videoStreams.size > 1 && onSelectVideoQuality != null) {
             val videoOptions = videoStreams.map { stream ->
+                val metaParts = buildList {
+                    if (stream.height > 0 && !stream.qualityLabel.contains("${stream.height}p", ignoreCase = true)) {
+                        add("${stream.height}p")
+                    }
+                    if (stream.fileSizeBytes > 0L) {
+                        add(Formatter.formatShortFileSize(context, stream.fileSizeBytes))
+                    }
+                }
                 TrackDropdownOption(
                     key = stream.qualityLabel,
                     label = stream.qualityLabel,
-                    selected = bundle?.videoStream?.telegramMessageId == stream.telegramMessageId
+                    selected = bundle?.videoStream?.telegramMessageId == stream.telegramMessageId,
+                    supportingText = metaParts.joinToString(" · ").takeIf { it.isNotEmpty() }
                 )
             }
             ExpressiveTrackDropdownRow(
@@ -175,11 +186,23 @@ fun EpisodicTrackSelectorsSection(
         }
         if (audioStreams.size > 1) {
             val audioOptions = audioStreams.map { stream ->
+                val label = VideoCatalogRepository.formatAudioChipLabel(stream)
+                val isCommentary = VideoCatalogRepository.isCommentaryStream(stream)
+                val langHint = stream.lang
+                    ?.trim()
+                    ?.uppercase(Locale.ENGLISH)
+                    ?.takeIf { code -> code.isNotEmpty() && !label.contains(code, ignoreCase = true) }
                 TrackDropdownOption(
                     key = VideoCatalogRepository.trackPreferenceKey(stream),
-                    label = VideoCatalogRepository.formatAudioChipLabel(stream),
+                    label = label,
                     selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
-                        (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang)
+                        (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang),
+                    supportingText = when {
+                        isCommentary -> "Commentary track"
+                        langHint != null -> langHint
+                        else -> null
+                    },
+                    isSecondary = isCommentary
                 )
             }
             ExpressiveTrackDropdownRow(
@@ -195,16 +218,29 @@ fun EpisodicTrackSelectorsSection(
                     TrackDropdownOption(
                         key = VideoCatalogRepository.SUB_OFF_SENTINEL,
                         label = "Off",
-                        selected = bundle?.subtitleStream == null
+                        selected = bundle?.subtitleStream == null,
+                        supportingText = "No subtitles"
                     )
                 )
                 subStreams.forEach { stream ->
+                    val label = VideoCatalogRepository.formatSubtitleChipLabel(stream)
+                    val isCommentary = VideoCatalogRepository.isCommentaryStream(stream)
+                    val langHint = stream.lang
+                        ?.trim()
+                        ?.uppercase(Locale.ENGLISH)
+                        ?.takeIf { code -> code.isNotEmpty() && !label.contains(code, ignoreCase = true) }
                     add(
                         TrackDropdownOption(
                             key = VideoCatalogRepository.trackPreferenceKey(stream),
-                            label = VideoCatalogRepository.formatSubtitleChipLabel(stream),
+                            label = label,
                             selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
-                                (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang)
+                                (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
+                            supportingText = when {
+                                isCommentary -> "Commentary track"
+                                langHint != null -> langHint
+                                else -> null
+                            },
+                            isSecondary = isCommentary
                         )
                     )
                 }
@@ -230,6 +266,15 @@ private fun ExpressiveTrackDropdownRow(
     var anchorWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val activeOption = options.firstOrNull { it.selected } ?: options.firstOrNull() ?: return
+    val minPopupWidth = with(density) { anchorWidthPx.toDp() }
+    val primaryGroup = options.filterNot { it.isSecondary }
+    val secondaryGroup = options.filter { it.isSecondary }
+    // M3E guideline: keep a single group inside scrollable menus, split into gapped groups when short.
+    val groups = if (primaryGroup.isNotEmpty() && secondaryGroup.isNotEmpty() && options.size <= 6) {
+        listOf(primaryGroup, secondaryGroup)
+    } else {
+        listOf(options)
+    }
 
     Box(
         modifier = Modifier
@@ -238,22 +283,18 @@ private fun ExpressiveTrackDropdownRow(
     ) {
         Surface(
             onClick = { expanded = true },
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (expanded) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                }
-            ),
+            shape = CircleShape,
+            color = if (expanded) {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -292,55 +333,91 @@ private fun ExpressiveTrackDropdownRow(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
-            DropdownMenuGroup(
-                shapes = MenuDefaults.groupShape(index = 0, count = 1),
-                containerColor = MenuDefaults.groupStandardContainerColor
-            ) {
-                Column(
-                    modifier = Modifier
-                        .then(
-                            if (anchorWidthPx > 0) {
-                                Modifier.widthIn(min = with(density) { anchorWidthPx.toDp() })
-                            } else {
-                                Modifier
+            val widthModifier = if (anchorWidthPx > 0) {
+                Modifier.widthIn(min = minPopupWidth)
+            } else {
+                Modifier
+            }
+            if (groups.size == 1) {
+                DropdownMenuGroup(
+                    shapes = MenuDefaults.groupShape(index = 0, count = 1),
+                    containerColor = MenuDefaults.groupVibrantContainerColor
+                ) {
+                    Column(
+                        modifier = widthModifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        TrackDropdownOptionItems(
+                            options = groups.first(),
+                            onOptionClick = { key ->
+                                expanded = false
+                                onSelect(key)
                             }
                         )
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    options.forEachIndexed { index, option ->
-                        DropdownMenuItem(
-                            onClick = {
-                                expanded = false
-                                onSelect(option.key)
-                            },
-                            text = {
-                                Text(
-                                    text = option.label,
-                                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (option.selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            trailingContent = if (option.selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                    }
+                }
+            } else {
+                groups.forEachIndexed { groupIndex, groupOptions ->
+                    if (groupIndex > 0) {
+                        Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
+                    }
+                    DropdownMenuGroup(
+                        shapes = MenuDefaults.groupShape(index = groupIndex, count = groups.size),
+                        containerColor = MenuDefaults.groupVibrantContainerColor
+                    ) {
+                        Column(modifier = widthModifier) {
+                            TrackDropdownOptionItems(
+                                options = groupOptions,
+                                onOptionClick = { key ->
+                                    expanded = false
+                                    onSelect(key)
                                 }
-                            } else {
-                                null
-                            },
-                            shape = MenuDefaults.itemShape(index = index, count = options.size).shape,
-                            colors = MenuDefaults.itemColors()
-                        )
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TrackDropdownOptionItems(
+    options: List<TrackDropdownOption>,
+    onOptionClick: (String) -> Unit
+) {
+    options.forEachIndexed { index, option ->
+        SelectableDropdownMenuItem(
+            selected = option.selected,
+            onClick = { onOptionClick(option.key) },
+            text = {
+                Text(
+                    text = option.label,
+                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            supportingText = option.supportingText?.let { subtitle ->
+                {
+                    Text(
+                        text = subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            selectedLeadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(MenuDefaults.LeadingIconSize)
+                )
+            },
+            shapes = MenuDefaults.itemShape(index = index, count = options.size),
+            colors = MenuDefaults.selectableItemVibrantColors()
+        )
     }
 }
 

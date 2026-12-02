@@ -51,13 +51,13 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -70,11 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,9 +83,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.PersonCreditEntry
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.presentation.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.viewmodel.PersonDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
+import kotlinx.collections.immutable.toImmutableList
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.time.LocalDate
 import java.time.Period
@@ -339,14 +339,9 @@ fun PersonDetailScreen(
 
                         if (uiState.isLoading && profile == null) {
                             item(key = "person_loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 36.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
+                                PersonProfileSkeleton(
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
+                                )
                             }
                         } else if (uiState.errorMessage != null && profile == null) {
                             item(key = "person_error") {
@@ -414,17 +409,24 @@ fun PersonDetailScreen(
                                     }
                                 }
                             } else {
-                                items(
-                                    items = uiState.inLibraryCredits,
-                                    key = { "lib_${it.matchedLibraryTitleKey ?: it.title}_${it.roleOrJob}" }
-                                ) { entry ->
-                                    PersonLibraryCreditRow(
-                                        entry = entry,
-                                        onClick = {
-                                            entry.matchedLibraryTitleKey?.let(onOpenTitle)
-                                        },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                item(key = "person_library_segmented_group") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        uiState.inLibraryCredits.forEachIndexed { index, entry ->
+                                            PersonLibraryCreditRow(
+                                                entry = entry,
+                                                index = index,
+                                                totalCount = uiState.inLibraryCredits.size,
+                                                onClick = {
+                                                    entry.matchedLibraryTitleKey?.let(onOpenTitle)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -475,47 +477,65 @@ fun PersonDetailScreen(
                                     ) {
                                         Column(
                                             modifier = Modifier.animateContentSize(),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            val availableTabs = remember(
+                                                totalOtherCount,
+                                                uiState.otherActingCredits.size,
+                                                uiState.otherCrewCredits.size
                                             ) {
-                                                AllCreditsTab.entries.forEach { tab ->
+                                                AllCreditsTab.entries.filter { tab ->
+                                                    when (tab) {
+                                                        AllCreditsTab.ALL -> true
+                                                        AllCreditsTab.ACTING -> uiState.otherActingCredits.isNotEmpty()
+                                                        AllCreditsTab.CREW -> uiState.otherCrewCredits.isNotEmpty()
+                                                    }
+                                                }
+                                            }
+                                            val tabLabels = remember(
+                                                availableTabs,
+                                                totalOtherCount,
+                                                uiState.otherActingCredits.size,
+                                                uiState.otherCrewCredits.size
+                                            ) {
+                                                availableTabs.map { tab ->
                                                     val count = when (tab) {
                                                         AllCreditsTab.ALL -> totalOtherCount
                                                         AllCreditsTab.ACTING -> uiState.otherActingCredits.size
                                                         AllCreditsTab.CREW -> uiState.otherCrewCredits.size
                                                     }
-                                                    if (count > 0 || tab == AllCreditsTab.ALL) {
-                                                        FilterChip(
-                                                            selected = selectedCreditsTab == tab,
-                                                            onClick = { selectedCreditsTab = tab },
-                                                            label = {
-                                                                Text(
-                                                                    text = "${tab.label} ($count)",
-                                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                                        fontFeatureSettings = "tnum"
-                                                                    )
-                                                                )
-                                                            }
-                                                        )
-                                                    }
-                                                }
+                                                    "${tab.label} ($count)"
+                                                }.toImmutableList()
+                                            }
+                                            if (availableTabs.size > 1) {
+                                                ConnectedToggleButtonRow(
+                                                    labels = tabLabels,
+                                                    selectedIndex = availableTabs.indexOf(selectedCreditsTab).coerceAtLeast(0),
+                                                    onSelect = { idx ->
+                                                        availableTabs.getOrNull(idx)?.let { selectedCreditsTab = it }
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp)
+                                                )
                                             }
 
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                displayedOtherCredits.forEach { entry ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                displayedOtherCredits.forEachIndexed { index, entry ->
                                                     PersonLibraryCreditRow(
                                                         entry = entry,
+                                                        index = index,
+                                                        totalCount = displayedOtherCredits.size,
                                                         onClick = if (entry.isInLibrary) {
                                                             { entry.matchedLibraryTitleKey?.let(onOpenTitle) }
                                                         } else {
                                                             null
-                                                        },
-                                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                                        }
                                                     )
                                                 }
                                             }
@@ -539,6 +559,8 @@ fun PersonDetailScreen(
 @Composable
 private fun PersonLibraryCreditRow(
     entry: PersonCreditEntry,
+    index: Int,
+    totalCount: Int,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -546,27 +568,19 @@ private fun PersonLibraryCreditRow(
     val isDark = LocalMultiboxDarkTheme.current
     val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
     val inLib = entry.isInLibrary
+    val segmentedShapes = ListItemDefaults.segmentedShapes(index = index, count = totalCount)
+    val segmentedColors = ListItemDefaults.segmentedColors(
+        containerColor = if (inLib) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    )
 
-    // Concentric radius: 20dp outer - 10dp padding = 10dp inner poster
-    val shape = AbsoluteSmoothCornerShape(20.dp, 60)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                if (inLib) MaterialTheme.colorScheme.surfaceContainerHigh
-                else MaterialTheme.colorScheme.surfaceContainerLow
-            )
-            .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-            )
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val leadingThumb: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .width(66.dp)
+                .width(56.dp)
                 .aspectRatio(0.67f)
                 .clip(AbsoluteSmoothCornerShape(10.dp, 60))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
@@ -596,28 +610,15 @@ private fun PersonLibraryCreditRow(
                     imageVector = typeIcon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
+    }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            val roleText = if (entry.isCrew) {
-                entry.roleOrJob
-            } else {
-                "as ${entry.roleOrJob}"
-            }
+    val supportingContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val roleText = if (entry.isCrew) entry.roleOrJob else "as ${entry.roleOrJob}"
             Text(
                 text = roleText,
                 style = MaterialTheme.typography.bodySmall,
@@ -684,8 +685,10 @@ private fun PersonLibraryCreditRow(
                 }
             }
         }
+    }
 
-        if (onClick != null) {
+    val trailingChevron: (@Composable () -> Unit)? = if (onClick != null) {
+        {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "Open ${entry.title}",
@@ -693,6 +696,38 @@ private fun PersonLibraryCreditRow(
                 modifier = Modifier.size(20.dp)
             )
         }
+    } else null
+
+    val headline: @Composable () -> Unit = {
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+
+    if (onClick != null) {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = segmentedShapes,
+            colors = segmentedColors,
+            leadingContent = leadingThumb,
+            supportingContent = supportingContent,
+            trailingContent = trailingChevron,
+            modifier = modifier.fillMaxWidth(),
+            content = headline
+        )
+    } else {
+        SegmentedListItem(
+            shapes = segmentedShapes,
+            colors = segmentedColors,
+            leadingContent = leadingThumb,
+            supportingContent = supportingContent,
+            modifier = modifier.fillMaxWidth(),
+            content = headline
+        )
     }
 }
 

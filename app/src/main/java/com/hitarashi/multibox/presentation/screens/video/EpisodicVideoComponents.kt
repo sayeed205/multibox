@@ -4,12 +4,14 @@ package com.hitarashi.multibox.presentation.screens.video
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,13 +47,21 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -59,6 +69,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,8 +105,10 @@ import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.presentation.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
@@ -306,16 +321,16 @@ fun ReefinPillCtaButton(
         shape = CircleShape,
         color = resolvedContainer,
         contentColor = resolvedContent,
-        modifier = modifier.height(54.dp)
+        modifier = modifier.height(60.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 8.dp, end = 22.dp)
+            modifier = Modifier.padding(start = 10.dp, end = 22.dp)
         ) {
             Surface(
                 shape = CircleShape,
                 color = resolvedContent.copy(alpha = if (enabled) 0.18f else 0.1f),
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -326,7 +341,10 @@ fun ReefinPillCtaButton(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(horizontalAlignment = Alignment.Start) {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,
@@ -337,12 +355,71 @@ fun ReefinPillCtaButton(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = resolvedContent.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+data class ReefinActionSpec(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * Material 3 Expressive [ButtonGroup] action row of [FilledTonalIconToggleButton] controls that
+ * morph shapes (`circle <-> squircle`) on press/selection and expand gently within the group.
+ */
+@Composable
+fun ReefinQuickActionsBar(
+    actions: List<ReefinActionSpec>,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        ButtonGroup(
+            overflowIndicator = { menuState ->
+                IconButton(
+                    onClick = { if (menuState.isShowing) menuState.dismiss() else menuState.show() },
+                    shapes = IconButtonDefaults.shapes()
+                ) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
+                }
+            },
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            actions.forEach { action ->
+                customItem(
+                    buttonGroupContent = {
+                        val interactionSource = remember { MutableInteractionSource() }
+                        ReefinCircularAction(
+                            icon = action.icon,
+                            label = action.label,
+                            active = action.active,
+                            onClick = action.onClick,
+                            interactionSource = interactionSource,
+                            modifier = Modifier
+                                .weight(1f)
+                                .animateWidth(interactionSource)
+                        )
+                    },
+                    menuContent = { menuState ->
+                        DropdownMenuItem(
+                            text = { Text(action.label) },
+                            leadingIcon = { Icon(action.icon, contentDescription = null) },
+                            onClick = {
+                                menuState.dismiss()
+                                action.onClick()
+                            }
+                        )
+                    }
+                )
             }
         }
     }
@@ -571,7 +648,6 @@ fun EpisodicPosterArtworkBox(
             Surface(
                 shape = CircleShape,
                 color = badgeBg,
-                border = BorderStroke(1.dp, badgeContent.copy(alpha = 0.14f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
@@ -820,30 +896,36 @@ fun EpisodicDetailTopBar(
 }
 
 /**
- * Centered Reefin action circle + caption underneath (e.g. Watched it?, Streams, Refresh, Tracks).
+ * Centered M3E morphing icon toggle action + caption underneath (e.g. Watched it?, Favorite, Watchlist, Download).
  */
 @Composable
 fun ReefinCircularAction(
     icon: ImageVector,
     label: String,
     active: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    modifier: Modifier = Modifier
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.width(74.dp)
+        modifier = modifier.width(74.dp)
     ) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        FilledTonalIconToggleButton(
+            checked = active,
+            onCheckedChange = { onClick() },
+            shapes = IconButtonDefaults.toggleableShapes(),
+            interactionSource = interactionSource,
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
             modifier = Modifier.size(52.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
-            }
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
         }
         Text(
             text = label,
@@ -1167,35 +1249,31 @@ fun EpisodicExtrasSectionHeader(
             )
         }
         if (categories.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "extras_cat_all") {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { onSelectCategory(null) },
-                        label = { Text("All") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-                items(categories, key = { it.wireValue }) { category ->
-                    FilterChip(
-                        selected = selectedCategory == category,
-                        onClick = {
-                            onSelectCategory(if (selectedCategory == category) null else category)
-                        },
-                        label = { Text(category.pluralLabel) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
+            val labels = remember(categories) {
+                (listOf("All") + categories.map { it.pluralLabel }).toImmutableList()
             }
+            val selectedIndex = if (selectedCategory == null) {
+                0
+            } else {
+                val idx = categories.indexOf(selectedCategory)
+                if (idx >= 0) idx + 1 else 0
+            }
+            ConnectedToggleButtonRow(
+                labels = labels,
+                selectedIndex = selectedIndex,
+                onSelect = { idx ->
+                    if (idx == 0) {
+                        onSelectCategory(null)
+                    } else {
+                        categories.getOrNull(idx - 1)?.let { cat ->
+                            onSelectCategory(if (selectedCategory == cat) null else cat)
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
         }
     }
 }

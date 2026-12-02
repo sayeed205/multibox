@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -109,7 +108,7 @@ fun VideoEpisodeDetailScreen(
         ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (media == null || episodeGroup == null) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    EpisodicEpisodeSkeleton(modifier = Modifier.fillMaxSize())
                     EpisodicDetailTopBar(onBackClick = onBackClick)
                 } else {
                     val ep = episodeGroup.episode
@@ -199,11 +198,9 @@ fun VideoEpisodeDetailScreen(
                                             add(media.title.title)
                                             when {
                                                 ep.isExtra -> {
-                                                    if (ep.seasonNumber > 0) add("Season ${ep.seasonNumber}")
                                                     MediaExtraCategory.fromWire(ep.extraCategory)?.displayLabel?.let(::add)
                                                 }
                                                 ep.seasonNumber == 0 -> add("Specials")
-                                                else -> add("Season ${ep.seasonNumber}")
                                             }
                                         }.joinToString(" · ")
                                         Text(
@@ -214,13 +211,16 @@ fun VideoEpisodeDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
 
-                                        val headlineText = if (ep.isExtra) {
-                                            ep.episodeTitle?.takeIf { it.isNotBlank() } ?: "Extra"
-                                        } else {
-                                            "E%d · %s".format(
+                                        val titlePart = ep.episodeTitle?.takeIf { it.isNotBlank() }
+                                            ?: "Episode ${ep.episodeNumber}"
+                                        val headlineText = when {
+                                            ep.isExtra -> ep.episodeTitle?.takeIf { it.isNotBlank() } ?: "Extra"
+                                            ep.seasonNumber > 0 -> "S%dE%d · %s".format(
+                                                ep.seasonNumber,
                                                 ep.episodeNumber,
-                                                ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
+                                                titlePart
                                             )
+                                            else -> "E%d · %s".format(ep.episodeNumber, titlePart)
                                         }
                                         Text(
                                             text = headlineText,
@@ -300,45 +300,49 @@ fun VideoEpisodeDetailScreen(
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
+                                        val episodeActions = buildList {
                                             if (!ep.isExtra) {
-                                                ReefinCircularAction(
-                                                    icon = Icons.Rounded.Check,
-                                                    label = if (isWatched) "Watched" else "Watched it?",
-                                                    active = isWatched,
-                                                    onClick = { viewModel.toggleWatched(episodeGroup) }
+                                                add(
+                                                    ReefinActionSpec(
+                                                        icon = Icons.Rounded.Check,
+                                                        label = if (isWatched) "Watched" else "Watched it?",
+                                                        active = isWatched,
+                                                        onClick = { viewModel.toggleWatched(episodeGroup) }
+                                                    )
                                                 )
                                             }
-                                            ReefinCircularAction(
-                                                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                label = "Favorite",
-                                                active = isFavorite,
-                                                onClick = { viewModel.toggleEpisodeFavorite(episodeGroup) }
+                                            add(
+                                                ReefinActionSpec(
+                                                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    label = "Favorite",
+                                                    active = isFavorite,
+                                                    onClick = { viewModel.toggleEpisodeFavorite(episodeGroup) }
+                                                )
                                             )
-                                            ReefinCircularAction(
-                                                icon = when {
-                                                    isDownloaded -> Icons.Rounded.DeleteOutline
-                                                    downloadProgress != null -> Icons.Rounded.DownloadDone
-                                                    else -> Icons.Rounded.Download
-                                                },
-                                                label = when {
-                                                    isDownloaded -> "Remove DL"
-                                                    downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
-                                                    else -> "Download"
-                                                },
-                                                active = isDownloaded || downloadProgress != null,
-                                                onClick = {
-                                                    if (isDownloaded) {
-                                                        viewModel.deleteEpisodeDownload(episodeGroup)
-                                                    } else {
-                                                        showDownloadSheet = true
+                                            add(
+                                                ReefinActionSpec(
+                                                    icon = when {
+                                                        isDownloaded -> Icons.Rounded.DeleteOutline
+                                                        downloadProgress != null -> Icons.Rounded.DownloadDone
+                                                        else -> Icons.Rounded.Download
+                                                    },
+                                                    label = when {
+                                                        isDownloaded -> "Remove DL"
+                                                        downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
+                                                        else -> "Download"
+                                                    },
+                                                    active = isDownloaded || downloadProgress != null,
+                                                    onClick = {
+                                                        if (isDownloaded) {
+                                                            viewModel.deleteEpisodeDownload(episodeGroup)
+                                                        } else {
+                                                            showDownloadSheet = true
+                                                        }
                                                     }
-                                                }
+                                                )
                                             )
                                         }
+                                        ReefinQuickActionsBar(actions = episodeActions)
 
                                         val watchLabel = if (posMs > 60_000L && !isWatched) "Resume" else "Watch Now"
                                         ReefinPillCtaButton(

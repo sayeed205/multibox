@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -136,7 +135,7 @@ fun VideoDetailScreen(
         ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (media == null) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    EpisodicDetailSkeleton(modifier = Modifier.fillMaxSize())
                     EpisodicDetailTopBar(
                         onBackClick = onBackClick,
                         onChangeArtworkClick = { showArtworkSheet = true }
@@ -321,38 +320,37 @@ fun VideoDetailScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    ReefinCircularAction(
-                                        icon = Icons.Rounded.Check,
-                                        label = if (primaryProg?.isWatched == true) "Watched" else "Watched it?",
-                                        active = primaryProg?.isWatched == true,
-                                        onClick = { primaryEp?.let { viewModel.toggleWatched(it) } }
+                                ReefinQuickActionsBar(
+                                    actions = listOf(
+                                        ReefinActionSpec(
+                                            icon = Icons.Rounded.Check,
+                                            label = if (primaryProg?.isWatched == true) "Watched" else "Watched it?",
+                                            active = primaryProg?.isWatched == true,
+                                            onClick = { primaryEp?.let { viewModel.toggleWatched(it) } }
+                                        ),
+                                        ReefinActionSpec(
+                                            icon = if (media.title.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            label = "Favorite",
+                                            active = media.title.isFavorite,
+                                            onClick = { viewModel.toggleTitleFavorite() }
+                                        ),
+                                        ReefinActionSpec(
+                                            icon = if (media.title.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                            label = "Watchlist",
+                                            active = media.title.isWatchlist,
+                                            onClick = { viewModel.toggleTitleWatchlist() }
+                                        ),
+                                        ReefinActionSpec(
+                                            icon = Icons.Rounded.Download,
+                                            label = "Download",
+                                            active = media.episodes.any { VideoDownloadManager.isEpisodeDownloaded(it) },
+                                            onClick = {
+                                                downloadFocusEpisode = primaryEp
+                                                showDownloadSheet = true
+                                            }
+                                        )
                                     )
-                                    ReefinCircularAction(
-                                        icon = if (media.title.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        label = "Favorite",
-                                        active = media.title.isFavorite,
-                                        onClick = { viewModel.toggleTitleFavorite() }
-                                    )
-                                    ReefinCircularAction(
-                                        icon = if (media.title.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                        label = "Watchlist",
-                                        active = media.title.isWatchlist,
-                                        onClick = { viewModel.toggleTitleWatchlist() }
-                                    )
-                                    ReefinCircularAction(
-                                        icon = Icons.Rounded.Download,
-                                        label = "Download",
-                                        active = media.episodes.any { VideoDownloadManager.isEpisodeDownloaded(it) },
-                                        onClick = {
-                                            downloadFocusEpisode = primaryEp
-                                            showDownloadSheet = true
-                                        }
-                                    )
-                                }
+                                )
 
                                 val primaryEpLabel = primaryEp?.let {
                                     val ep = it.episode
