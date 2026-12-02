@@ -26,6 +26,7 @@ import com.hitarashi.multibox.R
 import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -115,39 +116,35 @@ fun AppNavigation(
     startDestination?.let { initialRoute ->
         NavHost(
             navController = navController,
-            startDestination = initialRoute
+            startDestination = initialRoute,
+            predictivePopEnterTransition = { swipeEdge ->
+                when {
+                    initialState.destination.route == Screen.VideoPlayer.route -> fadeIn()
+                    isMainRootRoute(initialState.destination.route) &&
+                        isMainRootRoute(targetState.destination.route) ->
+                        mainRootEnterTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            fallback = fadeIn()
+                        )
+                    else -> predictivePopEnterTransition(swipeEdge)
+                }
+            },
+            predictivePopExitTransition = { swipeEdge ->
+                when {
+                    initialState.destination.route == Screen.VideoPlayer.route -> fadeOut()
+                    isMainRootRoute(initialState.destination.route) &&
+                        isMainRootRoute(targetState.destination.route) ->
+                        mainRootExitTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            fallback = fadeOut()
+                        )
+                    else -> predictivePopExitTransition(swipeEdge)
+                }
+            }
         ) {
-            composable(
-                Screen.Home.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.Home.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     HomeScreen(
                         navController = navController,
@@ -159,37 +156,7 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.WatchHome.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.WatchHome.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
                     WatchHomeScreen(
@@ -213,37 +180,7 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.WatchSearch.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.WatchSearch.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     WatchSearchScreen(
                         paddingValuesParent = paddingValues,
@@ -253,37 +190,7 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.WatchLibrary.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.WatchLibrary.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     WatchLibraryScreen(
                         paddingValuesParent = paddingValues,
@@ -333,17 +240,11 @@ fun AppNavigation(
                     onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
                     onOpenSeriesSpace = {
                         videoVm.switchExperience(AppExperience.SHOWS)
-                        navController.navigateSafely(Screen.WatchHome.route) {
-                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                            launchSingleTop = true
-                        }
+                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
                     },
                     onOpenAnimeSpace = {
                         videoVm.switchExperience(AppExperience.ANIME)
-                        navController.navigateSafely(Screen.WatchHome.route) {
-                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                            launchSingleTop = true
-                        }
+                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
                     }
                 )
             }
@@ -363,17 +264,11 @@ fun AppNavigation(
                     onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
                     onOpenSeriesSpace = {
                         videoVm.switchExperience(AppExperience.SHOWS)
-                        navController.navigateSafely(Screen.WatchHome.route) {
-                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                            launchSingleTop = true
-                        }
+                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
                     },
                     onOpenAnimeSpace = {
                         videoVm.switchExperience(AppExperience.ANIME)
-                        navController.navigateSafely(Screen.WatchHome.route) {
-                            popUpTo(navController.graph.startDestinationId) { inclusive = false }
-                            launchSingleTop = true
-                        }
+                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
                     }
                 )
             }
@@ -507,37 +402,7 @@ fun AppNavigation(
                     }
                 )
             }
-            composable(
-                Screen.Search.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.Search.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     SearchScreen(
                         paddingValues = paddingValues,
@@ -547,37 +412,7 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.Library.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
+            mainRootComposable(Screen.Library.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     LibraryScreen(navController = navController, playerViewModel = playerViewModel)
                 }
@@ -1086,6 +921,45 @@ fun AppNavigation(
     }
 }
 
+private fun NavGraphBuilder.mainRootComposable(
+    route: String,
+    content: @Composable () -> Unit
+) {
+    composable(
+        route = route,
+        enterTransition = {
+            mainRootEnterTransition(
+                fromRoute = initialState.destination.route,
+                toRoute = targetState.destination.route,
+                fallback = enterTransition()
+            )
+        },
+        exitTransition = {
+            mainRootExitTransition(
+                fromRoute = initialState.destination.route,
+                toRoute = targetState.destination.route,
+                fallback = exitTransition()
+            )
+        },
+        popEnterTransition = {
+            mainRootEnterTransition(
+                fromRoute = initialState.destination.route,
+                toRoute = targetState.destination.route,
+                fallback = popEnterTransition()
+            )
+        },
+        popExitTransition = {
+            mainRootExitTransition(
+                fromRoute = initialState.destination.route,
+                toRoute = targetState.destination.route,
+                fallback = popExitTransition()
+            )
+        }
+    ) {
+        content()
+    }
+}
+
 private fun navigateToExperienceHome(
     navController: NavHostController,
     target: AppExperience
@@ -1097,12 +971,7 @@ private fun navigateToExperienceHome(
         AppExperience.ANIME -> Screen.WatchHome.route
         AppExperience.COMICS -> Screen.ComicsHome.route
     }
-    if (navController.currentDestination?.route != targetHome) {
-        navController.navigateSafely(targetHome) {
-            popUpTo(navController.graph.startDestinationId) { inclusive = false }
-            launchSingleTop = true
-        }
-    }
+    navController.navigateToRootSafely(targetHome, saveAndRestoreState = false)
 }
 
 private fun String.toRoute(): String = when (this) {

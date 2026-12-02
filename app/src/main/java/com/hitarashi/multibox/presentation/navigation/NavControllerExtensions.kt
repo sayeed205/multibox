@@ -2,6 +2,7 @@ package com.hitarashi.multibox.presentation.navigation
 
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph
 import androidx.navigation.NavOptionsBuilder
 
 private fun NavController.isReadyForNavigation(): Boolean {
@@ -46,14 +47,38 @@ fun NavController.navigateSafelyReplacing(
     return true
 }
 
-fun NavController.navigateToTopLevelSafely(route: String): Boolean {
-    val startDestinationId = runCatching { graph.startDestinationId }.getOrNull() ?: return false
+/**
+ * Replaces the active root stack cleanly so top-level tabs and experience homes stay
+ * peer roots (avoiding in-app predictive-back pops between bottom-bar tabs) while
+ * optionally preserving per-tab state.
+ */
+fun NavController.navigateToRootSafely(
+    route: String,
+    saveAndRestoreState: Boolean = true
+): Boolean {
+    if (currentDestination?.route == route &&
+        currentBackStack.value.count { entry -> entry.destination !is NavGraph } <= 1
+    ) {
+        return true
+    }
+    val rootDestinationId = runCatching {
+        currentBackStack.value
+            .firstOrNull { entry -> entry.destination !is NavGraph }
+            ?.destination
+            ?.id
+            ?: graph.startDestinationId
+    }.getOrNull() ?: return false
+
     navigate(route) {
-        popUpTo(startDestinationId) {
-            saveState = true
+        popUpTo(rootDestinationId) {
+            inclusive = true
+            saveState = saveAndRestoreState
         }
         launchSingleTop = true
-        restoreState = true
+        restoreState = saveAndRestoreState
     }
     return true
 }
+
+fun NavController.navigateToTopLevelSafely(route: String): Boolean =
+    navigateToRootSafely(route, saveAndRestoreState = true)

@@ -1,8 +1,8 @@
 package com.hitarashi.multibox.presentation.components
 
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -11,25 +11,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
 import com.hitarashi.multibox.presentation.navigation.isMainRootRoute
+import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
 
+private val DepthRoundedShape = RoundedCornerShape(28.dp)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -50,7 +50,6 @@ internal fun ScreenSurface(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Seed from the entry's current state; the observer below keeps it in sync afterwards.
     var isResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
@@ -67,66 +66,41 @@ internal fun ScreenSurface(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
     val myEntry = lifecycleOwner as? androidx.navigation.NavBackStackEntry
-
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val myRoute = myEntry?.destination?.route
+    val topRoute = currentBackStackEntry?.destination?.route
     val isMainRootScreen = isMainRootRoute(myRoute)
-    val hasVisibleNonMainRootScreen = visibleEntries.any { entry ->
-        entry.destination.route?.let { route -> !isMainRootRoute(route) } == true
-    }
-    val shouldRunDepthEffects = !isMainRootScreen || hasVisibleNonMainRootScreen
+    val hasNonMainRootOnTop = topRoute != null && !isMainRootRoute(topRoute)
+    val shouldRunDepthEffects = !isMainRootScreen || hasNonMainRootOnTop
 
-    // The screen behind the top one, during a forward push, a committed pop or an in-progress
-    // predictive back gesture, is always previousBackStackEntry. visibleEntries can't tell us
-    // this: when a predictive back gesture starts, NavHost prepares and composes the previous
-    // entry directly without re-emitting visibleEntries, and after a cancelled gesture the entry
-    // lingers in NavHost's transition set, so the dim only showed on every other gesture.
-    // previousBackStackEntry is a plain property; reading currentBackStackEntry makes Compose
-    // re-read it whenever the back stack changes.
     val previousEntryId = navController.previousBackStackEntry?.id.also { _ -> currentBackStackEntry }
     val shouldDim = myEntry != null && previousEntryId == myEntry.id
 
-    val targetRadius = if (shouldRunDepthEffects && !isResumed) 32f else 0f
-    val cornerRadius by animateFloatAsState(
-        targetValue = targetRadius,
-        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        label = "cornerRadius"
-    )
-
-    val targetDim = if (shouldRunDepthEffects && shouldDim) 0.4f else 0f
+    val targetDim = if (shouldRunDepthEffects && shouldDim) 0.36f else 0f
     val dimAlpha by animateFloatAsState(
         targetValue = targetDim,
-        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "dimAlpha"
     )
+    val shouldClip = shouldRunDepthEffects && !isResumed
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                compositingStrategy = if (shouldRunDepthEffects) {
-                    CompositingStrategy.Offscreen
-                } else {
-                    CompositingStrategy.Auto
-                }
-                if (shouldRunDepthEffects && cornerRadius > 0.5f) {
-                    this.shape = RoundedCornerShape(cornerRadius.dp)
-                    this.clip = true
-                } else {
-                    this.clip = false
-                }
+                // Keep hardware Auto compositing instead of Offscreen FBOs to avoid predictive back frame drops.
+                shape = DepthRoundedShape
+                clip = shouldClip
             }
             .background(MaterialTheme.colorScheme.background)
+            .drawWithContent {
+                drawContent()
+                if (dimAlpha > 0.005f) {
+                    drawRect(Color.Black.copy(alpha = dimAlpha))
+                }
+            }
     ) {
         content()
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = dimAlpha }
-                .background(Color.Black)
-        )
     }
 }
