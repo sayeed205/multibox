@@ -275,12 +275,6 @@ fun SongInfoBottomSheet(
             cornerRadiusBL = favoriteButtonCornerRadius, smoothnessAsPercentTR = 60
         )
     }
-    val infoSegmentContainerShape = remember {
-        RoundedCornerShape(20.dp)
-    }
-    val infoSegmentItemShape = remember {
-        RoundedCornerShape(8.dp)
-    }
 
     val audioMetaLabel = remember(audioMeta) {
         val meta = audioMeta ?: return@remember null
@@ -813,79 +807,103 @@ fun SongInfoBottomSheet(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         item {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(infoSegmentContainerShape),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_info_label_duration),
-                                                    supporting = formatDuration(song.duration),
-                                                    icon = Icons.Rounded.Schedule,
-                                                    iconDescription = stringResource(R.string.cd_duration_icon),
-                                                    shape = infoSegmentItemShape,
+                                            val durationLabel = stringResource(R.string.song_info_label_duration)
+                                            val durationCd = stringResource(R.string.cd_duration_icon)
+                                            val genreLabel = stringResource(R.string.song_field_genre)
+                                            val genreCd = stringResource(R.string.cd_genre_icon)
+                                            val albumLabel = stringResource(R.string.song_field_album)
+                                            val albumCd = stringResource(R.string.cd_album_icon)
+                                            val artistLabel = stringResource(R.string.song_field_artist)
+                                            val artistCd = stringResource(R.string.cd_artist_icon)
+                                            val metaLabel = stringResource(R.string.song_info_label_song_metadata)
+                                            val metaCd = stringResource(R.string.cd_audio_format_icon)
+                                            val locationLabel = stringResource(songLocationInfo.labelRes)
+                                            val locationCd = stringResource(
+                                                if (songLocationInfo.isCloud) {
+                                                    R.string.cd_provider_icon
+                                                } else {
+                                                    R.string.cd_file_icon
+                                                }
+                                            )
+                                            val infoRows = buildList {
+                                                add(
+                                                    SongInfoSegmentRowSpec(
+                                                        headline = durationLabel,
+                                                        supporting = formatDuration(song.duration),
+                                                        icon = Icons.Rounded.Schedule,
+                                                        iconDescription = durationCd
+                                                    )
                                                 )
-
                                                 val songGenre = song.genre
                                                 if (!songGenre.isNullOrEmpty()) {
-                                                    SongInfoSegmentedListItem(
-                                                        headline = stringResource(R.string.song_field_genre),
-                                                        supporting = songGenre,
-                                                        icon = Icons.Rounded.MusicNote,
-                                                        iconDescription = stringResource(R.string.cd_genre_icon),
-                                                        shape = infoSegmentItemShape,
-                                                        onClick = onNavigateToGenre,
+                                                    add(
+                                                        SongInfoSegmentRowSpec(
+                                                            headline = genreLabel,
+                                                            supporting = songGenre,
+                                                            icon = Icons.Rounded.MusicNote,
+                                                            iconDescription = genreCd,
+                                                            onClick = onNavigateToGenre
+                                                        )
                                                     )
                                                 }
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_field_album),
-                                                    supporting = song.album,
-                                                    icon = Icons.Rounded.Album,
-                                                    iconDescription = stringResource(R.string.cd_album_icon),
-                                                    shape = infoSegmentItemShape,
-                                                    onClick = onNavigateToAlbum,
+                                                add(
+                                                    SongInfoSegmentRowSpec(
+                                                        headline = albumLabel,
+                                                        supporting = song.album,
+                                                        icon = Icons.Rounded.Album,
+                                                        iconDescription = albumCd,
+                                                        onClick = onNavigateToAlbum
+                                                    )
                                                 )
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(R.string.song_field_artist),
-                                                    supporting = song.displayArtist,
-                                                    icon = Icons.Rounded.Person,
-                                                    iconDescription = stringResource(R.string.cd_artist_icon),
-                                                    shape = infoSegmentItemShape,
-                                                    onClick = {
-                                                        if (song.artists.size > 1) {
-                                                            showArtistPicker = true
-                                                        } else {
-                                                            onNavigateToArtist()
+                                                add(
+                                                    SongInfoSegmentRowSpec(
+                                                        headline = artistLabel,
+                                                        supporting = song.displayArtist,
+                                                        icon = Icons.Rounded.Person,
+                                                        iconDescription = artistCd,
+                                                        onClick = {
+                                                            if (song.artists.size > 1) {
+                                                                showArtistPicker = true
+                                                            } else {
+                                                                onNavigateToArtist()
+                                                            }
                                                         }
-                                                    },
+                                                    )
                                                 )
-
                                                 if (!audioMetaLabel.isNullOrEmpty()) {
-                                                    SongInfoSegmentedListItem(
-                                                        headline = stringResource(R.string.song_info_label_song_metadata),
-                                                        supporting = audioMetaLabel,
-                                                        icon = Icons.Rounded.Info,
-                                                        iconDescription = stringResource(R.string.cd_audio_format_icon),
-                                                        shape = infoSegmentItemShape,
+                                                    add(
+                                                        SongInfoSegmentRowSpec(
+                                                            headline = metaLabel,
+                                                            supporting = audioMetaLabel,
+                                                            icon = Icons.Rounded.Info,
+                                                            iconDescription = metaCd
+                                                        )
                                                     )
                                                 }
-
-                                                SongInfoSegmentedListItem(
-                                                    headline = stringResource(songLocationInfo.labelRes),
-                                                    supporting = songLocationInfo.value,
-                                                    icon = if (songLocationInfo.isCloud) Icons.Rounded.Cloud else Icons.Rounded.AudioFile,
-                                                    iconDescription = stringResource(
-                                                        if (songLocationInfo.isCloud) {
-                                                            R.string.cd_provider_icon
-                                                        } else {
-                                                            R.string.cd_file_icon
-                                                        }
-                                                    ),
-                                                    shape = infoSegmentItemShape,
+                                                add(
+                                                    SongInfoSegmentRowSpec(
+                                                        headline = locationLabel,
+                                                        supporting = songLocationInfo.value,
+                                                        icon = if (songLocationInfo.isCloud) Icons.Rounded.Cloud else Icons.Rounded.AudioFile,
+                                                        iconDescription = locationCd
+                                                    )
                                                 )
+                                            }
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                infoRows.forEachIndexed { index, spec ->
+                                                    SongInfoSegmentedListItem(
+                                                        headline = spec.headline,
+                                                        supporting = spec.supporting,
+                                                        icon = spec.icon,
+                                                        iconDescription = spec.iconDescription,
+                                                        index = index,
+                                                        count = infoRows.size,
+                                                        onClick = spec.onClick
+                                                    )
+                                                }
                                             }
                                         }
                                         item {
@@ -1411,41 +1429,53 @@ private val ToneTarget.confirmLabelResId: Int
         ToneTarget.Alarm -> R.string.song_info_tone_alarm_label
     }
 
+private data class SongInfoSegmentRowSpec(
+    val headline: String,
+    val supporting: String,
+    val icon: ImageVector,
+    val iconDescription: String,
+    val onClick: (() -> Unit)? = null
+)
+
 @Composable
 private fun SongInfoSegmentedListItem(
     headline: String,
     supporting: String,
     icon: ImageVector,
     iconDescription: String,
-    shape: Shape,
+    index: Int,
+    count: Int,
     onClick: (() -> Unit)? = null,
 ) {
-    val modifier = Modifier
-        .fillMaxWidth()
-        .clip(shape)
-        .let { baseModifier ->
-            if (onClick != null) {
-                baseModifier.clickable(onClick = onClick)
-            } else {
-                baseModifier
-            }
-        }
+    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
+    val leading: @Composable () -> Unit = {
+        Icon(
+            imageVector = icon,
+            contentDescription = iconDescription,
+        )
+    }
 
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            content = { Text(headline) },
+    if (onClick != null) {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            colors = colors,
+            leadingContent = leading,
             supportingContent = { Text(supporting) },
-            leadingContent = {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = iconDescription,
-                )
-            }
+            modifier = Modifier.fillMaxWidth(),
+            content = { Text(headline) }
+        )
+    } else {
+        SegmentedListItem(
+            shapes = shapes,
+            colors = colors,
+            leadingContent = leading,
+            supportingContent = { Text(supporting) },
+            modifier = Modifier.fillMaxWidth(),
+            content = { Text(headline) }
         )
     }
 }

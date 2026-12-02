@@ -335,5 +335,7 @@
     <string name="autoeq_dialog_subtitle">Frequency response compensation (Harman Target)</string>
     <string name="autoeq_search_placeholder">Search (Sony, Sennheiser, KZ…)</string>
     <string name="cd_downloaded_offline">Downloaded for offline playback</string>
+    <string name="cd_collapse_navigation_rail">Collapse navigation rail</string>
+    <string name="cd_expand_navigation_rail">Expand navigation rail</string>
 
 </resources>

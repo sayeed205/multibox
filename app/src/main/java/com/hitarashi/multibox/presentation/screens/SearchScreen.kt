@@ -99,9 +99,13 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
@@ -540,19 +544,91 @@ fun SearchScreen(
                             showSelectionActions = resultSelectionCount > 0,
                             modifier = Modifier.fillMaxWidth(),
                             filterChips = {
-                                FlowRow(
+                                val filters = remember {
+                                    listOf(
+                                        SearchFilterType.ALL,
+                                        SearchFilterType.SONGS,
+                                        SearchFilterType.ALBUMS,
+                                        SearchFilterType.ARTISTS,
+                                        SearchFilterType.PLAYLISTS,
+                                        SearchFilterType.LYRICS
+                                    )
+                                }
+                                val filterItems = filters.map { filterType ->
+                                    filterType to stringResource(searchFilterLabelRes(filterType))
+                                }
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 8.dp, horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                                        .padding(vertical = 8.dp, horizontal = 4.dp)
                                 ) {
-                                    SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
+                                    ButtonGroup(
+                                        overflowIndicator = { menuState ->
+                                            ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+                                        },
+                                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                                    ) {
+                                        filterItems.forEachIndexed { index, (filterType, labelText) ->
+                                            val selected = filterType == currentFilter
+                                            customItem(
+                                                buttonGroupContent = {
+                                                    val interactionSource = remember { MutableInteractionSource() }
+                                                    ToggleButton(
+                                                        checked = selected,
+                                                        onCheckedChange = { playerViewModel.updateSearchFilter(filterType) },
+                                                        interactionSource = interactionSource,
+                                                        modifier = Modifier
+                                                            .animateWidth(interactionSource)
+                                                            .height(40.dp),
+                                                        shapes = when (index) {
+                                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                            filters.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                                        },
+                                                        colors = ToggleButtonDefaults.colors(
+                                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                        elevation = null
+                                                    ) {
+                                                        if (selected) {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.rounded_check_circle_24),
+                                                                contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(Modifier.width(6.dp))
+                                                        }
+                                                        Text(
+                                                            text = labelText,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                },
+                                                menuContent = { menuState ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(labelText) },
+                                                        leadingIcon = if (selected) {
+                                                            {
+                                                                Icon(
+                                                                    painter = painterResource(R.drawable.rounded_check_circle_24),
+                                                                    contentDescription = null
+                                                                )
+                                                            }
+                                                        } else null,
+                                                        onClick = {
+                                                            playerViewModel.updateSearchFilter(filterType)
+                                                            menuState.dismiss()
+                                                        }
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         ) {
@@ -1764,40 +1840,6 @@ private fun SearchSelectionBadge(
             color = MaterialTheme.colorScheme.onPrimary,
             fontWeight = FontWeight.Bold
         )
-    }
-}
-
-@androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun SearchFilterChip(
-    filterType: SearchFilterType,
-    currentFilter: SearchFilterType,
-    playerViewModel: PlayerViewModel,
-    modifier: Modifier = Modifier
-) {
-    val selected = filterType == currentFilter
-
-    ToggleButton(
-        checked = selected,
-        onCheckedChange = { playerViewModel.updateSearchFilter(filterType) },
-        modifier = modifier,
-        colors = ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary
-        )
-    ) {
-        if (selected) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_check_circle_24),
-                contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
-                modifier = Modifier.size(FilterChipDefaults.IconSize)
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(stringResource(searchFilterLabelRes(filterType)))
     }
 }
 
