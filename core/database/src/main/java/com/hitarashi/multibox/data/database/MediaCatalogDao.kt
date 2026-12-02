@@ -25,6 +25,12 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_titles ORDER BY updated_at DESC")
     suspend fun getAllTitles(): List<MediaTitleEntity>
 
+    @Query("SELECT * FROM media_titles ORDER BY updated_at DESC")
+    fun observeAllTitles(): Flow<List<MediaTitleEntity>>
+
+    @Query("SELECT MAX(updated_at) FROM media_titles")
+    suspend fun getLatestTitleUpdatedAt(): Long?
+
     @Query("SELECT * FROM media_titles WHERE title_key = :titleKey LIMIT 1")
     suspend fun getTitleByKey(titleKey: String): MediaTitleEntity?
 
@@ -179,4 +185,7 @@ interface MediaCatalogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPersonProfileCache(item: PersonProfileCacheEntity)
+
+    @Query("DELETE FROM person_profiles_cache WHERE fetched_at < :cutoffMs")
+    suspend fun pruneExpiredPersonProfiles(cutoffMs: Long)
 }

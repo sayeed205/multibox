@@ -443,6 +443,7 @@ private fun WatchSearchResultSegmentedRow(
         colors = ListItemDefaults.segmentedColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
+        verticalAlignment = Alignment.CenterVertically,
         leadingContent = {
             Box(
                 modifier = Modifier
@@ -522,7 +523,8 @@ private fun WatchSearchResultSegmentedRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         },
         content = {

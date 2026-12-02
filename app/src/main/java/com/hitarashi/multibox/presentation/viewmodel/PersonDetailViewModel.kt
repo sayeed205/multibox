@@ -6,15 +6,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.media.PersonCreditEntry
 import com.hitarashi.multibox.core.model.media.PersonProfile
+import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,20 +55,46 @@ class PersonDetailViewModel @Inject constructor(
         ?.let(Uri::decode)
         ?.takeIf { it.isNotBlank() }
 
-    private val rawProfileFlow = MutableStateFlow<PersonProfile?>(null)
-    private val isLoadingFlow = MutableStateFlow(true)
+    private val initialCachedProfile: PersonProfile? =
+        videoCatalogRepository.getCachedPersonProfileSnapshot(personKey)
+
+    private val rawProfileFlow = MutableStateFlow(initialCachedProfile)
+    private val isLoadingFlow = MutableStateFlow(initialCachedProfile == null)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val errorMessageFlow = MutableStateFlow<String?>(null)
+    private var activeLoadJob: Job? = null
+
+    private val libraryTitlesFlow = videoCatalogRepository.observeLibraryTitles()
+        .distinctUntilChangedBy { titles -> titles.map(MediaTitleEntity::matchingSignature) }
 
     private val _personColorScheme = MutableStateFlow<ColorSchemePair?>(null)
     val personColorScheme: StateFlow<ColorSchemePair?> = _personColorScheme.asStateFlow()
 
     init {
-        load(forceRefresh = false)
+        videoCatalogRepository.observePersonProfile(personKey)
+            .filterNotNull()
+            .onEach { profile ->
+                rawProfileFlow.value = profile
+                errorMessageFlow.value = null
+                isLoadingFlow.value = false
+            }
+            .launchIn(viewModelScope)
+
+        libraryTitlesFlow
+            .drop(1)
+            .onEach {
+                if (!isRefreshingFlow.value) {
+                    load(forceRefresh = false, showRefreshingIndicator = false)
+                }
+            }
+            .launchIn(viewModelScope)
+
+        load(forceRefresh = false, showRefreshingIndicator = false)
 
         rawProfileFlow
-            .onEach { profile ->
-                val artUrl = profile?.fanartUrl ?: profile?.headshotUrl ?: fallbackHeadshotUrl
+            .map { profile -> profile?.fanartUrl ?: profile?.headshotUrl ?: fallbackHeadshotUrl }
+            .distinctUntilChanged()
+            .onEach { artUrl ->
                 _personColorScheme.value = if (!artUrl.isNullOrBlank()) {
                     runCatching { themeStateHolder.getOrGenerateColorScheme(artUrl) }.getOrNull()
                 } else {
@@ -74,7 +106,7 @@ class PersonDetailViewModel @Inject constructor(
 
     val uiState: StateFlow<PersonDetailUiState> = combine(
         rawProfileFlow,
-        videoCatalogRepository.observeCatalogTitles().distinctUntilChanged(),
+        libraryTitlesFlow,
         isLoadingFlow,
         isRefreshingFlow,
         errorMessageFlow
@@ -82,7 +114,7 @@ class PersonDetailViewModel @Inject constructor(
         val matched = if (profile != null) {
             videoCatalogRepository.matchPersonProfileAgainstLibrary(
                 profile = profile,
-                libraryTitles = libraryTitles.map { it.title }
+                libraryTitles = libraryTitles
             )
         } else {
             null
@@ -97,36 +129,67 @@ class PersonDetailViewModel @Inject constructor(
             inLibraryCredits = inLibrary,
             otherActingCredits = other.filter { !it.isCrew },
             otherCrewCredits = other.filter { it.isCrew },
-            isLoading = isLoading,
+            isLoading = isLoading && matched == null,
             isRefreshing = isRefreshing,
-            errorMessage = err
+            errorMessage = err.takeIf { matched == null }
         )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        PersonDetailUiState(
-            personKey = personKey,
-            displayName = fallbackName,
-            previewHeadshotUrl = fallbackHeadshotUrl
-        )
+        buildInitialUiState()
     )
 
     fun refresh() {
         if (isRefreshingFlow.value) return
-        load(forceRefresh = true)
+        load(forceRefresh = true, showRefreshingIndicator = true)
     }
 
-    private fun load(forceRefresh: Boolean) {
+    fun retry() {
+        load(forceRefresh = true, showRefreshingIndicator = false)
+    }
+
+    private fun buildInitialUiState(): PersonDetailUiState {
+        val cached = initialCachedProfile
+        val credits = cached?.credits.orEmpty()
+        val (inLibrary, other) = credits.partition { it.isInLibrary }
+        return PersonDetailUiState(
+            personKey = personKey,
+            displayName = cached?.name ?: fallbackName,
+            previewHeadshotUrl = cached?.headshotUrl ?: fallbackHeadshotUrl,
+            profile = cached,
+            inLibraryCredits = inLibrary,
+            otherActingCredits = other.filter { !it.isCrew },
+            otherCrewCredits = other.filter { it.isCrew },
+            isLoading = cached == null
+        )
+    }
+
+    private fun load(
+        forceRefresh: Boolean,
+        showRefreshingIndicator: Boolean
+    ) {
         if (personKey.isBlank()) {
             isLoadingFlow.value = false
+            isRefreshingFlow.value = false
             errorMessageFlow.value = "Invalid person identifier."
             return
         }
-        viewModelScope.launch {
-            if (forceRefresh) isRefreshingFlow.value = true else isLoadingFlow.value = true
+        if (!forceRefresh && activeLoadJob?.isActive == true) {
+            return
+        }
+        if (forceRefresh) {
+            activeLoadJob?.cancel()
+        }
+
+        activeLoadJob = viewModelScope.launch {
+            if (showRefreshingIndicator) {
+                isRefreshingFlow.value = true
+            } else if (rawProfileFlow.value == null) {
+                isLoadingFlow.value = true
+            }
             errorMessageFlow.value = null
             try {
-                val loaded = videoCatalogRepository.loadPersonProfile(
+                val loaded = videoCatalogRepository.ensurePersonProfileLoaded(
                     personKey = personKey,
                     forceRefresh = forceRefresh
                 )
@@ -137,8 +200,13 @@ class PersonDetailViewModel @Inject constructor(
                 }
             } finally {
                 isLoadingFlow.value = false
-                isRefreshingFlow.value = false
+                if (showRefreshingIndicator) {
+                    isRefreshingFlow.value = false
+                }
             }
         }
     }
 }
+
+private fun MediaTitleEntity.matchingSignature(): String =
+    "$titleKey|$mediaType|${imdbId.orEmpty()}|${tmdbId.orEmpty()}|${tvdbId.orEmpty()}|${anilistId.orEmpty()}|${malId.orEmpty()}|$updatedAt"

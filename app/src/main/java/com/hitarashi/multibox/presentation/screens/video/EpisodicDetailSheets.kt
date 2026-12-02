@@ -859,63 +859,105 @@ fun EpisodicProviderRatingsSection(
             ratingsToShow.forEach { item ->
                 val spec = providerVisualSpec(item.provider)
                 val targetUrl = remember(item, title) { resolveProviderPageUrl(item, title) }
-                FilledTonalButton(
+                BrandTonalPillButton(
+                    label = item.scoreText,
+                    brandColor = spec.brandColor,
+                    iconRes = spec.iconRes,
+                    fallbackIcon = Icons.Rounded.Star,
+                    fallbackTint = spec.accentTextColor,
+                    contentDescription = spec.displayName,
+                    enabled = !targetUrl.isNullOrBlank(),
                     onClick = {
                         if (!targetUrl.isNullOrBlank()) {
                             runCatching { uriHandler.openUri(targetUrl) }
                         }
-                    },
-                    enabled = !targetUrl.isNullOrBlank(),
-                    shapes = ButtonDefaults.shapes(),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = spec.brandColor.copy(alpha = 0.16f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        disabledContainerColor = spec.brandColor.copy(alpha = 0.16f),
-                        disabledContentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    contentPadding = PaddingValues(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
-                ) {
-                    if (spec.iconRes != null) {
-                        Image(
-                            painter = painterResource(spec.iconRes),
-                            contentDescription = spec.displayName,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = spec.displayName,
-                            tint = spec.accentTextColor,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Text(
-                        text = item.scoreText,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                )
             }
         }
     }
 }
 
-private data class ProviderVisualSpec(
+@Composable
+internal fun BrandTonalPillButton(
+    label: String,
+    brandColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    iconRes: Int? = null,
+    iconUrl: String? = null,
+    fallbackIcon: ImageVector = Icons.Rounded.Star,
+    fallbackTint: Color = brandColor,
+    contentDescription: String? = label
+) {
+    val context = LocalContext.current
+    var remoteIconFailed by remember(iconUrl) { mutableStateOf(false) }
+
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = brandColor.copy(alpha = 0.16f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = brandColor.copy(alpha = 0.16f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        contentPadding = PaddingValues(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+        modifier = modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
+    ) {
+        if (!iconUrl.isNullOrBlank() && !remoteIconFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(iconUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { remoteIconFailed = true },
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else if (iconRes != null) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = contentDescription,
+                tint = fallbackTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(7.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+internal data class ProviderVisualSpec(
     val displayName: String,
     val iconRes: Int?,
     val brandColor: Color,
     val accentTextColor: Color
 )
 
-private fun providerVisualSpec(provider: String): ProviderVisualSpec =
+internal fun providerVisualSpec(provider: String): ProviderVisualSpec =
     when (provider.lowercase(Locale.ROOT)) {
         "imdb" -> ProviderVisualSpec("IMDb", R.drawable.ic_provider_imdb, Color(0xFFF5C518), Color(0xFFF5C518))
         "tmdb" -> ProviderVisualSpec("TMDb", R.drawable.ic_provider_tmdb, Color(0xFF01B4E4), Color(0xFF01B4E4))
         "trakt" -> ProviderVisualSpec("Trakt", R.drawable.ic_provider_trakt, Color(0xFF6438D0), Color(0xFF9F7AEA))
+        "instagram" -> ProviderVisualSpec("Instagram", R.drawable.ic_provider_instagram, Color(0xFFE1306C), Color(0xFFE1306C))
         "anilist" -> ProviderVisualSpec("AniList", R.drawable.ic_provider_anilist, Color(0xFF02A9FF), Color(0xFF02A9FF))
         "mal" -> ProviderVisualSpec("MyAnimeList", R.drawable.ic_provider_mal, Color(0xFF2E51A2), Color(0xFF5B82E6))
         "tvdb" -> ProviderVisualSpec("TVDB", R.drawable.ic_provider_tvdb, Color(0xFF6CD591), Color(0xFF6CD591))

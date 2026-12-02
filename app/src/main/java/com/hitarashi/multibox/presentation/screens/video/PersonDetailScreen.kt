@@ -6,13 +6,7 @@
 
 package com.hitarashi.multibox.presentation.screens.video
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,17 +37,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cake
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -137,7 +133,6 @@ fun PersonDetailScreen(
             episodicHeroPullRevealBrush(surfaceBg)
         }
 
-        var showAllCredits by remember { mutableStateOf(false) }
         var selectedCreditsTab by remember { mutableStateOf(AllCreditsTab.ALL) }
 
         val displayedOtherCredits = remember(
@@ -152,6 +147,34 @@ fun PersonDetailScreen(
             }
         }
         val totalOtherCount = uiState.otherActingCredits.size + uiState.otherCrewCredits.size
+        val availableTabs = remember(
+            totalOtherCount,
+            uiState.otherActingCredits.size,
+            uiState.otherCrewCredits.size
+        ) {
+            AllCreditsTab.entries.filter { tab ->
+                when (tab) {
+                    AllCreditsTab.ALL -> true
+                    AllCreditsTab.ACTING -> uiState.otherActingCredits.isNotEmpty()
+                    AllCreditsTab.CREW -> uiState.otherCrewCredits.isNotEmpty()
+                }
+            }
+        }
+        val tabLabels = remember(
+            availableTabs,
+            totalOtherCount,
+            uiState.otherActingCredits.size,
+            uiState.otherCrewCredits.size
+        ) {
+            availableTabs.map { tab ->
+                val count = when (tab) {
+                    AllCreditsTab.ALL -> totalOtherCount
+                    AllCreditsTab.ACTING -> uiState.otherActingCredits.size
+                    AllCreditsTab.CREW -> uiState.otherCrewCredits.size
+                }
+                "${tab.label} ($count)"
+            }.toImmutableList()
+        }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surface
@@ -182,8 +205,7 @@ fun PersonDetailScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
-                        contentPadding = PaddingValues(bottom = 36.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        contentPadding = PaddingValues(bottom = 36.dp)
                     ) {
                         item(key = "person_hero_header") {
                             Row(
@@ -303,7 +325,7 @@ fun PersonDetailScreen(
                         if (bio != null || externalLinks.isNotEmpty()) {
                             item(key = "person_bio_and_links") {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     if (bio != null) {
@@ -314,22 +336,18 @@ fun PersonDetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            externalLinks.forEach { (label, url) ->
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { runCatching { uriHandler.openUri(url) } }
-                                                ) {
-                                                    Text(
-                                                        text = label,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                                    )
-                                                }
+                                            externalLinks.forEach { link ->
+                                                val spec = link.providerKey?.let(::providerVisualSpec)
+                                                BrandTonalPillButton(
+                                                    label = link.label,
+                                                    brandColor = spec?.brandColor ?: link.tint ?: MaterialTheme.colorScheme.primary,
+                                                    iconRes = spec?.iconRes,
+                                                    iconUrl = link.iconUrl,
+                                                    fallbackIcon = link.icon ?: Icons.Rounded.Language,
+                                                    fallbackTint = spec?.accentTextColor ?: link.tint ?: MaterialTheme.colorScheme.primary,
+                                                    contentDescription = link.label,
+                                                    onClick = { runCatching { uriHandler.openUri(link.url) } }
+                                                )
                                             }
                                         }
                                     }
@@ -340,7 +358,7 @@ fun PersonDetailScreen(
                         if (uiState.isLoading && profile == null) {
                             item(key = "person_loading") {
                                 PersonProfileSkeleton(
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
+                                    modifier = Modifier.padding(top = 24.dp, bottom = 24.dp)
                                 )
                             }
                         } else if (uiState.errorMessage != null && profile == null) {
@@ -352,43 +370,38 @@ fun PersonDetailScreen(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
+                                        .padding(start = 16.dp, top = 16.dp, end = 16.dp)
                                 ) {
-                                    Text(
-                                        text = uiState.errorMessage!!,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = uiState.errorMessage!!,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        FilledTonalButton(onClick = { viewModel.retry() }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = "Retry")
+                                        }
+                                    }
                                 }
                             }
                         } else {
                             item(key = "person_library_header") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "In Your Library",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Text(
-                                            text = uiState.inLibraryCredits.size.toString(),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
+                                PersonCreditsSectionHeader(
+                                    title = "In Multibox",
+                                    count = uiState.inLibraryCredits.size,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)
+                                )
                             }
 
                             if (uiState.inLibraryCredits.isEmpty()) {
@@ -401,7 +414,7 @@ fun PersonDetailScreen(
                                             .padding(horizontal = 16.dp)
                                     ) {
                                         Text(
-                                            text = "No matching shows, movies, or anime are currently in your library.",
+                                            text = "No matching shows, movies, or anime are currently in Multibox.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(16.dp)
@@ -431,116 +444,50 @@ fun PersonDetailScreen(
                             }
 
                             if (totalOtherCount > 0) {
-                                item(key = "person_all_credits_toggle") {
-                                    Surface(
-                                        shape = AbsoluteSmoothCornerShape(18.dp, 60),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .clip(AbsoluteSmoothCornerShape(18.dp, 60))
-                                            .clickable { showAllCredits = !showAllCredits }
-                                    ) {
-                                        Row(
+                                item(key = "person_other_credits_header") {
+                                    PersonCreditsSectionHeader(
+                                        title = "Other Credits",
+                                        count = totalOtherCount,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)
+                                    )
+                                }
+
+                                if (availableTabs.size > 1) {
+                                    item(key = "person_other_credits_tabs") {
+                                        ConnectedToggleButtonRow(
+                                            labels = tabLabels,
+                                            selectedIndex = availableTabs.indexOf(selectedCreditsTab).coerceAtLeast(0),
+                                            onSelect = { idx ->
+                                                availableTabs.getOrNull(idx)?.let { selectedCreditsTab = it }
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = "All Credits",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Text(
-                                                    text = "$totalOtherCount additional ${if (totalOtherCount == 1) "credit" else "credits"}",
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = if (showAllCredits) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                                contentDescription = if (showAllCredits) "Collapse" else "Expand",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                        )
                                     }
                                 }
 
-                                item(key = "person_all_credits_body") {
-                                    AnimatedVisibility(
-                                        visible = showAllCredits,
-                                        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
-                                        exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.animateContentSize(),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            val availableTabs = remember(
-                                                totalOtherCount,
-                                                uiState.otherActingCredits.size,
-                                                uiState.otherCrewCredits.size
-                                            ) {
-                                                AllCreditsTab.entries.filter { tab ->
-                                                    when (tab) {
-                                                        AllCreditsTab.ALL -> true
-                                                        AllCreditsTab.ACTING -> uiState.otherActingCredits.isNotEmpty()
-                                                        AllCreditsTab.CREW -> uiState.otherCrewCredits.isNotEmpty()
-                                                    }
-                                                }
-                                            }
-                                            val tabLabels = remember(
-                                                availableTabs,
-                                                totalOtherCount,
-                                                uiState.otherActingCredits.size,
-                                                uiState.otherCrewCredits.size
-                                            ) {
-                                                availableTabs.map { tab ->
-                                                    val count = when (tab) {
-                                                        AllCreditsTab.ALL -> totalOtherCount
-                                                        AllCreditsTab.ACTING -> uiState.otherActingCredits.size
-                                                        AllCreditsTab.CREW -> uiState.otherCrewCredits.size
-                                                    }
-                                                    "${tab.label} ($count)"
-                                                }.toImmutableList()
-                                            }
-                                            if (availableTabs.size > 1) {
-                                                ConnectedToggleButtonRow(
-                                                    labels = tabLabels,
-                                                    selectedIndex = availableTabs.indexOf(selectedCreditsTab).coerceAtLeast(0),
-                                                    onSelect = { idx ->
-                                                        availableTabs.getOrNull(idx)?.let { selectedCreditsTab = it }
-                                                    },
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp)
-                                                )
-                                            }
-
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                displayedOtherCredits.forEachIndexed { index, entry ->
-                                                    PersonLibraryCreditRow(
-                                                        entry = entry,
-                                                        index = index,
-                                                        totalCount = displayedOtherCredits.size,
-                                                        onClick = if (entry.isInLibrary) {
-                                                            { entry.matchedLibraryTitleKey?.let(onOpenTitle) }
-                                                        } else {
-                                                            null
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                // Virtualize large filmographies directly in LazyColumn so tab switches only compose visible rows.
+                                itemsIndexed(
+                                    items = displayedOtherCredits,
+                                    key = { index, entry -> "${selectedCreditsTab.name}:${entry.title}:${entry.mediaType.name}:${entry.isCrew}:$index" },
+                                    contentType = { _, _ -> "person_credit_row" }
+                                ) { index, entry ->
+                                    PersonLibraryCreditRow(
+                                        entry = entry,
+                                        index = index,
+                                        totalCount = displayedOtherCredits.size,
+                                        onClick = if (entry.isInLibrary) {
+                                            { entry.matchedLibraryTitleKey?.let(onOpenTitle) }
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = if (index < displayedOtherCredits.lastIndex) 2.dp else 0.dp)
+                                    )
                                 }
                             }
                         }
@@ -555,6 +502,43 @@ fun PersonDetailScreen(
         }
     }
 }
+
+@Composable
+private fun PersonCreditsSectionHeader(
+    title: String,
+    count: Int,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Surface(
+            shape = CircleShape,
+            color = containerColor
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
+private val CreditPosterShape = AbsoluteSmoothCornerShape(10.dp, 60)
 
 @Composable
 private fun PersonLibraryCreditRow(
@@ -582,19 +566,22 @@ private fun PersonLibraryCreditRow(
             modifier = Modifier
                 .width(56.dp)
                 .aspectRatio(0.67f)
-                .clip(AbsoluteSmoothCornerShape(10.dp, 60))
+                .clip(CreditPosterShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .border(0.8.dp, imageOutline, AbsoluteSmoothCornerShape(10.dp, 60)),
+                .border(0.8.dp, imageOutline, CreditPosterShape),
             contentAlignment = Alignment.Center
         ) {
             val poster = entry.posterUrl ?: entry.backdropUrl
             var failed by remember(poster) { mutableStateOf(false) }
             if (!poster.isNullOrBlank() && !failed) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val imageModel = remember(context, poster) {
+                    ImageRequest.Builder(context)
                         .data(poster)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = imageModel,
                     contentDescription = entry.title,
                     contentScale = ContentScale.Crop,
                     onError = { failed = true },
@@ -713,6 +700,7 @@ private fun PersonLibraryCreditRow(
             onClick = onClick,
             shapes = segmentedShapes,
             colors = segmentedColors,
+            verticalAlignment = Alignment.CenterVertically,
             leadingContent = leadingThumb,
             supportingContent = supportingContent,
             trailingContent = trailingChevron,
@@ -723,6 +711,7 @@ private fun PersonLibraryCreditRow(
         SegmentedListItem(
             shapes = segmentedShapes,
             colors = segmentedColors,
+            verticalAlignment = Alignment.CenterVertically,
             leadingContent = leadingThumb,
             supportingContent = supportingContent,
             modifier = modifier.fillMaxWidth(),
@@ -747,30 +736,60 @@ private fun formatLifeDates(birthdayRaw: String?, deathdayRaw: String?): String?
     }
 }
 
+private data class PersonExternalLink(
+    val label: String,
+    val url: String,
+    val providerKey: String? = null,
+    val iconUrl: String? = null,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    val tint: Color? = null
+)
+
+private fun buildWebsiteFaviconUrl(websiteUrl: String): String? {
+    val host = runCatching { Uri.parse(websiteUrl).host?.trim() }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?: return null
+    return "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=64"
+}
+
 private fun buildPersonLinks(
     profile: com.hitarashi.multibox.core.model.media.PersonProfile?
-): List<Pair<String, String>> {
+): List<PersonExternalLink> {
     if (profile == null) return emptyList()
     return buildList {
         val imdb = profile.ids.imdb?.takeIf { it.isNotBlank() } ?: profile.socialIds["imdb"]
         if (!imdb.isNullOrBlank()) {
-            add("IMDb" to "https://www.imdb.com/name/$imdb/")
+            add(PersonExternalLink("IMDb", "https://www.imdb.com/name/$imdb/", providerKey = "imdb"))
         }
         profile.ids.tmdb?.takeIf { it.isNotBlank() }?.let { tmdb ->
-            add("TMDb" to "https://www.themoviedb.org/person/$tmdb")
+            add(PersonExternalLink("TMDb", "https://www.themoviedb.org/person/$tmdb", providerKey = "tmdb"))
         }
         profile.ids.traktSlug?.takeIf { it.isNotBlank() }?.let { slug ->
-            add("Trakt" to "https://trakt.tv/people/$slug")
+            add(PersonExternalLink("Trakt", "https://trakt.tv/people/$slug", providerKey = "trakt"))
         }
         profile.socialIds["anilist"]?.takeIf { it.startsWith("http") }?.let { url ->
-            add("AniList" to url)
+            add(PersonExternalLink("AniList", url, providerKey = "anilist"))
         }
         profile.socialIds["instagram"]?.takeIf { it.isNotBlank() }?.let { handle ->
             val clean = handle.trimStart('@')
-            add("Instagram" to "https://www.instagram.com/$clean/")
+            add(
+                PersonExternalLink(
+                    label = "Instagram",
+                    url = "https://www.instagram.com/$clean/",
+                    providerKey = "instagram"
+                )
+            )
         }
         profile.homepageUrl?.takeIf { it.startsWith("http") }?.let { home ->
-            add("Website" to home)
+            add(
+                PersonExternalLink(
+                    label = "Website",
+                    url = home,
+                    iconUrl = buildWebsiteFaviconUrl(home),
+                    icon = Icons.Rounded.Language
+                )
+            )
         }
-    }.distinctBy { it.first }
+    }.distinctBy { it.label }
 }

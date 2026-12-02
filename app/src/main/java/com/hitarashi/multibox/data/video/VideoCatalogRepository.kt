@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +48,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import timber.log.Timber
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -224,10 +226,39 @@ class VideoCatalogRepository @Inject constructor(
     private val creditsClient: MediaCreditsClient = NoOpMediaCreditsClient
 ) {
     private val syncMutex = Mutex()
+    private val personCacheLock = Any()
+    private val lastCatalogChangeAtMs = AtomicLong(0L)
+    @Volatile
+    private var latestLibraryTitlesSnapshot: List<MediaTitleEntity>? = null
+    private val personProfileMemoryCache = object : LinkedHashMap<String, CachedPersonProfile>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPersonProfile>?): Boolean =
+            size > MAX_IN_MEMORY_PERSON_PROFILES
+    }
 
     fun observeCatalogTitles(): Flow<List<MediaTitleWithStreams>> =
         mediaCatalogDao.observeAllTitlesWithDetails().map { relations ->
             relations.map { it.toDomain() }
+        }
+
+    fun observeLibraryTitles(): Flow<List<MediaTitleEntity>> =
+        mediaCatalogDao.observeAllTitles().onEach { titles ->
+            latestLibraryTitlesSnapshot = titles
+        }
+
+    fun getCachedPersonProfileSnapshot(personKey: String): PersonProfile? {
+        if (personKey.isBlank()) return null
+        val cached = synchronized(personCacheLock) {
+            personProfileMemoryCache[personKey]?.rawProfile
+        } ?: return null
+        val titlesSnapshot = latestLibraryTitlesSnapshot ?: return cached
+        return matchProfileWithTitles(cached, titlesSnapshot)
+    }
+
+    fun observePersonProfile(personKey: String): Flow<PersonProfile?> =
+        mediaCatalogDao.observePersonProfileCache(personKey).map { cached ->
+            val decoded = cached?.profileJson?.let(PersonProfile::decode) ?: return@map null
+            cachePersonProfileInMemory(personKey, decoded, cached.fetchedAt)
+            decoded
         }
 
     fun observeTitle(titleKey: String): Flow<MediaTitleWithStreams?> =
@@ -284,6 +315,11 @@ class VideoCatalogRepository @Inject constructor(
                     mediaCatalogDao.deleteOrphanEpisodes()
                     mediaCatalogDao.deleteOrphanTitles()
                     mediaCatalogDao.deleteOrphanCreditsCache()
+                    val now = System.currentTimeMillis()
+                    mediaCatalogDao.pruneExpiredPersonProfiles(now - PERSON_CACHE_MAX_AGE_MS)
+                    if (removedCount > 0) {
+                        markCatalogChanged(now)
+                    }
 
                     val hydrated = hydrateMissingMetadata()
                     VideoSyncReport(
@@ -305,6 +341,7 @@ class VideoCatalogRepository @Inject constructor(
                         mediaCatalogDao.deleteStreamsByMessages(mutation.chatId, mutation.messageIds)
                         mediaCatalogDao.deleteOrphanEpisodes()
                         mediaCatalogDao.deleteOrphanTitles()
+                        markCatalogChanged()
                     }
                 }
                 is TelegramChannelMutation.Edited -> {
@@ -314,6 +351,7 @@ class VideoCatalogRepository @Inject constructor(
                         mediaCatalogDao.deleteStreamsByMessages(mutation.chatId, listOf(mutation.messageId))
                         mediaCatalogDao.deleteOrphanEpisodes()
                         mediaCatalogDao.deleteOrphanTitles()
+                        markCatalogChanged()
                     } else {
                         val existing = mediaCatalogDao
                             .getStreamsByMessages(mutation.chatId, listOf(mutation.messageId))
@@ -408,6 +446,9 @@ class VideoCatalogRepository @Inject constructor(
             updatedAt = maxOf(entity.updatedAt, now)
         )
         mediaCatalogDao.upsertTitles(listOf(updatedTitle))
+        if (entity.metadataFetchedAt == 0L) {
+            markCatalogChanged(now)
+        }
 
         if (meta.episodes.isNotEmpty()) {
             val metaByPair = meta.episodes.associateBy { it.seasonNumber to it.episodeNumber }
@@ -667,6 +708,7 @@ class VideoCatalogRepository @Inject constructor(
     ) {
         if (parsedItems.isEmpty()) return
         val existingTitles = mediaCatalogDao.getAllTitles()
+        val existingByKey = existingTitles.associateBy { it.titleKey }
         val tokenToTitle = HashMap<String, MediaTitleEntity>()
         val titleMap = LinkedHashMap<String, MediaTitleEntity>()
         existingTitles.forEach { entity ->
@@ -794,6 +836,18 @@ class VideoCatalogRepository @Inject constructor(
         mediaCatalogDao.upsertTitles(titleMap.values.toList())
         mediaCatalogDao.upsertEpisodes(episodesToUpsert.values.toList())
         mediaCatalogDao.upsertStreams(streamsToUpsert)
+        val libraryChanged = titleMap.any { (key, updated) ->
+            val prev = existingByKey[key]
+            prev == null ||
+                prev.tmdbId != updated.tmdbId ||
+                prev.imdbId != updated.imdbId ||
+                prev.tvdbId != updated.tvdbId ||
+                prev.anilistId != updated.anilistId ||
+                prev.malId != updated.malId
+        }
+        if (libraryChanged) {
+            markCatalogChanged(now)
+        }
     }
 
     private fun MediaTitleWithEpisodesRelation.toDomain(): MediaTitleWithStreams {
@@ -1180,47 +1234,101 @@ class VideoCatalogRepository @Inject constructor(
         cachedBundle
     }
 
-    suspend fun loadPersonProfile(
+    suspend fun ensurePersonProfileLoaded(
         personKey: String,
         idsHint: MediaPersonIds? = null,
         forceRefresh: Boolean = false
     ): PersonProfile? = withContext(Dispatchers.IO) {
         if (personKey.isBlank()) return@withContext null
-        val cached = mediaCatalogDao.getPersonProfileCache(personKey)
-        val cachedProfile = cached?.profileJson?.let(PersonProfile::decode)
+        val cachedEntry = getOrLoadCachedPersonProfile(personKey)
+        val cachedProfile = cachedEntry?.rawProfile
         val now = System.currentTimeMillis()
-        val isFresh = cached != null && cachedProfile != null && (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
-        val rawProfile = if (!forceRefresh && isFresh) {
-            cachedProfile
-        } else if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
-            cachedProfile
-        } else {
-            val fetched = creditsClient.getPersonProfile(personKey, idsHint).getOrNull()
-            if (fetched != null) {
-                val encoded = PersonProfile.encode(fetched)
-                mediaCatalogDao.upsertPersonProfileCache(
-                    PersonProfileCacheEntity(
-                        personKey = personKey,
-                        profileJson = encoded,
-                        fetchedAt = now
-                    )
-                )
-                if (fetched.personKey != personKey) {
-                    mediaCatalogDao.upsertPersonProfileCache(
-                        PersonProfileCacheEntity(
-                            personKey = fetched.personKey,
-                            profileJson = encoded,
-                            fetchedAt = now
-                        )
-                    )
-                }
-                fetched
-            } else {
-                cachedProfile
-            }
-        } ?: return@withContext null
+        val latestTitleUpdateMs = mediaCatalogDao.getLatestTitleUpdatedAt() ?: 0L
+        val latestCatalogTouchMs = maxOf(lastCatalogChangeAtMs.get(), latestTitleUpdateMs)
+        val isTimeFresh = cachedEntry != null && (now - cachedEntry.fetchedAt) < PERSON_CACHE_FRESH_TTL_MS
+        val isCatalogFresh = cachedEntry != null && latestCatalogTouchMs <= cachedEntry.fetchedAt
 
+        if (!forceRefresh && cachedProfile != null && isTimeFresh && isCatalogFresh) {
+            return@withContext cachedProfile
+        }
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
+            return@withContext cachedProfile
+        }
+
+        val fetched = creditsClient.getPersonProfile(personKey, idsHint).getOrNull()
+        if (fetched != null) {
+            persistPersonProfile(personKey, fetched, now)
+            return@withContext fetched
+        }
+        cachedProfile
+    }
+
+    suspend fun loadPersonProfile(
+        personKey: String,
+        idsHint: MediaPersonIds? = null,
+        forceRefresh: Boolean = false
+    ): PersonProfile? = withContext(Dispatchers.IO) {
+        val rawProfile = ensurePersonProfileLoaded(
+            personKey = personKey,
+            idsHint = idsHint,
+            forceRefresh = forceRefresh
+        ) ?: return@withContext null
         matchPersonProfileAgainstLibrary(rawProfile)
+    }
+
+    private suspend fun getOrLoadCachedPersonProfile(personKey: String): CachedPersonProfile? {
+        synchronized(personCacheLock) {
+            personProfileMemoryCache[personKey]
+        }?.let { return it }
+
+        val cached = mediaCatalogDao.getPersonProfileCache(personKey) ?: return null
+        val decoded = PersonProfile.decode(cached.profileJson) ?: return null
+        cachePersonProfileInMemory(personKey, decoded, cached.fetchedAt)
+        return CachedPersonProfile(decoded, cached.fetchedAt)
+    }
+
+    private suspend fun persistPersonProfile(
+        requestedKey: String,
+        profile: PersonProfile,
+        fetchedAt: Long
+    ) {
+        val encoded = PersonProfile.encode(profile)
+        mediaCatalogDao.upsertPersonProfileCache(
+            PersonProfileCacheEntity(
+                personKey = requestedKey,
+                profileJson = encoded,
+                fetchedAt = fetchedAt
+            )
+        )
+        cachePersonProfileInMemory(requestedKey, profile, fetchedAt)
+        if (profile.personKey != requestedKey) {
+            mediaCatalogDao.upsertPersonProfileCache(
+                PersonProfileCacheEntity(
+                    personKey = profile.personKey,
+                    profileJson = encoded,
+                    fetchedAt = fetchedAt
+                )
+            )
+            cachePersonProfileInMemory(profile.personKey, profile, fetchedAt)
+        }
+    }
+
+    private fun cachePersonProfileInMemory(
+        personKey: String,
+        profile: PersonProfile,
+        fetchedAt: Long
+    ) {
+        synchronized(personCacheLock) {
+            val entry = CachedPersonProfile(rawProfile = profile, fetchedAt = fetchedAt)
+            personProfileMemoryCache[personKey] = entry
+            if (profile.personKey != personKey) {
+                personProfileMemoryCache[profile.personKey] = entry
+            }
+        }
+    }
+
+    private fun markCatalogChanged(timestampMs: Long = System.currentTimeMillis()) {
+        lastCatalogChangeAtMs.updateAndGet { prev -> maxOf(prev, timestampMs) }
     }
 
     suspend fun matchPersonProfileAgainstLibrary(
@@ -1228,8 +1336,18 @@ class VideoCatalogRepository @Inject constructor(
         libraryTitles: List<MediaTitleEntity>? = null
     ): PersonProfile = withContext(Dispatchers.IO) {
         val titles = libraryTitles ?: mediaCatalogDao.getAllTitles()
-        if (titles.isEmpty()) return@withContext profile
-        profile.withMatchedLibrary { creditType, creditIds ->
+        latestLibraryTitlesSnapshot = titles
+        matchProfileWithTitles(profile, titles)
+    }
+
+    private fun matchProfileWithTitles(
+        profile: PersonProfile,
+        titles: List<MediaTitleEntity>
+    ): PersonProfile {
+        if (titles.isEmpty()) {
+            return profile.withMatchedLibrary { _, _ -> null }
+        }
+        return profile.withMatchedLibrary { creditType, creditIds ->
             val matched = findMatchingLibraryTitle(creditType, creditIds, titles)
             matched?.let { it.titleKey to it.mediaType }
         }
@@ -1258,8 +1376,16 @@ class VideoCatalogRepository @Inject constructor(
         }
     }
 
+    private data class CachedPersonProfile(
+        val rawProfile: PersonProfile,
+        val fetchedAt: Long
+    )
+
     companion object {
         private const val CREDITS_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+        private const val PERSON_CACHE_FRESH_TTL_MS = 12L * 60L * 60L * 1000L
+        private const val PERSON_CACHE_MAX_AGE_MS = 30L * 24L * 60L * 60L * 1000L
+        private const val MAX_IN_MEMORY_PERSON_PROFILES = 48
         private val EPISODE_SCOPE_REGEX = Regex("""^episode:s(\d+)e(\d+)$""")
         private const val TOKEN_DELIM = "|"
         private const val WATCHED_THRESHOLD_RATIO = 0.90f
