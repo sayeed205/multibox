@@ -250,10 +250,13 @@ fun EpisodicReefinHeroPager(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val nextEp = media.nextUpEpisode
+                        val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
+                        val hasProgress = nextEp?.progress != null && nextEp.progress.positionMs > 0L
                         val ctaLabel = when {
                             nextEp == null -> "Explore"
-                            nextEp.progress != null && nextEp.progress.positionMs > 0L ->
-                                "Resume S%02d:E%02d".format(nextEp.episode.seasonNumber, nextEp.episode.episodeNumber)
+                            isMovie && hasProgress -> "Resume"
+                            hasProgress ->
+                                "Resume S%02d:E%02d".format(nextEp!!.episode.seasonNumber, nextEp.episode.episodeNumber)
                             else -> "Watch Now"
                         }
                         val heroScheme = rememberArtworkColorScheme(artwork)
@@ -706,10 +709,11 @@ fun EpisodicPosterCard(
         modifier = modifier.clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        val isMovie = media.title.mediaType == VideoMediaType.MOVIE.wireValue
         EpisodicPosterArtworkBox(
             posterUrl = poster,
             fallbackLabel = media.title.title,
-            showBadge = media.episodes.isNotEmpty(),
+            showBadge = if (isMovie) allWatched else media.episodes.isNotEmpty(),
             badgeCount = unwatched,
             allWatched = allWatched
         )
@@ -1147,11 +1151,15 @@ fun EpisodicEpisodeRow(
                 }
             }
             Text(
-                text = "S%d:E%d - %s".format(
-                    ep.seasonNumber,
-                    ep.episodeNumber,
-                    ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
-                ),
+                text = if (ep.seasonNumber > 0 || ep.episodeNumber > 0) {
+                    "S%d:E%d - %s".format(
+                        ep.seasonNumber,
+                        ep.episodeNumber,
+                        ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
+                    )
+                } else {
+                    ep.episodeTitle?.takeIf { it.isNotBlank() } ?: "Main Feature"
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.SemiBold,

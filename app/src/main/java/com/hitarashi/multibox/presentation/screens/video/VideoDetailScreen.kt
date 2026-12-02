@@ -354,7 +354,17 @@ fun VideoDetailScreen(
 
                                 val primaryEpLabel = primaryEp?.let {
                                     val ep = it.episode
-                                    if (hasResume) {
+                                    if (uiState.isMovie) {
+                                        val cutTitle = ep.episodeTitle?.takeIf { title ->
+                                            media.episodes.size > 1 && title.isNotBlank()
+                                        }
+                                        when {
+                                            hasResume && cutTitle != null -> "Resume · $cutTitle"
+                                            cutTitle != null -> "Watch · $cutTitle"
+                                            hasResume -> "Resume Movie"
+                                            else -> "Watch Movie"
+                                        }
+                                    } else if (hasResume) {
                                         "Resume S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
                                     } else {
                                         "Watch S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
@@ -428,6 +438,55 @@ fun VideoDetailScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (uiState.isMovie && media.episodes.size > 1) {
+                            item(key = "reefin_movie_cuts_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Editions & Cuts",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${media.episodes.size} versions",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            items(media.episodes, key = { it.episode.episodeKey }) { cutGroup ->
+                                val cutItem = if (cutGroup.episode.stillUrl.isNullOrBlank()) {
+                                    cutGroup.copy(
+                                        episode = cutGroup.episode.copy(
+                                            stillUrl = media.title.backdropUrl ?: media.title.posterUrl
+                                        )
+                                    )
+                                } else {
+                                    cutGroup
+                                }
+                                EpisodicEpisodeRow(
+                                    episode = cutItem,
+                                    isDownloaded = VideoDownloadManager.isEpisodeDownloaded(cutGroup),
+                                    downloadProgress = VideoDownloadManager.episodeDownloadProgress(
+                                        cutGroup,
+                                        uiState.downloadStates
+                                    ),
+                                    isHighlighted = cutGroup.episode.episodeKey == uiState.highlightedEpisodeKey,
+                                    onEpisodeClick = {
+                                        viewModel.clearHighlightedEpisode()
+                                        onPlayEpisode(media.title.titleKey, cutGroup.episode.episodeKey)
+                                    },
+                                    onToggleWatched = { viewModel.toggleWatched(cutGroup) },
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
                             }
                         }
 

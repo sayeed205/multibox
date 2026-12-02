@@ -91,7 +91,11 @@ fun WatchLibraryScreen(
     var sort by rememberSaveable { mutableStateOf(EpisodicSortOption.ADDED) }
     var showSortDialog by remember { mutableStateOf(false) }
 
-    val spaceLabel = if (uiState.activeExperience == AppExperience.ANIME) "Anime" else "Shows"
+    val spaceLabel = when (uiState.activeExperience) {
+        AppExperience.ANIME -> "Anime"
+        AppExperience.MOVIES -> "Movies"
+        else -> "Shows"
+    }
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 
     val filteredAndSorted = remember(uiState.spaceTitles, filter, sort) {

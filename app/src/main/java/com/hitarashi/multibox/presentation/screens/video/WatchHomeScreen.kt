@@ -85,7 +85,6 @@ fun WatchHomeScreen(
     }
 
     val experience = uiState.activeExperience
-    val isAnime = experience == AppExperience.ANIME
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
@@ -149,7 +148,7 @@ fun WatchHomeScreen(
                     if (uiState.spaceTitles.isEmpty()) {
                         item(key = "empty_space") {
                             EpisodicOnboardingCard(
-                                isAnime = isAnime,
+                                experience = experience,
                                 hasBotChannels = uiState.hasBotChannels,
                                 isSyncing = uiState.isSyncing,
                                 onSync = { viewModel.syncCatalog() },
@@ -237,7 +236,11 @@ fun WatchHomeScreen(
                         }
 
                         if (uiState.latestAdded.isNotEmpty()) {
-                            val latestTitle = if (isAnime) "Latest Anime" else "Latest Shows"
+                            val latestTitle = when (experience) {
+                                AppExperience.ANIME -> "Latest Anime"
+                                AppExperience.MOVIES -> "Latest Movies"
+                                else -> "Latest Shows"
+                            }
                             item(key = "latest_added") {
                                 EpisodicPosterRail(
                                     title = latestTitle,
@@ -277,7 +280,7 @@ fun WatchHomeScreen(
 
 @Composable
 private fun EpisodicOnboardingCard(
-    isAnime: Boolean,
+    experience: AppExperience,
     hasBotChannels: Boolean,
     isSyncing: Boolean,
     onSync: () -> Unit,
@@ -285,7 +288,14 @@ private fun EpisodicOnboardingCard(
     onOpenAccounts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val label = if (isAnime) "Anime" else "Series"
+    val (label, subtitle) = when (experience) {
+        AppExperience.ANIME -> "Anime" to
+            "Assign Telegram channels for Anime, match metadata via AniList/Sonarr/Trakt, and pick up every episode right where you left off."
+        AppExperience.MOVIES -> "Movies" to
+            "Assign Telegram channels for Movies, match metadata via Radarr/Trakt/TMDb, and pick up every film right where you left off."
+        else -> "Series" to
+            "Assign Telegram channels for Series, match metadata via Sonarr/Trakt, and pick up every episode right where you left off."
+    }
     Card(
         shape = AbsoluteSmoothCornerShape(26.dp, 60),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -301,7 +311,7 @@ private fun EpisodicOnboardingCard(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Assign Telegram channels for $label, match metadata via Sonarr/AniList/Trakt, and pick up every episode right where you left off.",
+                text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

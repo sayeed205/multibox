@@ -754,6 +754,14 @@ fun VideoPlayerScreen(
                                 } else if (uiState.media?.title?.mediaType != "movie") {
                                     append(" S%02d:E%02d".format(ep.seasonNumber, ep.episodeNumber))
                                     ep.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" - $it") }
+                                } else {
+                                    val movieTitle = uiState.media?.title?.title
+                                    val cutTitle = ep.episodeTitle?.takeIf {
+                                        it.isNotBlank() && !it.equals(movieTitle, ignoreCase = true)
+                                    }
+                                    if (cutTitle != null) {
+                                        append(" · $cutTitle")
+                                    }
                                 }
                             }
                         }

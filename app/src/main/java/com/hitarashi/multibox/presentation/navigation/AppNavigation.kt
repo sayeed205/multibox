@@ -106,7 +106,7 @@ fun AppNavigation(
         val experience = userPreferencesRepository.activeExperienceFlow.first()
         startDestination = when (experience) {
             AppExperience.MUSIC -> userPreferencesRepository.launchTabFlow.first().toRoute()
-            AppExperience.MOVIES -> Screen.MoviesHome.route
+            AppExperience.MOVIES,
             AppExperience.SHOWS,
             AppExperience.ANIME -> Screen.WatchHome.route
             AppExperience.COMICS -> Screen.ComicsHome.route
@@ -966,7 +966,7 @@ private fun navigateToExperienceHome(
 ) {
     val targetHome = when (target) {
         AppExperience.MUSIC -> Screen.Home.route
-        AppExperience.MOVIES -> Screen.MoviesHome.route
+        AppExperience.MOVIES,
         AppExperience.SHOWS,
         AppExperience.ANIME -> Screen.WatchHome.route
         AppExperience.COMICS -> Screen.ComicsHome.route

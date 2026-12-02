@@ -198,9 +198,9 @@ internal fun navItemsForExperience(
     experience: com.hitarashi.multibox.data.preferences.AppExperience
 ): ImmutableList<BottomNavItem> = when (experience) {
     com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> MainNavItems
+    com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
     com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
     com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> WatchNavItems
-    com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
     com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> persistentListOf()
 }
 

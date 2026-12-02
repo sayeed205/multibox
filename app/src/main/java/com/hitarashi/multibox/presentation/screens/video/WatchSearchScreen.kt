@@ -96,7 +96,11 @@ fun WatchSearchScreen(
     val query = uiState.searchQuery
     var selectedGenre by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val label = if (uiState.activeExperience == AppExperience.ANIME) "Anime" else "Series"
+    val label = when (uiState.activeExperience) {
+        AppExperience.ANIME -> "Anime"
+        AppExperience.MOVIES -> "Movies"
+        else -> "Series"
+    }
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 
     val searchBarState = rememberContainedSearchBarState()
