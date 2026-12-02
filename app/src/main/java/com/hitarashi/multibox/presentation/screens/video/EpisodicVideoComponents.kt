@@ -1295,9 +1295,9 @@ fun EpisodicExtrasSectionHeader(
                         }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                scrollable = true,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

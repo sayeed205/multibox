@@ -2,12 +2,17 @@
 
 package com.hitarashi.multibox.presentation.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ButtonGroup
@@ -41,9 +46,33 @@ fun ConnectedToggleButtonRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    scrollable: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
+    if (scrollable) {
+        Row(
+            modifier = modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                ConnectedToggleChipItem(
+                    label = label,
+                    selected = selected,
+                    index = index,
+                    totalCount = labels.size,
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.height(44.dp),
+                )
+            }
+        }
+        return
+    }
+
     // Keep minWidth unconstrained on ButtonGroup to avoid M3 1.5.0 overflow measure crash.
-    Box(modifier = modifier.widthIn(max = 560.dp)) {
+    Box(modifier = modifier.padding(contentPadding).widthIn(max = 560.dp)) {
         ButtonGroup(
             overflowIndicator = { menuState ->
                 ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
@@ -55,42 +84,18 @@ fun ConnectedToggleButtonRow(
                 customItem(
                     buttonGroupContent = {
                         val interactionSource = remember { MutableInteractionSource() }
-                        ToggleButton(
-                            checked = selected,
-                            onCheckedChange = { onSelect(index) },
+                        ConnectedToggleChipItem(
+                            label = label,
+                            selected = selected,
+                            index = index,
+                            totalCount = labels.size,
+                            onClick = { onSelect(index) },
                             interactionSource = interactionSource,
                             modifier = Modifier
                                 .weight(1f)
                                 .animateWidth(interactionSource)
-                                .height(48.dp)
-                                .semantics { role = Role.RadioButton },
-                            icon = if (selected) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else {
-                                null
-                            },
-                            shapes = when {
-                                labels.size <= 1 -> ToggleButtonDefaults.shapesFor(48.dp)
-                                index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                index == labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            colors = ToggleButtonDefaults.colors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            elevation = null,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                                .height(48.dp),
+                        )
                     },
                     menuContent = { menuState ->
                         DropdownMenuItem(
@@ -109,5 +114,49 @@ fun ConnectedToggleButtonRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectedToggleChipItem(
+    label: String,
+    selected: Boolean,
+    index: Int,
+    totalCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+) {
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        interactionSource = interactionSource,
+        modifier = modifier.semantics { role = Role.RadioButton },
+        icon = if (selected) {
+            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+        shapes = when {
+            totalCount <= 1 -> ToggleButtonDefaults.shapesFor(48.dp)
+            index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+            index == totalCount - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+        },
+        colors = ToggleButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            checkedContainerColor = MaterialTheme.colorScheme.primary,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        elevation = null,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
