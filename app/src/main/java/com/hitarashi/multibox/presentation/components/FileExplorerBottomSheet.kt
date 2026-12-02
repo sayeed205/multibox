@@ -536,66 +536,70 @@ private fun FileExplorerModeSwitcher(
     )
     val selectedIndex = if (showAllFolders) 1 else 0
     // Connected Material 3 Expressive button group, so the two modes read as one control.
-    ButtonGroup(
-        overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            .height(52.dp)
     ) {
-        tabs.forEachIndexed { index, label ->
-            customItem(
-                buttonGroupContent = {
-                    val selected = selectedIndex == index
-                    val interactionSource = remember(index) { MutableInteractionSource() }
-                    ToggleButton(
-                        checked = selected,
-                        onCheckedChange = { onShowAllFoldersChange(index == 1) },
-                        modifier = Modifier
-                            .weight(if (selected) 1.15f else 1f)
-                            .animateWidth(interactionSource)
-                            .height(52.dp)
-                            .semantics { role = Role.Tab },
-                        shapes = if (index == 0) {
-                            ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        } else {
-                            ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        elevation = null,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        interactionSource = interactionSource
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = RoundedSans,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+        ButtonGroup(
+            overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
+            modifier = Modifier.height(52.dp),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+        ) {
+            tabs.forEachIndexed { index, label ->
+                customItem(
+                    buttonGroupContent = {
+                        val selected = selectedIndex == index
+                        val interactionSource = remember(index) { MutableInteractionSource() }
+                        ToggleButton(
+                            checked = selected,
+                            onCheckedChange = { onShowAllFoldersChange(index == 1) },
+                            modifier = Modifier
+                                .weight(if (selected) 1.15f else 1f)
+                                .animateWidth(interactionSource)
+                                .height(52.dp)
+                                .semantics { role = Role.Tab },
+                            shapes = if (index == 0) {
+                                ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            } else {
+                                ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            },
+                            colors = ToggleButtonDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            elevation = null,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            interactionSource = interactionSource
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = RoundedSans,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    menuContent = { menuState ->
+                        SelectableDropdownMenuItem(
+                            selected = selectedIndex == index,
+                            onClick = {
+                                onShowAllFoldersChange(index == 1)
+                                menuState.dismiss()
+                            },
+                            text = { Text(label) },
+                            shapes = MenuDefaults.itemShape(index = index, count = tabs.size),
+                            selectedLeadingIcon = {
+                                Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
+                            }
                         )
                     }
-                },
-                menuContent = { menuState ->
-                    SelectableDropdownMenuItem(
-                        selected = selectedIndex == index,
-                        onClick = {
-                            onShowAllFoldersChange(index == 1)
-                            menuState.dismiss()
-                        },
-                        text = { Text(label) },
-                        shapes = MenuDefaults.itemShape(index = index, count = tabs.size),
-                        selectedLeadingIcon = {
-                            Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
-                        }
-                    )
-                }
-            )
+                )
+            }
         }
     }
 }

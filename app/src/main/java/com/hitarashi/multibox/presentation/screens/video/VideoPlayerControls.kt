@@ -66,7 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.hitarashi.multibox.presentation.components.rememberModalSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -379,7 +379,7 @@ fun VideoQualityPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
@@ -417,7 +417,7 @@ fun VideoSpeedPickerSheet(
     val speeds = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
@@ -470,7 +470,7 @@ fun VideoAudioPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
@@ -531,7 +531,7 @@ fun VideoSubtitlePickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
@@ -870,7 +870,7 @@ fun VideoChaptersSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier

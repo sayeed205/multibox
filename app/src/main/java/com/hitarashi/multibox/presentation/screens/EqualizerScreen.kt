@@ -1885,7 +1885,7 @@ private fun AutoEqSheet(
 
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = com.hitarashi.multibox.presentation.components.rememberModalSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier

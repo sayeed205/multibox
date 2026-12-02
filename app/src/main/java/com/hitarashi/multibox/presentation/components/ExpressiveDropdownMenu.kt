@@ -1,5 +1,8 @@
 package com.hitarashi.multibox.presentation.components
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -9,11 +12,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /**
- * Material 3 expressive menu: one rounded group whose items take leading, middle and trailing
- * shapes. [vibrant] switches to the tertiary-based container for menus that sit on prominent UI.
- * Picking an action dismisses the menu before running it.
+ * Material 3 expressive menu: one or more rounded groups whose items take leading, middle and
+ * trailing shapes. [vibrant] switches to the tertiary-based container for menus that sit on
+ * prominent UI. Optional [secondaryActions] renders as a separate gapped group per M3E guidelines.
  */
 @Composable
 fun ExpressiveDropdownMenu(
@@ -22,31 +26,52 @@ fun ExpressiveDropdownMenu(
     actions: ImmutableList<DetailHeroMenuAction>,
     modifier: Modifier = Modifier,
     vibrant: Boolean = false,
+    secondaryActions: ImmutableList<DetailHeroMenuAction> = persistentListOf(),
 ) {
+    val groups = buildList {
+        if (actions.isNotEmpty()) add(actions)
+        if (secondaryActions.isNotEmpty()) add(secondaryActions)
+    }
+    if (groups.isEmpty()) return
+
+    val containerColor = if (vibrant) {
+        MenuDefaults.groupVibrantContainerColor
+    } else {
+        MenuDefaults.groupStandardContainerColor
+    }
+    val itemColors = if (vibrant) MenuDefaults.itemVibrantColors() else MenuDefaults.itemColors()
+
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
     ) {
-        DropdownMenuGroup(
-            shapes = MenuDefaults.groupShape(index = 0, count = 1),
-            containerColor = if (vibrant) {
-                MenuDefaults.groupVibrantContainerColor
-            } else {
-                MenuDefaults.groupStandardContainerColor
-            },
-        ) {
-            actions.forEachIndexed { index, action ->
-                DropdownMenuItem(
-                    onClick = {
-                        onDismissRequest()
-                        action.onClick()
-                    },
-                    text = { Text(action.label) },
-                    shape = MenuDefaults.itemShape(index = index, count = actions.size).shape,
-                    leadingIcon = { Icon(action.icon, contentDescription = null) },
-                    colors = if (vibrant) MenuDefaults.itemVibrantColors() else MenuDefaults.itemColors(),
-                )
+        groups.forEachIndexed { groupIndex, groupActions ->
+            if (groupIndex > 0) {
+                Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
+            }
+            DropdownMenuGroup(
+                shapes = MenuDefaults.groupShape(index = groupIndex, count = groups.size),
+                containerColor = containerColor,
+            ) {
+                groupActions.forEachIndexed { index, action ->
+                    DropdownMenuItem(
+                        onClick = {
+                            onDismissRequest()
+                            action.onClick()
+                        },
+                        text = { Text(action.label) },
+                        shape = MenuDefaults.itemShape(index = index, count = groupActions.size).shape,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(MenuDefaults.LeadingIconSize),
+                            )
+                        },
+                        colors = itemColors,
+                    )
+                }
             }
         }
     }

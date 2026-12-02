@@ -64,7 +64,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.hitarashi.multibox.presentation.components.rememberModalSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -418,7 +418,7 @@ fun AccountsScreen(
         if (showBotManagerSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showBotManagerSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Column(

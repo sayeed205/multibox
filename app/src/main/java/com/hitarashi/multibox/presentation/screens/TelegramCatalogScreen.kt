@@ -67,7 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.hitarashi.multibox.presentation.components.rememberModalSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -345,7 +345,7 @@ fun TelegramCatalogScreen(
     if (showChannelPicker && uiState.assignedMusicChannels.size > 1) {
         ModalBottomSheet(
             onDismissRequest = { showChannelPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
@@ -442,7 +442,7 @@ fun TelegramCatalogScreen(
     inspectedTrack?.let { track ->
         ModalBottomSheet(
             onDismissRequest = { inspectTrackId = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             TrackVariantsBottomSheetContent(

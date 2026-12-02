@@ -87,7 +87,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -860,7 +859,7 @@ private fun TelegramPhoneEntryContent(
     }
 
     if (showCountrySheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
         var searchQuery by remember { mutableStateOf("") }
         val filtered = remember(searchQuery) {
             val q = searchQuery.trim()
