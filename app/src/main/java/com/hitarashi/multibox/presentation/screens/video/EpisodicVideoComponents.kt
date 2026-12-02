@@ -106,6 +106,7 @@ import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.presentation.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
@@ -1165,9 +1166,20 @@ fun EpisodicEpisodeRow(
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall
             )
+            val bestVideo = remember(episode.videoStreams) {
+                episode.videoStreams.maxWithOrNull(
+                    compareBy<com.hitarashi.multibox.data.database.TelegramMediaStreamEntity> { it.height }
+                        .thenBy { it.fileSizeBytes }
+                )
+            }
             val metaParts = buildList {
                 formattedDate?.let(::add)
                 ep.runtimeMinutes?.takeIf { it > 0 }?.let { add("${it}min") }
+                bestVideo?.let { vid ->
+                    val sz = VideoCatalogRepository.formatStreamFileSize(vid.fileSizeBytes)
+                    val verSuffix = if (episode.videoStreams.size > 1) " (${episode.videoStreams.size})" else ""
+                    if (sz != null) add("$sz$verSuffix")
+                }
             }
             if (metaParts.isNotEmpty() || ratingText != null) {
                 Row(
@@ -1342,9 +1354,10 @@ fun EpisodicExtraRow(
             else -> "%d:%02d".format(sec / 60, sec % 60)
         }
     }
-    val specsText = remember(primaryVideo, extra.audioStreams, durationLabel) {
+    val specsText = remember(primaryVideo, extra.audioStreams, extra.subtitleStreams) {
         buildList {
             primaryVideo?.qualityLabel?.takeIf { it.isNotBlank() }?.let(::add)
+            primaryVideo?.let { VideoCatalogRepository.formatStreamFileSize(it.fileSizeBytes) }?.let(::add)
             if (extra.audioStreams.isNotEmpty()) {
                 val langs = extra.audioStreams.mapNotNull { it.lang?.uppercase() }.distinct()
                 if (langs.isNotEmpty()) add(langs.joinToString("/"))

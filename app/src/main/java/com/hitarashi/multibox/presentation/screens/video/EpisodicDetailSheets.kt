@@ -60,10 +60,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -129,11 +131,19 @@ private data class TrackDropdownOption(
     val label: String,
     val selected: Boolean,
     val supportingText: String? = null,
+    val sizeLabel: String? = null,
     val isSecondary: Boolean = false
 )
 
+private data class TrackSelectorRowSpec(
+    val label: String,
+    val icon: ImageVector,
+    val options: List<TrackDropdownOption>,
+    val onSelect: (String) -> Unit
+)
+
 /**
- * Video quality, audio track, and subtitle M3E dropdown selectors shared by the episode detail screen.
+ * Video quality, audio track, and subtitle M3E segmented dropdown selectors shared by detail screens (movies, shows, anime, and episodes).
  */
 @Composable
 fun EpisodicTrackSelectorsSection(
@@ -144,7 +154,6 @@ fun EpisodicTrackSelectorsSection(
     onSelectSubLang: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val videoStreams = remember(episode.videoStreams) {
         episode.videoStreams.distinctBy { it.telegramMessageId }
     }
@@ -156,60 +165,47 @@ fun EpisodicTrackSelectorsSection(
     }
     if (videoStreams.size <= 1 && audioStreams.size <= 1 && subStreams.isEmpty()) return
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    val rows = buildList {
         if (videoStreams.size > 1 && onSelectVideoQuality != null) {
             val videoOptions = videoStreams.map { stream ->
-                val metaParts = buildList {
-                    if (stream.height > 0 && !stream.qualityLabel.contains("${stream.height}p", ignoreCase = true)) {
-                        add("${stream.height}p")
-                    }
-                    if (stream.fileSizeBytes > 0L) {
-                        add(Formatter.formatShortFileSize(context, stream.fileSizeBytes))
-                    }
-                }
+                val spec = VideoCatalogRepository.presentVideoStream(stream)
                 TrackDropdownOption(
                     key = stream.qualityLabel,
-                    label = stream.qualityLabel,
+                    label = spec.primaryLabel,
                     selected = bundle?.videoStream?.telegramMessageId == stream.telegramMessageId,
-                    supportingText = metaParts.joinToString(" · ").takeIf { it.isNotEmpty() }
+                    supportingText = spec.supportingText,
+                    sizeLabel = spec.sizeLabel
                 )
             }
-            ExpressiveTrackDropdownRow(
-                label = "Video Version",
-                icon = Icons.Rounded.HighQuality,
-                options = videoOptions,
-                onSelect = onSelectVideoQuality
+            add(
+                TrackSelectorRowSpec(
+                    label = "Video Version",
+                    icon = Icons.Rounded.HighQuality,
+                    options = videoOptions,
+                    onSelect = onSelectVideoQuality
+                )
             )
         }
         if (audioStreams.size > 1) {
             val audioOptions = audioStreams.map { stream ->
-                val label = VideoCatalogRepository.formatAudioChipLabel(stream)
-                val isCommentary = VideoCatalogRepository.isCommentaryStream(stream)
-                val langHint = stream.lang
-                    ?.trim()
-                    ?.uppercase(Locale.ENGLISH)
-                    ?.takeIf { code -> code.isNotEmpty() && !label.contains(code, ignoreCase = true) }
+                val spec = VideoCatalogRepository.presentAudioStream(stream)
                 TrackDropdownOption(
                     key = VideoCatalogRepository.trackPreferenceKey(stream),
-                    label = label,
+                    label = spec.primaryLabel,
                     selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
                         (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang),
-                    supportingText = when {
-                        isCommentary -> "Commentary track"
-                        langHint != null -> langHint
-                        else -> null
-                    },
-                    isSecondary = isCommentary
+                    supportingText = spec.supportingText,
+                    sizeLabel = spec.sizeLabel,
+                    isSecondary = spec.isSecondary
                 )
             }
-            ExpressiveTrackDropdownRow(
-                label = "Audio Track",
-                icon = Icons.Rounded.Audiotrack,
-                options = audioOptions,
-                onSelect = onSelectAudioLang
+            add(
+                TrackSelectorRowSpec(
+                    label = "Audio Track",
+                    icon = Icons.Rounded.Audiotrack,
+                    options = audioOptions,
+                    onSelect = onSelectAudioLang
+                )
             )
         }
         if (subStreams.isNotEmpty()) {
@@ -223,33 +219,43 @@ fun EpisodicTrackSelectorsSection(
                     )
                 )
                 subStreams.forEach { stream ->
-                    val label = VideoCatalogRepository.formatSubtitleChipLabel(stream)
-                    val isCommentary = VideoCatalogRepository.isCommentaryStream(stream)
-                    val langHint = stream.lang
-                        ?.trim()
-                        ?.uppercase(Locale.ENGLISH)
-                        ?.takeIf { code -> code.isNotEmpty() && !label.contains(code, ignoreCase = true) }
+                    val spec = VideoCatalogRepository.presentSubtitleStream(stream)
                     add(
                         TrackDropdownOption(
                             key = VideoCatalogRepository.trackPreferenceKey(stream),
-                            label = label,
+                            label = spec.primaryLabel,
                             selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
                                 (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
-                            supportingText = when {
-                                isCommentary -> "Commentary track"
-                                langHint != null -> langHint
-                                else -> null
-                            },
-                            isSecondary = isCommentary
+                            supportingText = spec.supportingText,
+                            sizeLabel = spec.sizeLabel,
+                            isSecondary = spec.isSecondary
                         )
                     )
                 }
             }
+            add(
+                TrackSelectorRowSpec(
+                    label = "Subtitles",
+                    icon = Icons.Rounded.Subtitles,
+                    options = subOptions,
+                    onSelect = onSelectSubLang
+                )
+            )
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+    ) {
+        rows.forEachIndexed { index, row ->
             ExpressiveTrackDropdownRow(
-                label = "Subtitles",
-                icon = Icons.Rounded.Subtitles,
-                options = subOptions,
-                onSelect = onSelectSubLang
+                label = row.label,
+                icon = row.icon,
+                options = row.options,
+                index = index,
+                count = rows.size,
+                onSelect = row.onSelect
             )
         }
     }
@@ -260,6 +266,8 @@ private fun ExpressiveTrackDropdownRow(
     label: String,
     icon: ImageVector,
     options: List<TrackDropdownOption>,
+    index: Int,
+    count: Int,
     onSelect: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -281,53 +289,89 @@ private fun ExpressiveTrackDropdownRow(
             .fillMaxWidth()
             .onGloballyPositioned { anchorWidthPx = it.size.width }
     ) {
-        Surface(
+        SegmentedListItem(
+            selected = expanded,
             onClick = { expanded = true },
-            shape = CircleShape,
-            color = if (expanded) {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+            shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+            colors = ListItemDefaults.segmentedColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                overlineContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                selectedTrailingContentColor = MaterialTheme.colorScheme.primary
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            leadingContent = {
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.size(36.dp)
                 ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            overlineContent = {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            },
+            supportingContent = activeOption.supportingText?.let { supporting ->
+                {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = activeOption.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        text = supporting,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    activeOption.sizeLabel?.let { size ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Text(
+                                text = size,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            content = {
+                Text(
+                    text = activeOption.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        }
+        )
 
         DropdownMenuPopup(
             expanded = expanded,
@@ -392,12 +436,27 @@ private fun TrackDropdownOptionItems(
             selected = option.selected,
             onClick = { onOptionClick(option.key) },
             text = {
-                Text(
-                    text = option.label,
-                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = option.label,
+                        fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    option.sizeLabel?.let { size ->
+                        Text(
+                            text = size,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             },
             supportingText = option.supportingText?.let { subtitle ->
                 {
@@ -446,7 +505,6 @@ fun EpisodicDownloadOptionsSheet(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val initialScope = if (focusEpisode != null) DownloadScopeOption.SINGLE else DownloadScopeOption.SEASON_ALL
     var scope by remember { mutableStateOf(initialScope) }
 
@@ -552,12 +610,94 @@ fun EpisodicDownloadOptionsSheet(
 
             if (qualities.size > 1) {
                 Text("Stream Variant", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    qualities.forEach { q ->
-                        FilterChip(
-                            selected = chosenQuality == q,
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+                ) {
+                    qualities.forEachIndexed { index, q ->
+                        val selected = chosenQuality == q
+                        val sample = remember(targetEpisodes, q) {
+                            targetEpisodes.asSequence()
+                                .flatMap { it.videoStreams.asSequence() }
+                                .firstOrNull { it.qualityLabel == q }
+                        }
+                        val spec = sample?.let { VideoCatalogRepository.presentVideoStream(it) }
+                        val qBytes = remember(targetEpisodes, q) {
+                            targetEpisodes.sumOf { ep ->
+                                ep.videoStreams.firstOrNull { it.qualityLabel == q }?.fileSizeBytes ?: 0L
+                            }
+                        }
+                        val qSize = VideoCatalogRepository.formatStreamFileSize(qBytes)
+                        SegmentedListItem(
+                            selected = selected,
                             onClick = { chosenQuality = q },
-                            label = { Text(q) }
+                            shapes = ListItemDefaults.segmentedShapes(index = index, count = qualities.size),
+                            colors = ListItemDefaults.segmentedColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedSupportingContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                selectedTrailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            supportingContent = spec?.supportingText?.let { supporting ->
+                                {
+                                    Text(
+                                        text = supporting,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            trailingContent = if (qSize != null || selected) {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (qSize != null) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = qSize,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            content = {
+                                Text(
+                                    text = spec?.primaryLabel ?: q,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -565,15 +705,30 @@ fun EpisodicDownloadOptionsSheet(
 
             if (audioLangs.isNotEmpty()) {
                 Text("Audio Tracks", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     audioLangs.forEach { lang ->
                         val active = lang in chosenAudio
+                        val aBytes = remember(targetEpisodes, lang) {
+                            targetEpisodes.sumOf { ep ->
+                                ep.audioStreams.filter { it.lang?.lowercase() == lang }.sumOf { it.fileSizeBytes }
+                            }
+                        }
+                        val aSize = VideoCatalogRepository.formatStreamFileSize(aBytes)
+                        val labelText = if (aSize != null) "${lang.uppercase()} • $aSize" else lang.uppercase()
                         FilterChip(
                             selected = active,
                             onClick = {
                                 chosenAudio = if (active) chosenAudio - lang else chosenAudio + lang
                             },
-                            label = { Text(lang.uppercase()) }
+                            label = {
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                                )
+                            }
                         )
                     }
                 }
@@ -581,25 +736,38 @@ fun EpisodicDownloadOptionsSheet(
 
             if (subLangs.isNotEmpty()) {
                 Text("Subtitles", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     subLangs.forEach { lang ->
                         val active = lang in chosenSubs
+                        val sBytes = remember(targetEpisodes, lang) {
+                            targetEpisodes.sumOf { ep ->
+                                ep.subtitleStreams.filter { it.lang?.lowercase() == lang }.sumOf { it.fileSizeBytes }
+                            }
+                        }
+                        val sSize = VideoCatalogRepository.formatStreamFileSize(sBytes)
+                        val labelText = if (sSize != null) "${lang.uppercase()} • $sSize" else lang.uppercase()
                         FilterChip(
                             selected = active,
                             onClick = {
                                 chosenSubs = if (active) chosenSubs - lang else chosenSubs + lang
                             },
-                            label = { Text(lang.uppercase()) }
+                            label = {
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                                )
+                            }
                         )
                     }
                 }
             }
 
-            val sizeText = if (estimatedBytes > 0L) {
-                " • ${Formatter.formatShortFileSize(context, estimatedBytes)}"
-            } else {
-                ""
-            }
+            val sizeText = VideoCatalogRepository.formatStreamFileSize(estimatedBytes)
+                ?.let { " • $it" }
+                .orEmpty()
             Button(
                 onClick = {
                     onConfirmDownload(targetEpisodes, chosenQuality, chosenAudio, chosenSubs)

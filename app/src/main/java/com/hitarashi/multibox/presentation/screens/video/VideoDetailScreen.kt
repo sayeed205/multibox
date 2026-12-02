@@ -70,6 +70,7 @@ import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
@@ -372,15 +373,12 @@ fun VideoDetailScreen(
                                 } ?: "No stream linked"
 
                                 val primarySubLabel = uiState.primaryBundle?.let { bundle ->
-                                    buildList {
-                                        if (hasResume && minutesLeft != null && minutesLeft > 0) {
-                                            add("${minutesLeft}m left")
-                                        } else {
-                                            primaryEp?.episode?.runtimeMinutes?.let { add("${it}m") }
-                                        }
-                                        bundle.audioStream?.lang?.let { add(it.uppercase()) }
-                                        bundle.subtitleStream?.lang?.let { add("SUB:${it.uppercase()}") }
-                                    }.joinToString(" · ")
+                                    VideoCatalogRepository.formatWatchCtaSubtitle(
+                                        bundle = bundle,
+                                        runtimeMinutes = primaryEp?.episode?.runtimeMinutes,
+                                        remainingMinutes = minutesLeft,
+                                        hasResume = hasResume
+                                    )
                                 }
 
                                 ReefinPillCtaButton(
@@ -395,6 +393,16 @@ fun VideoDetailScreen(
 
                                 media.title.overview?.takeIf { it.isNotBlank() }?.let { overview ->
                                     EpisodicOverviewBox(text = overview, maxCollapsedLines = 3)
+                                }
+
+                                if (uiState.isMovie && primaryEp != null) {
+                                    EpisodicTrackSelectorsSection(
+                                        episode = primaryEp,
+                                        bundle = uiState.primaryBundle,
+                                        onSelectVideoQuality = { viewModel.selectVideoQuality(primaryEp, it) },
+                                        onSelectAudioLang = { viewModel.selectAudioLang(primaryEp, it) },
+                                        onSelectSubLang = { viewModel.selectSubLang(primaryEp, it) }
+                                    )
                                 }
                             }
                         }

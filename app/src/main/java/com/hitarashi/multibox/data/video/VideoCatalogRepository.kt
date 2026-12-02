@@ -77,6 +77,13 @@ data class ResolvedPlaybackBundle(
     val subtitleStream: TelegramMediaStreamEntity?
 )
 
+data class StreamTrackPresentation(
+    val primaryLabel: String,
+    val supportingText: String? = null,
+    val sizeLabel: String? = null,
+    val isSecondary: Boolean = false
+)
+
 data class MediaEpisodeGroup(
     val episode: MediaEpisodeEntity,
     val videoStreams: List<TelegramMediaStreamEntity>,
@@ -1442,6 +1449,129 @@ class VideoCatalogRepository @Inject constructor(
             } else {
                 stream.qualityLabel
             }
+        }
+
+        /** Human-readable binary file size matching Telegram's MiB/GiB display (e.g. `2.62 GB`, `145 MB`). */
+        fun formatStreamFileSize(bytes: Long): String? {
+            if (bytes <= 0L) return null
+            val kib = 1024.0
+            val mib = kib * 1024.0
+            val gib = mib * 1024.0
+            return when {
+                bytes >= gib -> String.format(Locale.US, "%.2f GB", bytes / gib)
+                bytes >= 100.0 * mib -> String.format(Locale.US, "%.0f MB", bytes / mib)
+                bytes >= mib -> String.format(Locale.US, "%.1f MB", bytes / mib)
+                bytes >= kib -> String.format(Locale.US, "%.0f KB", bytes / kib)
+                else -> "$bytes B"
+            }
+        }
+
+        private fun estimateBitrateLabel(bytes: Long, durationSec: Int): String? {
+            if (bytes <= 0L || durationSec <= 0) return null
+            val bps = (bytes * 8.0) / durationSec
+            return when {
+                bps >= 1_000_000.0 -> String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+                bps >= 1_000.0 -> String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
+                else -> null
+            }
+        }
+
+        fun presentVideoStream(stream: TelegramMediaStreamEntity): StreamTrackPresentation {
+            val parts = stream.qualityLabel.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+            val resolutionPart = parts.firstOrNull { Regex("""\d{3,4}p|4k|uhd""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                ?: stream.height.takeIf { it > 0 }?.let { "${it}p" }
+            val remaining = parts.filter { it != resolutionPart }
+            val primaryParts = buildList {
+                resolutionPart?.let(::add)
+                if (remaining.isNotEmpty()) {
+                    add(remaining.first())
+                } else if (resolutionPart == null) {
+                    add(stream.qualityLabel.ifBlank { "Video" })
+                }
+            }
+            val groupParts = remaining.drop(1)
+            val supporting = buildList {
+                groupParts.forEach(::add)
+                if (stream.width > 0 && stream.height > 0) {
+                    add("${stream.width}×${stream.height}")
+                }
+                estimateBitrateLabel(stream.fileSizeBytes, stream.durationSec)?.let(::add)
+            }.joinToString(" • ").takeIf { it.isNotEmpty() }
+
+            return StreamTrackPresentation(
+                primaryLabel = primaryParts.joinToString(" · "),
+                supportingText = supporting,
+                sizeLabel = formatStreamFileSize(stream.fileSizeBytes)
+            )
+        }
+
+        fun presentAudioStream(stream: TelegramMediaStreamEntity): StreamTrackPresentation {
+            val label = formatAudioChipLabel(stream)
+            val isCommentary = isCommentaryStream(stream)
+            val langHint = stream.lang
+                ?.trim()
+                ?.uppercase(Locale.ENGLISH)
+                ?.takeIf { code -> code.isNotEmpty() && code != "UND" && !label.contains(code, ignoreCase = true) }
+            val bitrate = estimateBitrateLabel(stream.fileSizeBytes, stream.durationSec)
+            val supporting = buildList {
+                if (isCommentary) add("Commentary track")
+                langHint?.let(::add)
+                bitrate?.let(::add)
+            }.joinToString(" • ").takeIf { it.isNotEmpty() }
+
+            return StreamTrackPresentation(
+                primaryLabel = label,
+                supportingText = supporting,
+                sizeLabel = formatStreamFileSize(stream.fileSizeBytes),
+                isSecondary = isCommentary
+            )
+        }
+
+        fun presentSubtitleStream(stream: TelegramMediaStreamEntity): StreamTrackPresentation {
+            val label = formatSubtitleChipLabel(stream)
+            val isCommentary = isCommentaryStream(stream)
+            val isForced = stream.qualityLabel.contains("forced", ignoreCase = true) ||
+                stream.fileName.contains("forced", ignoreCase = true)
+            val isSdh = isHearingImpairedLabel(stream.qualityLabel) || isHearingImpairedLabel(stream.fontTitle)
+            val langHint = stream.lang
+                ?.trim()
+                ?.uppercase(Locale.ENGLISH)
+                ?.takeIf { code -> code.isNotEmpty() && code != "UND" && !label.contains(code, ignoreCase = true) }
+            val supporting = buildList {
+                if (isCommentary) add("Commentary")
+                if (isForced) add("Forced")
+                if (isSdh && !label.contains("SDH", ignoreCase = true)) add("SDH")
+                langHint?.let(::add)
+            }.joinToString(" • ").takeIf { it.isNotEmpty() }
+
+            return StreamTrackPresentation(
+                primaryLabel = label,
+                supportingText = supporting,
+                sizeLabel = formatStreamFileSize(stream.fileSizeBytes),
+                isSecondary = isCommentary
+            )
+        }
+
+        fun formatWatchCtaSubtitle(
+            bundle: ResolvedPlaybackBundle,
+            runtimeMinutes: Int?,
+            remainingMinutes: Long?,
+            hasResume: Boolean
+        ): String {
+            return buildList {
+                if (hasResume && remainingMinutes != null && remainingMinutes > 0L) {
+                    add("${remainingMinutes}m left")
+                } else {
+                    runtimeMinutes?.let { add("${it}m") }
+                }
+                val videoSpec = presentVideoStream(bundle.videoStream)
+                val qualityText = listOfNotNull(videoSpec.primaryLabel, videoSpec.sizeLabel)
+                    .joinToString(" • ")
+                    .takeIf { it.isNotBlank() }
+                qualityText?.let(::add)
+                bundle.audioStream?.lang?.let { add(it.uppercase(Locale.ENGLISH)) }
+                bundle.subtitleStream?.lang?.let { add("SUB:${it.uppercase(Locale.ENGLISH)}") }
+            }.joinToString(" · ")
         }
 
         fun resolvePlaybackBundleSync(

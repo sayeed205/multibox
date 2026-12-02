@@ -1058,4 +1058,97 @@ class VideoCatalogRepositoryTest {
         assertThat(hydratedCut.metadataFetchedAt).isGreaterThan(0L)
     }
 
+    @Test
+    fun `stream presentation formats binary sizes, video specs, commentary badges, and watch CTA subtitle`() {
+        assertThat(VideoCatalogRepository.formatStreamFileSize(0L)).isNull()
+        assertThat(VideoCatalogRepository.formatStreamFileSize(95_000L)).isEqualTo("93 KB")
+        assertThat(VideoCatalogRepository.formatStreamFileSize(25L * 1024 * 1024)).isEqualTo("25.0 MB")
+        assertThat(VideoCatalogRepository.formatStreamFileSize(394L * 1024 * 1024)).isEqualTo("394 MB")
+        assertThat(VideoCatalogRepository.formatStreamFileSize(2_814_311_644L)).isEqualTo("2.62 GB")
+
+        val video = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:movie:559969|movie",
+            titleKey = "tmdb:movie:559969",
+            mediaType = "movie",
+            seasonNumber = 0,
+            episodeNumber = 0,
+            kind = "video",
+            telegramChatId = -1001L,
+            telegramMessageId = 18L,
+            fileId = 1,
+            uniqueFileId = "v18",
+            fileName = "El.Camino.nAV1gator.mkv",
+            fileSizeBytes = 2_814_311_644L,
+            durationSec = 7338,
+            width = 1920,
+            height = 1080,
+            qualityLabel = "1080p · AV1 10-bit · nAV1gator"
+        )
+        val audio = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:movie:559969|movie",
+            titleKey = "tmdb:movie:559969",
+            mediaType = "movie",
+            seasonNumber = 0,
+            episodeNumber = 0,
+            kind = "audio",
+            lang = "eng",
+            telegramChatId = -1002L,
+            telegramMessageId = 44L,
+            fileId = 2,
+            uniqueFileId = "a44",
+            fileName = "El.Camino.eng.opus",
+            fileSizeBytes = 152_000_000L,
+            durationSec = 7338,
+            qualityLabel = "ENG · Opus 5.1 · nAV1gator"
+        )
+        val commentarySub = TelegramMediaStreamEntity(
+            episodeKey = "tmdb:movie:559969|movie",
+            titleKey = "tmdb:movie:559969",
+            mediaType = "movie",
+            seasonNumber = 0,
+            episodeNumber = 0,
+            kind = "subtitle",
+            lang = "eng",
+            fontTitle = "nAV1gator",
+            telegramChatId = -1003L,
+            telegramMessageId = 132L,
+            fileId = 3,
+            uniqueFileId = "s132",
+            fileName = "El.Camino.Commentary.SDH.mks",
+            fileSizeBytes = 26_100_000L,
+            qualityLabel = "ENG · Commentary"
+        )
+
+        val videoSpec = VideoCatalogRepository.presentVideoStream(video)
+        assertThat(videoSpec.primaryLabel).isEqualTo("1080p · AV1 10-bit")
+        assertThat(videoSpec.sizeLabel).isEqualTo("2.62 GB")
+        assertThat(videoSpec.supportingText).contains("nAV1gator")
+        assertThat(videoSpec.supportingText).contains("1920×1080")
+        assertThat(videoSpec.supportingText).contains("Mbps")
+
+        val audioSpec = VideoCatalogRepository.presentAudioStream(audio)
+        assertThat(audioSpec.primaryLabel).isEqualTo("ENG · Opus 5.1 · nAV1gator")
+        assertThat(audioSpec.sizeLabel).isEqualTo("145 MB")
+        assertThat(audioSpec.supportingText).contains("kbps")
+        assertThat(audioSpec.isSecondary).isFalse()
+
+        val subSpec = VideoCatalogRepository.presentSubtitleStream(commentarySub)
+        assertThat(subSpec.primaryLabel).isEqualTo("nAV1gator · ENG · Commentary")
+        assertThat(subSpec.sizeLabel).isEqualTo("24.9 MB")
+        assertThat(subSpec.supportingText).contains("Commentary")
+        assertThat(subSpec.isSecondary).isTrue()
+
+        val ctaSubtitle = VideoCatalogRepository.formatWatchCtaSubtitle(
+            bundle = ResolvedPlaybackBundle(
+                episodeKey = video.episodeKey,
+                videoStream = video,
+                audioStream = audio,
+                subtitleStream = commentarySub
+            ),
+            runtimeMinutes = 122,
+            remainingMinutes = null,
+            hasResume = false
+        )
+        assertThat(ctaSubtitle).isEqualTo("122m · 1080p · AV1 10-bit • 2.62 GB · ENG · SUB:ENG")
+    }
 }

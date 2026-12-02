@@ -52,21 +52,23 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Speed
-import com.hitarashi.multibox.core.model.media.MediaSegment
-import com.hitarashi.multibox.core.model.media.MediaSegmentKind
-import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
-import java.util.Date
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.hitarashi.multibox.core.model.media.MediaSegment
+import com.hitarashi.multibox.core.model.media.MediaSegmentKind
+import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.presentation.components.rememberModalSheetState
+import java.util.Date
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -387,22 +389,32 @@ fun VideoQualityPickerSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            PickerSheetHeader(
+                icon = Icons.Rounded.HighQuality,
+                title = "Video Quality",
+                countLabel = "${streams.size} ${if (streams.size == 1) "source" else "sources"}"
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
             ) {
-                Icon(Icons.Rounded.HighQuality, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Video Quality", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-            streams.forEach { stream ->
-                val selected = stream.telegramMessageId == activeMessageId
-                SheetOptionRow(
-                    label = stream.qualityLabel,
-                    selected = selected,
-                    onClick = { onSelectQuality(stream) }
-                )
+                itemsIndexed(streams, key = { idx, s -> "${s.telegramMessageId}_$idx" }) { index, stream ->
+                    val selected = stream.telegramMessageId == activeMessageId
+                    val spec = VideoCatalogRepository.presentVideoStream(stream)
+                    SegmentedSheetOptionRow(
+                        label = spec.primaryLabel,
+                        supportingText = spec.supportingText,
+                        sizeLabel = spec.sizeLabel,
+                        selected = selected,
+                        index = index,
+                        count = streams.size,
+                        onClick = { onSelectQuality(stream) }
+                    )
+                }
             }
         }
     }
@@ -480,13 +492,11 @@ fun VideoAudioPickerSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Rounded.Audiotrack, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Audio Track", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+            PickerSheetHeader(
+                icon = Icons.Rounded.Audiotrack,
+                title = "Audio Track",
+                countLabel = "${streams.size} ${if (streams.size == 1) "track" else "tracks"}"
+            )
             if (streams.isEmpty()) {
                 Text(
                     text = "No audio tracks available",
@@ -494,18 +504,66 @@ fun VideoAudioPickerSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val primaryTracks = remember(streams) {
+                    streams.filterNot { VideoCatalogRepository.isCommentaryStream(it) }
+                }
+                val commentaryTracks = remember(streams) {
+                    streams.filter { VideoCatalogRepository.isCommentaryStream(it) }
+                }
+                val hasSplitGroups = primaryTracks.isNotEmpty() && commentaryTracks.isNotEmpty()
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
                 ) {
-                    itemsIndexed(streams) { _, stream ->
-                        SheetOptionRow(
-                            label = VideoCatalogRepository.formatAudioChipLabel(stream),
-                            selected = stream.telegramMessageId == activeMessageId,
-                            onClick = { onSelectAudio(stream) }
-                        )
+                    if (hasSplitGroups) {
+                        itemsIndexed(primaryTracks, key = { idx, s -> "p_${s.telegramMessageId}_$idx" }) { index, stream ->
+                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            SegmentedSheetOptionRow(
+                                label = spec.primaryLabel,
+                                supportingText = spec.supportingText,
+                                sizeLabel = spec.sizeLabel,
+                                selected = stream.telegramMessageId == activeMessageId,
+                                index = index,
+                                count = primaryTracks.size,
+                                onClick = { onSelectAudio(stream) }
+                            )
+                        }
+                        item(key = "audio_commentary_header") {
+                            Text(
+                                text = "Commentary",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp)
+                            )
+                        }
+                        itemsIndexed(commentaryTracks, key = { idx, s -> "c_${s.telegramMessageId}_$idx" }) { index, stream ->
+                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            SegmentedSheetOptionRow(
+                                label = spec.primaryLabel,
+                                supportingText = spec.supportingText,
+                                sizeLabel = spec.sizeLabel,
+                                selected = stream.telegramMessageId == activeMessageId,
+                                index = index,
+                                count = commentaryTracks.size,
+                                onClick = { onSelectAudio(stream) }
+                            )
+                        }
+                    } else {
+                        itemsIndexed(streams, key = { idx, s -> "a_${s.telegramMessageId}_$idx" }) { index, stream ->
+                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            SegmentedSheetOptionRow(
+                                label = spec.primaryLabel,
+                                supportingText = spec.supportingText,
+                                sizeLabel = spec.sizeLabel,
+                                selected = stream.telegramMessageId == activeMessageId,
+                                index = index,
+                                count = streams.size,
+                                onClick = { onSelectAudio(stream) }
+                            )
+                        }
                     }
                 }
             }
@@ -594,41 +652,67 @@ fun VideoSubtitlePickerSheet(
             val activeSource = subtitleSources.firstOrNull { it.telegramMessageId == activeSourceMessageId }
                 ?: subtitleSources.firstOrNull()
             if (isMultiTrackContainer && activeSource != null && activeSource.qualityLabel.isNotBlank()) {
-                Text(
-                    text = activeSource.qualityLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val activeSize = VideoCatalogRepository.formatStreamFileSize(activeSource.fileSizeBytes)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = activeSource.qualityLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (activeSize != null) {
+                        SizeBadgePill(text = activeSize, selected = false)
+                    }
+                }
             }
 
+            val listCount = when {
+                isMultiTrackContainer && activeSourceMessageId != null -> 1 + embeddedTracks.size
+                subtitleSources.isNotEmpty() -> 1 + subtitleSources.size
+                else -> 1
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 260.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
             ) {
-                item {
-                    SheetOptionRow(
+                item(key = "sub_off") {
+                    SegmentedSheetOptionRow(
                         label = "Off",
+                        supportingText = "Disable subtitles",
                         selected = !subEnabled,
+                        index = 0,
+                        count = listCount,
                         onClick = onDisableSubtitles
                     )
                 }
                 if (isMultiTrackContainer && activeSourceMessageId != null) {
-                    itemsIndexed(embeddedTracks) { _, track ->
-                        SheetOptionRow(
+                    itemsIndexed(embeddedTracks, key = { idx, t -> "emb_${t.trackIndex}_$idx" }) { index, track ->
+                        SegmentedSheetOptionRow(
                             label = track.label,
                             selected = track.isSelected,
+                            index = index + 1,
+                            count = listCount,
                             onClick = { onSelectEmbeddedTrack(track) }
                         )
                     }
                 } else if (subtitleSources.isNotEmpty()) {
-                    itemsIndexed(subtitleSources) { _, src ->
-                        SheetOptionRow(
-                            label = VideoCatalogRepository.formatSubtitleChipLabel(src),
+                    itemsIndexed(subtitleSources, key = { idx, s -> "sub_${s.telegramMessageId}_$idx" }) { index, src ->
+                        val spec = VideoCatalogRepository.presentSubtitleStream(src)
+                        SegmentedSheetOptionRow(
+                            label = spec.primaryLabel,
+                            supportingText = spec.supportingText,
+                            sizeLabel = spec.sizeLabel,
                             selected = src.telegramMessageId == activeSourceMessageId && subEnabled,
+                            index = index + 1,
+                            count = listCount,
                             onClick = { onSelectSource(src) }
                         )
                     }
@@ -639,48 +723,134 @@ fun VideoSubtitlePickerSheet(
 }
 
 @Composable
-private fun SheetOptionRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
+private fun PickerSheetHeader(
+    icon: ImageVector,
+    title: String,
+    countLabel: String
 ) {
-    Surface(
-        shape = AbsoluteSmoothCornerShape(14.dp, 60),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest
+        ) {
+            Text(
+                text = countLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SizeBadgePill(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun SegmentedSheetOptionRow(
+    label: String,
+    selected: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+    supportingText: String? = null,
+    sizeLabel: String? = null
+) {
+    SegmentedListItem(
+        selected = selected,
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedSupportingContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+            selectedTrailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        supportingContent = supportingText?.takeIf { it.isNotBlank() }?.let { supporting ->
+            {
+                Text(
+                    text = supporting,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        trailingContent = if (!sizeLabel.isNullOrBlank() || selected) {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!sizeLabel.isNullOrBlank()) {
+                        SizeBadgePill(text = sizeLabel, selected = selected)
+                    }
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Done,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        },
+        modifier = Modifier.fillMaxWidth(),
+        content = {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                overflow = TextOverflow.Ellipsis
             )
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Done,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
         }
-    }
+    )
 }
 
 fun friendlySubPackName(stream: TelegramMediaStreamEntity): String {
@@ -911,26 +1081,23 @@ fun VideoChaptersSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
             ) {
                 itemsIndexed(chapters) { index, chapter ->
                     val selected = chapter == activeChapter
-                    Surface(
-                        shape = AbsoluteSmoothCornerShape(14.dp, 60),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectChapter(chapter) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                    SegmentedListItem(
+                        selected = selected,
+                        onClick = { onSelectChapter(chapter) },
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = chapters.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = {
                             Surface(
                                 shape = CircleShape,
                                 color = if (selected) {
@@ -941,7 +1108,7 @@ fun VideoChaptersSheet(
                             ) {
                                 Text(
                                     text = formatVideoDuration(chapter.startTimeMs),
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (selected) {
                                         MaterialTheme.colorScheme.onPrimary
@@ -951,28 +1118,29 @@ fun VideoChaptersSheet(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
+                        },
+                        trailingContent = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Done,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        content = {
                             Text(
                                 text = chapter.title.ifBlank { "Chapter ${index + 1}" },
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                overflow = TextOverflow.Ellipsis
                             )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Done,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
                         }
-                    }
+                    )
                 }
             }
         }
