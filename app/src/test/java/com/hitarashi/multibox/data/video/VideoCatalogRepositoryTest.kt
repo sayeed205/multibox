@@ -18,7 +18,9 @@ import com.hitarashi.multibox.core.model.media.PersonProfile
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.database.MediaCreditsCacheEntity
 import io.mockk.coVerify
+import com.hitarashi.multibox.presentation.screens.video.formatContinueSubLine
 import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
+import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
@@ -32,6 +34,7 @@ import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.MediaTitleWithEpisodesRelation
 import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
+import com.hitarashi.multibox.data.database.PersonProfileCacheEntity
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import kotlinx.coroutines.flow.first
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
@@ -841,5 +844,151 @@ class VideoCatalogRepositoryTest {
         val profile = repo.loadPersonProfile("trakt:297737")!!
         assertThat(profile.credits[0].matchedLibraryTitleKey).isEqualTo("tmdb:tv:1396")
         assertThat(profile.credits[1].matchedLibraryTitleKey).isNull()
+    }
+
+    @Test
+    fun `ensurePersonProfileLoaded serves fresh Room and memory cache without network refetch`() = runTest {
+        val now = System.currentTimeMillis()
+        val cachedProfile = PersonProfile(
+            personKey = "trakt:297737",
+            ids = MediaPersonIds(trakt = "297737"),
+            name = "Bryan Cranston",
+            credits = listOf(
+                PersonCreditEntry(
+                    title = "Breaking Bad",
+                    mediaType = VideoMediaType.SHOW,
+                    ids = MediaExternalIds(tmdb = "1396"),
+                    roleOrJob = "Walter White",
+                    isCrew = false
+                )
+            )
+        )
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val creditsClient = mockk<MediaCreditsClient>(relaxed = true)
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        coEvery { dao.getPersonProfileCache("trakt:297737") } returns PersonProfileCacheEntity(
+            personKey = "trakt:297737",
+            profileJson = PersonProfile.encode(cachedProfile),
+            fetchedAt = now - 60_000L
+        )
+        coEvery { dao.getLatestTitleUpdatedAt() } returns (now - 120_000L)
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true),
+            creditsClient = creditsClient
+        )
+
+        val first = repo.ensurePersonProfileLoaded("trakt:297737")!!
+        val second = repo.ensurePersonProfileLoaded("trakt:297737")!!
+        val snapshot = repo.getCachedPersonProfileSnapshot("trakt:297737")
+
+        assertThat(first.name).isEqualTo("Bryan Cranston")
+        assertThat(second).isEqualTo(first)
+        assertThat(snapshot).isEqualTo(cachedProfile)
+        coVerify(exactly = 1) { dao.getPersonProfileCache("trakt:297737") }
+        coVerify(exactly = 0) { creditsClient.getPersonProfile(any(), any()) }
+    }
+
+    @Test
+    fun `ensurePersonProfileLoaded revalidates when library item is newer than cache and keeps fallback on failure`() = runTest {
+        val now = System.currentTimeMillis()
+        val oldProfile = PersonProfile(
+            personKey = "trakt:297737",
+            ids = MediaPersonIds(trakt = "297737"),
+            name = "Bryan Cranston"
+        )
+        val freshProfile = oldProfile.copy(biography = "Updated bio after new release")
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val creditsClient = mockk<MediaCreditsClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        coEvery { dao.getPersonProfileCache("trakt:297737") } returns PersonProfileCacheEntity(
+            personKey = "trakt:297737",
+            profileJson = PersonProfile.encode(oldProfile),
+            fetchedAt = now - 60_000L
+        )
+        coEvery { dao.getLatestTitleUpdatedAt() } returns now
+        coEvery { creditsClient.getPersonProfile("trakt:297737", null) } returnsMany listOf(
+            Result.failure(IllegalStateException("network timeout")),
+            Result.success(freshProfile)
+        )
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            tokenStore = mockk(relaxed = true),
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true),
+            creditsClient = creditsClient
+        )
+
+        val fallback = repo.ensurePersonProfileLoaded("trakt:297737")!!
+        assertThat(fallback).isEqualTo(oldProfile)
+
+        val revalidated = repo.ensurePersonProfileLoaded("trakt:297737")!!
+        assertThat(revalidated.biography).isEqualTo("Updated bio after new release")
+        assertThat(repo.getCachedPersonProfileSnapshot("trakt:297737")?.biography)
+            .isEqualTo("Updated bio after new release")
+        coVerify(exactly = 1) { dao.upsertPersonProfileCache(any()) }
+    }
+
+    @Test
+    fun `formatContinueSubLine shows SxEy for episodic continue watching and year for movies`() {
+        val showEntry = ContinueWatchingEntry(
+            title = MediaTitleWithStreams(
+                title = MediaTitleEntity(
+                    titleKey = "tmdb:tv:1396",
+                    mediaType = VideoMediaType.SHOW.wireValue,
+                    title = "Breaking Bad",
+                    releaseYear = 2008,
+                    rating = 9.5f
+                ),
+                genres = emptyList(),
+                episodes = emptyList(),
+                latestProgress = null
+            ),
+            episode = MediaEpisodeGroup(
+                episode = MediaEpisodeEntity(
+                    episodeKey = "tmdb:tv:1396:s1e1",
+                    titleKey = "tmdb:tv:1396",
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    episodeTitle = "Pilot"
+                ),
+                videoStreams = emptyList(),
+                audioStreams = emptyList(),
+                subtitleStreams = emptyList(),
+                progress = null
+            ),
+            progressFraction = 0.45f,
+            remainingMinutes = 30
+        )
+        val movieEntry = showEntry.copy(
+            title = showEntry.title.copy(
+                title = showEntry.title.title.copy(
+                    titleKey = "tmdb:movie:693134",
+                    mediaType = VideoMediaType.MOVIE.wireValue,
+                    title = "Dune: Part Two",
+                    releaseYear = 2024,
+                    rating = 8.4f
+                )
+            )
+        )
+
+        assertThat(formatContinueSubLine(showEntry, showProgressOnly = true))
+            .isEqualTo("S1E1 · ★ 9.5 · 30m left")
+        assertThat(formatContinueSubLine(showEntry, showProgressOnly = false))
+            .isEqualTo("S1E1 · Pilot")
+        assertThat(formatContinueSubLine(movieEntry, showProgressOnly = true))
+            .isEqualTo("2024 · ★ 8.4 · 30m left")
     }
 }

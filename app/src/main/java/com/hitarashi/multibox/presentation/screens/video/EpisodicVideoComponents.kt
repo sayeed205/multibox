@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
+import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
@@ -459,7 +460,6 @@ fun EpisodicContinueRail(
                 Column(
                     modifier = Modifier
                         .width(216.dp)
-                        .clip(AbsoluteSmoothCornerShape(16.dp, 60))
                         .clickable { onEntryClick(entry) },
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -507,23 +507,11 @@ fun EpisodicContinueRail(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    val subLine = if (showProgressOnly) {
-                        buildList {
-                            entry.title.title.releaseYear?.let { add(it.toString()) }
-                            entry.title.title.rating?.let { add("★ %.1f".format(it)) }
-                            entry.remainingMinutes?.takeIf { it > 0 }?.let { add("${it}m left") }
-                        }.joinToString(" · ")
-                    } else {
-                        "S%d:E%d - %s".format(
-                            ep.seasonNumber,
-                            ep.episodeNumber,
-                            ep.episodeTitle ?: "Episode ${ep.episodeNumber}"
-                        )
-                    }
+                    val subLine = formatContinueSubLine(entry, showProgressOnly)
                     if (subLine.isNotEmpty()) {
                         Text(
                             text = subLine,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -532,6 +520,35 @@ fun EpisodicContinueRail(
                 }
             }
         }
+    }
+}
+
+internal fun formatContinueSubLine(
+    entry: ContinueWatchingEntry,
+    showProgressOnly: Boolean
+): String {
+    val ep = entry.episode.episode
+    val isMovie = entry.title.title.mediaType == VideoMediaType.MOVIE.wireValue
+    val episodeCode = when {
+        isMovie -> null
+        ep.isExtra -> "Extra"
+        ep.episodeNumber > 0 && ep.seasonNumber > 0 -> "S%dE%d".format(ep.seasonNumber, ep.episodeNumber)
+        ep.episodeNumber > 0 -> "E%d".format(ep.episodeNumber)
+        else -> null
+    }
+    return if (showProgressOnly) {
+        buildList {
+            if (episodeCode != null) {
+                add(episodeCode)
+            } else {
+                entry.title.title.releaseYear?.let { add(it.toString()) }
+            }
+            entry.title.title.rating?.let { add("★ %.1f".format(it)) }
+            entry.remainingMinutes?.takeIf { it > 0 }?.let { add("${it}m left") }
+        }.joinToString(" · ")
+    } else {
+        val codePrefix = episodeCode ?: "S%dE%d".format(ep.seasonNumber, ep.episodeNumber)
+        "$codePrefix · ${ep.episodeTitle ?: "Episode ${ep.episodeNumber}"}"
     }
 }
 
