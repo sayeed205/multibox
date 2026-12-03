@@ -48,7 +48,7 @@ internal val SettingsCategory.iconTone: SettingsIconTone
         SettingsCategory.APPEARANCE -> SettingsIconTone.TERTIARY
         SettingsCategory.PLAYBACK -> SettingsIconTone.SECONDARY
         SettingsCategory.VIDEO_PLAYBACK -> SettingsIconTone.PRIMARY
-        SettingsCategory.COMICS_READER -> SettingsIconTone.PRIMARY
+        SettingsCategory.READINGS_READER -> SettingsIconTone.PRIMARY
         SettingsCategory.BEHAVIOR -> SettingsIconTone.PRIMARY
         SettingsCategory.BACKUP_RESTORE -> SettingsIconTone.TERTIARY
         SettingsCategory.DEVELOPER -> SettingsIconTone.SECONDARY
@@ -155,8 +155,8 @@ internal fun settingsEntriesFor(
             MainSettingsEntry.Category(SettingsCategory.VIDEO_PLAYBACK)
         ) + shared
 
-        AppExperience.COMICS -> listOf(
-            MainSettingsEntry.Category(SettingsCategory.COMICS_READER)
+        AppExperience.READINGS -> listOf(
+            MainSettingsEntry.Category(SettingsCategory.READINGS_READER)
         ) + shared
     }
 }

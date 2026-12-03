@@ -117,7 +117,7 @@
     <string name="tab_albums">ALBUMS</string>
     <string name="tab_artists">ARTISTS</string>
     <string name="setup_all_set_title">You\'re all set!</string>
-    <string name="setup_all_set_body">Music, movies, shows, and comics — all ready in one place.</string>
+    <string name="setup_all_set_body">Music, movies, shows, and readings — all ready in one place.</string>
     <string name="setup_finish_media_title">Media &amp; Notifications Ready</string>
     <string name="setup_finish_media_subtitle">Local audio, video, and playback controls active</string>
     <string name="setup_finish_telegram_title">Telegram Channels</string>
@@ -163,8 +163,8 @@
     <string name="setup_media_audio_subtitle">Local songs, albums &amp; tags</string>
     <string name="setup_media_video_title">Movies &amp; Shows</string>
     <string name="setup_media_video_subtitle">Videos &amp; offline episodes</string>
-    <string name="setup_media_comics_title">Comics</string>
-    <string name="setup_media_comics_subtitle">CBZ, CBR &amp; PDF via folders</string>
+    <string name="setup_media_readings_title">Readings</string>
+    <string name="setup_media_readings_subtitle">Manga, comics, novels &amp; CBZ</string>
     <string name="setup_media_allow_cta">Allow Audio &amp; Video</string>
     <string name="setup_media_open_settings">Open Settings</string>
     <string name="setup_media_all_allowed">Audio &amp; Video Allowed</string>
@@ -200,7 +200,7 @@
     <string name="setup_battery_playback_title">Uninterrupted Playback</string>
     <string name="setup_battery_playback_subtitle">No sudden stops when switching apps or locking</string>
     <string name="setup_battery_sync_title">Background Telegram Sync</string>
-    <string name="setup_battery_sync_subtitle">Finish offline movies, comics &amp; audio reliably</string>
+    <string name="setup_battery_sync_subtitle">Finish offline movies, readings &amp; audio reliably</string>
     <string name="setup_disable_battery_optimization">Disable Optimization</string>
     <string name="setup_battery_unrestricted_cta">Unrestricted</string>
     <string name="setup_grant_permission_generic">Grant Permission</string>
@@ -403,14 +403,14 @@
     <string name="space_shows_subtitle">Shows, seasons &amp; Up Next</string>
     <string name="space_anime_title">Anime</string>
     <string name="space_anime_subtitle">Sub, dub &amp; seasonal tracker</string>
-    <string name="space_comics_title">Comics</string>
-    <string name="space_comics_subtitle">Manga, comics &amp; issues</string>
+    <string name="space_readings_title">Readings</string>
+    <string name="space_readings_subtitle">Manga, comics, webtoons &amp; novels</string>
     <string name="space_stats_subtitle">Listening insights, top artists &amp; recaps</string>
     <string name="space_bookmarks_subtitle">Saved timestamps &amp; spoken-word markers</string>
     <string name="settings_context_prefix">Settings for %1$s</string>
     <string name="settings_show_all_spaces">All Settings</string>
     <string name="settings_category_video_title">Video &amp; Streaming</string>
     <string name="settings_category_video_subtitle">Quality, audio tracks, subtitles &amp; auto-play</string>
-    <string name="settings_category_comics_title">Comics &amp; Reader</string>
-    <string name="settings_category_comics_subtitle">Reading direction, page fit &amp; offline cache</string>
+    <string name="settings_category_readings_title">Readings &amp; Reader</string>
+    <string name="settings_category_readings_subtitle">Reading direction, page fit &amp; offline cache</string>
 </resources>

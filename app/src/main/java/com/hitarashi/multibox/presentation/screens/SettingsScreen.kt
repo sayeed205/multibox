@@ -306,7 +306,7 @@ fun SettingsScreen(
                     com.hitarashi.multibox.data.preferences.AppExperience.MOVIES -> stringResource(R.string.space_movies_title)
                     com.hitarashi.multibox.data.preferences.AppExperience.SHOWS -> stringResource(R.string.space_shows_title)
                     com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> stringResource(R.string.space_anime_title)
-                    com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> stringResource(R.string.space_comics_title)
+                    com.hitarashi.multibox.data.preferences.AppExperience.READINGS -> stringResource(R.string.space_readings_title)
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

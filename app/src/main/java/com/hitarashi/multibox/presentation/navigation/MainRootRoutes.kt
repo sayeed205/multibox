@@ -8,7 +8,7 @@ internal fun isMainRootRoute(route: String?): Boolean = when (route) {
     Screen.WatchSearch.route,
     Screen.WatchLibrary.route,
     Screen.MoviesHome.route,
-    Screen.ComicsHome.route -> true
+    Screen.ReadingsHome.route -> true
     else -> false
 }
 

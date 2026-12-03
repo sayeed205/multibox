@@ -14,7 +14,7 @@ enum class AppExperience(
     MOVIES(id = "movies", mediaFilter = VideoMediaType.MOVIE),
     SHOWS(id = "shows", mediaFilter = VideoMediaType.SHOW),
     ANIME(id = "anime", mediaFilter = VideoMediaType.ANIME),
-    COMICS(id = "comics");
+    READINGS(id = "readings");
 
     val isVideoExperience: Boolean
         get() = this == MOVIES || this == SHOWS || this == ANIME

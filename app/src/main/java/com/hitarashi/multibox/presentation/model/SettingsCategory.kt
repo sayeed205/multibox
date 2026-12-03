@@ -51,10 +51,10 @@ enum class SettingsCategory(
         subtitleRes = R.string.settings_category_video_subtitle,
         icon = Icons.Rounded.Movie
     ),
-    COMICS_READER(
-        id = "comics_reader",
-        titleRes = R.string.settings_category_comics_title,
-        subtitleRes = R.string.settings_category_comics_subtitle,
+    READINGS_READER(
+        id = "readings_reader",
+        titleRes = R.string.settings_category_readings_title,
+        subtitleRes = R.string.settings_category_readings_subtitle,
         icon = Icons.Rounded.MenuBook
     ),
     BEHAVIOR(

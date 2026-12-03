@@ -17,7 +17,7 @@ sealed class Screen(val route: String) {
             "watch_collection/${Uri.encode(collectionKind)}/${Uri.encode(collectionValue)}/${Uri.encode(collectionTitle)}"
     }
     object MoviesHome : Screen("movies_home")
-    object ComicsHome : Screen("comics_home")
+    object ReadingsHome : Screen("readings_home")
     object Settings : Screen("settings")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =

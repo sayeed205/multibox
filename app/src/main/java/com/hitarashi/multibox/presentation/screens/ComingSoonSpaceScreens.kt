@@ -45,12 +45,12 @@ fun SpaceComingSoonScreen(
     onOpenAnimeSpace: () -> Unit
 ) {
     val isMovies = experience == AppExperience.MOVIES
-    val title = if (isMovies) "Movies" else "Comics"
+    val title = if (isMovies) "Movies" else "Readings"
     val icon = if (isMovies) Icons.Rounded.Movie else Icons.AutoMirrored.Rounded.MenuBook
     val subtitle = if (isMovies) {
         "A dedicated cinema experience for films, collections, and watchlist tracking is coming soon."
     } else {
-        "A dedicated reader experience for manga, comics, chapters, and offline archives is coming soon."
+        "A dedicated reader experience for manga, manhwa, comics, webtoons, light novels, and offline archives is coming soon."
     }
 
     Column(

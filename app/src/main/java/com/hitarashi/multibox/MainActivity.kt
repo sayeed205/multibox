@@ -205,7 +205,7 @@ internal fun navItemsForExperience(
     com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
     com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
     com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> WatchNavItems
-    com.hitarashi.multibox.data.preferences.AppExperience.COMICS -> persistentListOf()
+    com.hitarashi.multibox.data.preferences.AppExperience.READINGS -> persistentListOf()
 }
 
 private data class DismissUndoBarSlice(
@@ -797,7 +797,7 @@ class MainActivity : ComponentActivity() {
                 Screen.Accounts.route,
                 Screen.TelegramCatalog.route,
                 Screen.MoviesHome.route,
-                Screen.ComicsHome.route,
+                Screen.ReadingsHome.route,
                 Screen.WatchCollection.route,
                 Screen.VideoDetail.route,
                 Screen.VideoSeasonDetail.route,

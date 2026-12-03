@@ -127,18 +127,18 @@ enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: Strin
     ANIME_VIDEO("anime_video", "Anime Video"),
     ANIME_AUDIO("anime_audio", "Anime Audio"),
     ANIME_SUBTITLE("anime_subtitle", "Anime Subtitles"),
-    COMICS("comics", "Comics");
+    READINGS("readings", "Readings");
 
     val isMusicCatalog: Boolean
         get() = this == MUSIC
 
     val isVideoMediaCatalog: Boolean
-        get() = this != MUSIC && this != COMICS
+        get() = this != MUSIC && this != READINGS
 
     val notificationPrefix: String
         get() = when (this) {
             MUSIC -> "New music in"
-            COMICS -> "New comic in"
+            READINGS -> "New reading in"
             VIDEO, MOVIE_VIDEO, SHOW_VIDEO, ANIME_VIDEO -> "New video in"
             AUDIO, MOVIE_AUDIO, SHOW_AUDIO, ANIME_AUDIO -> "New audio track in"
             SUBTITLE, MOVIE_SUBTITLE, SHOW_SUBTITLE, ANIME_SUBTITLE -> "New subtitle in"
@@ -160,7 +160,7 @@ enum class TelegramChannelPurpose(val wireValue: String, val displayLabel: Strin
                 "anime_video" -> ANIME_VIDEO
                 "anime_audio" -> ANIME_AUDIO
                 "anime_subtitle", "anime_subtitles", "anime_sub", "anime_subs" -> ANIME_SUBTITLE
-                "comics", "comic", "manga" -> COMICS
+                "readings", "reading", "manga", "manhwa", "manhua", "webtoon", "novel", "light_novel" -> READINGS
                 else -> null
             }
     }

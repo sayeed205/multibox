@@ -14,14 +14,14 @@ object MultiboxDirectories {
     const val MOVIES_DIR_NAME = "Movies"
     const val SHOWS_DIR_NAME = "Shows"
     const val ANIME_DIR_NAME = "Anime"
-    const val COMICS_DIR_NAME = "Comics"
+    const val READINGS_DIR_NAME = "Readings"
 
     const val RELATIVE_ROOT_SEGMENT = "Download/Multibox"
     const val RELATIVE_MUSIC_SEGMENT = "Download/Multibox/Music"
     const val RELATIVE_MOVIES_SEGMENT = "Download/Multibox/Movies"
     const val RELATIVE_SHOWS_SEGMENT = "Download/Multibox/Shows"
     const val RELATIVE_ANIME_SEGMENT = "Download/Multibox/Anime"
-    const val RELATIVE_COMICS_SEGMENT = "Download/Multibox/Comics"
+    const val RELATIVE_READINGS_SEGMENT = "Download/Multibox/Readings"
 
     fun rootDirectory(): File {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -36,7 +36,7 @@ object MultiboxDirectories {
 
     fun animeDirectory(): File = File(rootDirectory(), ANIME_DIR_NAME)
 
-    fun comicsDirectory(): File = File(rootDirectory(), COMICS_DIR_NAME)
+    fun readingsDirectory(): File = File(rootDirectory(), READINGS_DIR_NAME)
 
     fun ensureAllDirectories(): List<File> {
         val dirs = listOf(
@@ -45,7 +45,7 @@ object MultiboxDirectories {
             moviesDirectory(),
             showsDirectory(),
             animeDirectory(),
-            comicsDirectory()
+            readingsDirectory()
         )
         dirs.forEach { dir ->
             runCatching { if (!dir.exists()) dir.mkdirs() }

@@ -1493,11 +1493,11 @@ fun SettingsCategoryScreen(
                                 )
                             }
                         }
-                        SettingsCategory.COMICS_READER -> {
+                        SettingsCategory.READINGS_READER -> {
                             SettingsSubsection(title = "Reader & Library", addBottomSpace = false) {
                                 SettingsItem(
                                     title = "Accounts & Sources",
-                                    subtitle = "Connect Telegram channels or comic sources",
+                                    subtitle = "Connect Telegram channels or reading sources",
                                     leadingIcon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary) },
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     onClick = { navController.navigateSafely(Screen.Accounts.createRoute()) }

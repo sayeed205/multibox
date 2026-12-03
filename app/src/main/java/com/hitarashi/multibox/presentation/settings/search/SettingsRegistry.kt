@@ -968,7 +968,7 @@ object SettingsRegistry {
                 keywordsStatic = listOf("crash", "test", "diagnostics", "debug")
             ),
 
-            // --- VIDEO, COMICS & AUDIO BOOKMARKS ---
+            // --- VIDEO, READINGS & AUDIO BOOKMARKS ---
             SettingSpec(
                 id = "video_playback_main",
                 itemKey = "item_video_playback",
@@ -980,14 +980,14 @@ object SettingsRegistry {
                 keywordsStatic = listOf("video", "movies", "shows", "anime", "subtitles", "quality", "trakt", "jellyfin")
             ),
             SettingSpec(
-                id = "comics_reader_main",
-                itemKey = "item_comics_reader",
-                titleRes = R.string.settings_category_comics_title,
-                subtitleRes = R.string.settings_category_comics_subtitle,
-                category = SettingsCategory.COMICS_READER,
-                subscreenRoute = Screen.SettingsCategory.createRoute(SettingsCategory.COMICS_READER.id),
+                id = "readings_reader_main",
+                itemKey = "item_readings_reader",
+                titleRes = R.string.settings_category_readings_title,
+                subtitleRes = R.string.settings_category_readings_subtitle,
+                category = SettingsCategory.READINGS_READER,
+                subscreenRoute = Screen.SettingsCategory.createRoute(SettingsCategory.READINGS_READER.id),
                 type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("comics", "manga", "reader", "cbz", "pdf")
+                keywordsStatic = listOf("readings", "comics", "manga", "manhwa", "light novel", "reader", "cbz", "epub", "pdf")
             ),
             SettingSpec(
                 id = "audio_bookmarks",

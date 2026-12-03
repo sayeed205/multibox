@@ -510,7 +510,7 @@ private fun TelegramCatalogSummaryCard(
                         text = when {
                             botSubtitle != null -> botSubtitle
                             isConnected -> accountLabel?.let { "Connected as $it • Bot pending" } ?: "Telegram active • Bot pending"
-                            else -> "Sign in to link Music, Movies & Comics channels"
+                            else -> "Sign in to link Music, Movies & Readings channels"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

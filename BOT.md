@@ -99,4 +99,4 @@ To keep private storage channels locked down:
 | `anime_video` | — | Anime video streams |
 | `anime_audio` | — | Anime audio streams |
 | `anime_subtitle` | `anime_subs`, `anime_sub`, `anime_subtitles` | Anime subtitle streams |
-| `comics` | `comic`, `manga` | Comics / manga channel |
+| `readings` | `reading`, `manga`, `manhwa`, `manhua`, `webtoon`, `novel`, `light_novel` | Readings channel (manga, comics, webtoons, light novels, CBZ/EPUB) |

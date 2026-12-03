@@ -109,7 +109,7 @@ fun AppNavigation(
             AppExperience.MOVIES,
             AppExperience.SHOWS,
             AppExperience.ANIME -> Screen.WatchHome.route
-            AppExperience.COMICS -> Screen.ComicsHome.route
+            AppExperience.READINGS -> Screen.ReadingsHome.route
         }
     }
 
@@ -249,7 +249,7 @@ fun AppNavigation(
                 )
             }
             composable(
-                Screen.ComicsHome.route,
+                Screen.ReadingsHome.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
@@ -257,7 +257,7 @@ fun AppNavigation(
             ) {
                 val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
                 SpaceComingSoonScreen(
-                    experience = AppExperience.COMICS,
+                    experience = AppExperience.READINGS,
                     onSwitchExperience = { target ->
                         navigateToExperienceHome(navController, target)
                     },
@@ -969,7 +969,7 @@ private fun navigateToExperienceHome(
         AppExperience.MOVIES,
         AppExperience.SHOWS,
         AppExperience.ANIME -> Screen.WatchHome.route
-        AppExperience.COMICS -> Screen.ComicsHome.route
+        AppExperience.READINGS -> Screen.ReadingsHome.route
     }
     navController.navigateToRootSafely(targetHome, saveAndRestoreState = false)
 }

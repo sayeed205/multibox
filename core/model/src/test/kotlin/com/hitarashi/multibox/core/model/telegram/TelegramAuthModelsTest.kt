@@ -89,7 +89,8 @@ class TelegramAuthModelsTest {
 
         assertThat(BotHandshakeConfigParser.parseReply("   ")).isNull()
         assertThat(BotHandshakeConfigParser.parseReply("random chatter")).isNull()
-        assertThat(TelegramChannelPurpose.fromWire("COMICS")).isEqualTo(TelegramChannelPurpose.COMICS)
+        assertThat(TelegramChannelPurpose.fromWire("readings")).isEqualTo(TelegramChannelPurpose.READINGS)
+        assertThat(TelegramChannelPurpose.fromWire("READINGS")).isEqualTo(TelegramChannelPurpose.READINGS)
         assertThat(TelegramChannelPurpose.fromWire("video")).isEqualTo(TelegramChannelPurpose.VIDEO)
         assertThat(TelegramChannelPurpose.fromWire("audio")).isEqualTo(TelegramChannelPurpose.AUDIO)
         assertThat(TelegramChannelPurpose.fromWire("subtitle")).isEqualTo(TelegramChannelPurpose.SUBTITLE)

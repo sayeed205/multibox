@@ -1179,8 +1179,8 @@ fun MediaPermissionPage(
 
                     SetupFeatureCardRow(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = stringResource(R.string.setup_media_comics_title),
-                        subtitle = stringResource(R.string.setup_media_comics_subtitle),
+                        title = stringResource(R.string.setup_media_readings_title),
+                        subtitle = stringResource(R.string.setup_media_readings_subtitle),
                         iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
                         iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                         badgeText = stringResource(R.string.setup_media_row_folder_later),
