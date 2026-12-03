@@ -1,8 +1,5 @@
 package com.hitarashi.multibox.data.telegram
 
-import android.content.Context
-import android.content.pm.PackageManager
-import coil.ImageLoader
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
@@ -18,20 +15,26 @@ import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
 import com.hitarashi.multibox.data.applemusic.MusicPostNotificationSummary
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
-import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.database.MediaEpisodeEntity
+import com.hitarashi.multibox.data.database.MediaTitleEntity
+import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
+import com.hitarashi.multibox.data.video.MediaEpisodeGroup
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoPostNotificationSummary
+import com.hitarashi.multibox.data.video.VideoSyncReport
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
@@ -39,253 +42,370 @@ import org.junit.jupiter.api.Test
 class TelegramChannelNotificationCoordinatorTest {
 
     @Test
-    fun `warms chats once TDLib is ready, reconciles MULTIBOX_SYNC_NEEDED, and auto-syncs incoming music channel posts`() = runTest {
-        val context = mockk<Context>(relaxed = true) {
-            every { checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_DENIED
-        }
-        val authStateFlow = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Initializing)
-        val authGateway = mockk<TelegramAuthGateway>(relaxUnitFun = true) {
+    fun `does not listen or sync in background and starts syncing only when in foreground`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val musicChannel = TelegramAssignedChannel(-10055L, TelegramChannelPurpose.MUSIC, "Vault Music")
+        val initialBinding = TelegramBotBinding(bot, listOf(musicChannel))
+        val updatedChannel = TelegramAssignedChannel(-10099L, TelegramChannelPurpose.VIDEO, "Vault Video")
+        val authStateFlow = MutableStateFlow<TelegramAuthState>(TelegramAuthState.WaitingForPhoneNumber)
+        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 8)
+        val mutationsFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 8)
+        val bindingFlow = MutableStateFlow<TelegramBotBinding?>(initialBinding)
+
+        val authGateway = mockk<TelegramAuthGateway> {
             every { authState } returns authStateFlow
         }
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { telegramBackgroundMonitorEnabledFlow } returns flowOf(false)
-        }
-        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 4)
-        val mutationFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 4)
-        val bot = TelegramBotSummary(100L, 500L, "Multibox Bot", "multibox_bot")
-        val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Multibox - Music")
-        val videoChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.VIDEO, "Multibox - Video")
-
-        val bindingFlow = MutableStateFlow<TelegramBotBinding?>(
-            TelegramBotBinding(bot = bot, channels = listOf(musicChannel))
-        )
-
-        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxUnitFun = true) {
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true) {
             every { incomingNewMessages } returns incomingFlow
-            every { channelMutations } returns mutationFlow
-            coEvery { fetchRecentIncomingTexts(500L, 10) } returns emptyList()
-            coEvery { deleteChatMessages(any(), any()) } returns true
+            every { channelMutations } returns mutationsFlow
+            coEvery { fetchRecentIncomingTexts(100L, 10) } returns listOf(
+                555L to TelegramChannelNotificationCoordinator.SYNC_NEEDED_SIGNAL
+            )
+            coEvery { deleteChatMessages(100L, any()) } returns true
         }
         val tokenStore = mockk<AppleMusicTokenStore> {
             every { observeBotBinding() } returns bindingFlow
         }
-        val repo = mockk<AppleCatalogRepository>(relaxUnitFun = true) {
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
             coEvery { connectAndConfigureBot(bot) } returns Result.success(
                 BotHandshakeOutcome.Connected(
                     bot = bot,
-                    channels = listOf(musicChannel, videoChannel),
+                    channels = listOf(musicChannel, updatedChannel),
                     joinedCount = 1,
                     folderUpdated = true,
-                    mutedCount = 2
+                    mutedCount = 1
                 )
             )
-            coEvery { syncTelegramChat(-100111L, "Multibox - Music") } returns Result.success(
-                CatalogSyncReport(1, 1, 0, 1, 0)
+            coEvery { syncTelegramChat(musicChannel.chatId, musicChannel.title) } returns Result.success(
+                CatalogSyncReport(scannedMessages = 1, parsedVariants = 1, cachedHits = 1, fetchedFromApple = 0, unresolvedTrackIds = 0)
+            )
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns flowOf(emptyList())
+            coEvery { syncAssignedVideoChannels() } returns Result.success(
+                VideoSyncReport(1, 1, 1, 1)
             )
         }
 
-        val videoRepo = mockk<com.hitarashi.multibox.data.video.VideoCatalogRepository>(relaxUnitFun = true)
-        val imageLoader = mockk<ImageLoader>(relaxed = true)
-        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
         val coordinator = TelegramChannelNotificationCoordinator(
-            context,
-            authGateway,
-            telegramGateway,
-            tokenStore,
-            repo,
-            videoRepo,
-            prefs,
-            imageLoader
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository
         )
-        coordinator.start(scope)
-        testScheduler.advanceUntilIdle()
 
-        coVerify { authGateway.ensureInitialized() }
-        coVerify(exactly = 0) { telegramGateway.warmChats(any()) }
+        val events = mutableListOf<TelegramUploadUiEvent>()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.uploadUiEvents.collect { events += it }
+        }
+        val coordinatorScope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
 
         authStateFlow.value = TelegramAuthState.Ready
         testScheduler.advanceUntilIdle()
 
-        coVerify { repo.refreshMusicLibraryProjection() }
-        coVerify { telegramGateway.warmChats(match { it.containsAll(listOf(-100111L, 500L)) }) }
-
-        // Simulate bot broadcasting MULTIBOX_SYNC_NEEDED when admin adds a new channel
-        incomingFlow.emit(TelegramIncomingChannelMessage(500L, 88L, "MULTIBOX_SYNC_NEEDED"))
-        testScheduler.advanceUntilIdle()
-
-        coVerify { repo.connectAndConfigureBot(bot) }
-        coVerify { telegramGateway.deleteChatMessages(500L, match { it.contentEquals(longArrayOf(88L)) }) }
-
-        // Simulate incoming music channel post
-        incomingFlow.emit(TelegramIncomingChannelMessage(-100111L, 99L, "Artist – Track"))
-        testScheduler.advanceUntilIdle()
-
-        coVerify { repo.syncTelegramChat(-100111L, "Multibox - Music") }
-
-        // Simulate live channel post deletion and verify strict-mirror mutation forwarding
-        val deletion = TelegramChannelMutation.Deleted(-100111L, listOf(99L))
-        mutationFlow.emit(deletion)
-        testScheduler.advanceUntilIdle()
-
-        coVerify { repo.applyChannelMutation(deletion) }
-        scope.cancel()
-    }
-
-    @Test
-    fun `buildRichNotificationSpec surfaces resolved title, track metadata, and artwork instead of raw filename`() = runTest {
-        val context = mockk<Context>(relaxed = true)
-        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
-        val appleRepo = mockk<AppleCatalogRepository>(relaxed = true) {
-            coEvery {
-                resolveNotificationSummary(-100111L, 10L, any(), "Fallback")
-            } returns MusicPostNotificationSummary(
-                title = "Guren no Yumiya",
-                body = "Linked Horizon · Attack on Titan · ALAC",
-                artworkUrl = "https://example.com/music.jpg",
-                songId = "-12345",
-                albumId = -67890L
-            )
-        }
-        val videoRepo = mockk<com.hitarashi.multibox.data.video.VideoCatalogRepository>(relaxed = true) {
-            coEvery {
-                resolveNotificationSummary(-100222L, 20L, any(), any())
-            } returns VideoPostNotificationSummary(
-                title = "Attack on Titan · S03E12",
-                body = "Japanese · Opus 2.0 · ZeroBuild",
-                largeIconUrl = "https://example.com/poster.jpg",
-                bigPictureUrl = "https://example.com/backdrop.jpg",
-                titleKey = "anilist:16498",
-                episodeKey = "anilist:16498|s3e12"
-            )
-        }
-        val authGateway = mockk<TelegramAuthGateway>(relaxUnitFun = true) {
-            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
-        }
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { telegramBackgroundMonitorEnabledFlow } returns flowOf(false)
-        }
-        val coordinator = TelegramChannelNotificationCoordinator(
-            context,
-            authGateway,
-            telegramGateway,
-            tokenStore,
-            appleRepo,
-            videoRepo,
-            prefs,
-            mockk(relaxed = true)
-        )
-
-        val audioSpec = coordinator.buildRichNotificationSpec(
-            TelegramAssignedChannel(-100222L, TelegramChannelPurpose.ANIME_AUDIO, "Multibox - Anime Audio"),
+        // App is still in background: incoming messages must NOT trigger background listener or syncs.
+        incomingFlow.emit(
             TelegramIncomingChannelMessage(
-                chatId = -100222L,
-                messageId = 20L,
-                previewText = "Attack_on_Titan_S03E12_ZeroBuild_jpn.opus",
-                rawCaption = """{"type":"anime","ids":{"anilist":16498},"s":3,"e":12,"kind":"audio","lang":"jpn","codec":"opus","ch":"2.0","group":"ZeroBuild"}""",
-                fileName = "Attack_on_Titan_S03E12_ZeroBuild_jpn.opus"
+                chatId = musicChannel.chatId,
+                messageId = 900L,
+                previewText = "Ignored background message"
             )
         )
-        assertThat(audioSpec.title).isEqualTo("Attack on Titan · S03E12")
-        assertThat(audioSpec.subText).isEqualTo("New Anime Audio")
-        assertThat(audioSpec.body).isEqualTo("Japanese · Opus 2.0 · ZeroBuild")
-        assertThat(audioSpec.largeIconUrl).isEqualTo("https://example.com/poster.jpg")
-        assertThat(audioSpec.bigPictureUrl).isEqualTo("https://example.com/backdrop.jpg")
-        assertThat(audioSpec.titleKey).isEqualTo("anilist:16498")
-        assertThat(audioSpec.episodeKey).isEqualTo("anilist:16498|s3e12")
+        advanceTimeBy(1_500L)
+        advanceUntilIdle()
 
-        val musicSpec = coordinator.buildRichNotificationSpec(
-            TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Multibox - Music"),
-            TelegramIncomingChannelMessage(-100111L, 10L, "Fallback")
+        coVerify(exactly = 0) { telegramGateway.warmChats(any()) }
+        coVerify(exactly = 0) { appleCatalogRepository.connectAndConfigureBot(any()) }
+        coVerify(exactly = 0) { appleCatalogRepository.syncTelegramChat(any(), any(), any()) }
+        coVerify(exactly = 0) { videoCatalogRepository.syncAssignedVideoChannels(any()) }
+        assertThat(events).isEmpty()
+
+        // Bringing the app to foreground warms chats, reconciles bot signals, and auto-syncs.
+        coordinator.onAppForeground()
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) { telegramGateway.warmChats(listOf(musicChannel.chatId, 100L)) }
+        coVerify(exactly = 1) { appleCatalogRepository.connectAndConfigureBot(bot) }
+        coVerify(exactly = 1) { telegramGateway.deleteChatMessages(100L, match { it.contentEquals(longArrayOf(555L)) }) }
+        coVerify(atLeast = 1) { appleCatalogRepository.syncTelegramChat(musicChannel.chatId, musicChannel.title) }
+        coVerify(atLeast = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+
+        // Backgrounding the app stops live message listening again.
+        coordinator.onAppBackground()
+        advanceUntilIdle()
+
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = musicChannel.chatId,
+                messageId = 901L,
+                previewText = "Ignored after background"
+            )
         )
-        assertThat(musicSpec.title).isEqualTo("Guren no Yumiya")
-        assertThat(musicSpec.subText).isEqualTo("Music")
-        assertThat(musicSpec.body).isEqualTo("Linked Horizon · Attack on Titan · ALAC")
-        assertThat(musicSpec.largeIconUrl).isEqualTo("https://example.com/music.jpg")
-        assertThat(musicSpec.songId).isEqualTo("-12345")
-        assertThat(musicSpec.albumId).isEqualTo(-67890L)
+        advanceTimeBy(1_500L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { appleCatalogRepository.syncTelegramChat(musicChannel.chatId, musicChannel.title) }
+
+        eventCollector.cancel()
     }
 
     @Test
-    fun `suppresses upload notification while app is in foreground and debounces burst syncs while resolving locally in background`() = runTest {
-        val context = mockk<Context>(relaxed = true) {
-            every { checkPermission(any(), any(), any()) } returns PackageManager.PERMISSION_DENIED
-        }
-        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 4)
-        val mutationFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 4)
-        val bot = TelegramBotSummary(100L, 500L, "Multibox Bot", "multibox_bot")
-        val animeAudio = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.ANIME_AUDIO, "Multibox - Anime Audio")
+    fun `auto syncs on app foreground open and emits UI event when new uploads are found`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val showChannel = TelegramAssignedChannel(-10077L, TelegramChannelPurpose.SHOW_VIDEO, "Shows")
+        val binding = TelegramBotBinding(bot, listOf(showChannel))
+        val authStateFlow = MutableStateFlow<TelegramAuthState>(TelegramAuthState.Ready)
+        val titlesFlow = MutableStateFlow<List<MediaTitleWithStreams>>(emptyList())
 
-        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxUnitFun = true) {
-            every { incomingNewMessages } returns incomingFlow
-            every { channelMutations } returns mutationFlow
-            coEvery { fetchRecentIncomingTexts(500L, 10) } returns emptyList()
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns authStateFlow
+        }
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true) {
+            every { incomingNewMessages } returns MutableSharedFlow()
+            every { channelMutations } returns MutableSharedFlow()
         }
         val tokenStore = mockk<AppleMusicTokenStore> {
-            every { observeBotBinding() } returns MutableStateFlow(
-                TelegramBotBinding(bot = bot, channels = listOf(animeAudio))
-            )
+            every { observeBotBinding() } returns flowOf(binding)
         }
-        val appleRepo = mockk<AppleCatalogRepository>(relaxUnitFun = true)
-        val videoRepo = mockk<com.hitarashi.multibox.data.video.VideoCatalogRepository>(relaxUnitFun = true) {
-            coEvery {
-                resolveNotificationSummary(-100222L, 78L, any(), any())
-            } returns VideoPostNotificationSummary(
-                title = "Attack on Titan · S03E12",
-                body = "Japanese · Opus 2.0",
-                largeIconUrl = null,
-                bigPictureUrl = null,
-                titleKey = "anilist:16498",
-                episodeKey = "anilist:16498|s3e12"
-            )
-            coEvery {
-                resolveNotificationSummary(-100222L, 79L, any(), any())
-            } returns VideoPostNotificationSummary(
-                title = "Attack on Titan · S03E13",
-                body = "Japanese · Opus 2.0",
-                largeIconUrl = null,
-                bigPictureUrl = null,
-                titleKey = "anilist:16498",
-                episodeKey = "anilist:16498|s3e13"
-            )
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
         }
-        val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-        val authGateway = mockk<TelegramAuthGateway>(relaxUnitFun = true) {
-            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns titlesFlow
+            coEvery { syncAssignedVideoChannels() } answers {
+                titlesFlow.value = listOf(
+                    MediaTitleWithStreams(
+                        title = MediaTitleEntity("tmdb:550", "show", "Agent Carter"),
+                        genres = emptyList(),
+                        episodes = listOf(
+                            MediaEpisodeGroup(
+                                episode = MediaEpisodeEntity("tmdb:550|s1e1", "tmdb:550", 1, 1, "Now is Not the End"),
+                                videoStreams = listOf(mockk<TelegramMediaStreamEntity>()),
+                                audioStreams = emptyList(),
+                                subtitleStreams = emptyList(),
+                                progress = null
+                            )
+                        ),
+                        latestProgress = null
+                    )
+                )
+                Result.success(VideoSyncReport(1, 1, 1, 1))
+            }
         }
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { telegramBackgroundMonitorEnabledFlow } returns flowOf(false)
-        }
+
         val coordinator = TelegramChannelNotificationCoordinator(
-            context,
-            authGateway,
-            telegramGateway,
-            tokenStore,
-            appleRepo,
-            videoRepo,
-            prefs,
-            mockk(relaxed = true)
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository
         )
-        coordinator.start(scope)
+
+        val events = mutableListOf<TelegramUploadUiEvent>()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.uploadUiEvents.collect { events += it }
+        }
+        val coordinatorScope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
+
         coordinator.onAppForeground()
         testScheduler.advanceUntilIdle()
 
-        incomingFlow.emit(TelegramIncomingChannelMessage(-100222L, 77L, "ep1.opus"))
-        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+        assertThat(events).hasSize(1)
+        assertThat(events.first().title).isEqualTo("Agent Carter")
+        assertThat(events.first().body).isEqualTo("S1 E1 · Now is Not the End")
+        assertThat(events.first().titleKey).isEqualTo("tmdb:550")
+        assertThat(events.first().episodeKey).isEqualTo("tmdb:550|s1e1")
 
-        coVerify(exactly = 1) { videoRepo.syncAssignedVideoChannels() }
-        coVerify(exactly = 0) { videoRepo.resolveNotificationSummary(any(), any(), any(), any()) }
-
-        // A burst of uploads for a known title resolves locally without blocking on upfront syncs
-        // and coalesces into a single debounced background catalog sync.
+        // Returning to foreground when nothing new was uploaded syncs silently without extra UI noise.
         coordinator.onAppBackground()
-        incomingFlow.emit(TelegramIncomingChannelMessage(-100222L, 78L, "ep2.opus"))
-        incomingFlow.emit(TelegramIncomingChannelMessage(-100222L, 79L, "ep3.opus"))
-        testScheduler.advanceUntilIdle()
+        advanceUntilIdle()
+        coordinator.onAppForeground()
+        advanceUntilIdle()
 
-        coVerify(exactly = 2) { videoRepo.syncAssignedVideoChannels() }
-        coVerify(exactly = 1) { videoRepo.resolveNotificationSummary(-100222L, 78L, any(), any()) }
-        coVerify(exactly = 1) { videoRepo.resolveNotificationSummary(-100222L, 79L, any(), any()) }
-        scope.cancel()
+        coVerify(exactly = 2) { videoCatalogRepository.syncAssignedVideoChannels() }
+        assertThat(events).hasSize(1)
+
+        eventCollector.cancel()
+    }
+
+    @Test
+    fun `listens live in foreground, debounces burst uploads, syncs catalog, and emits UI event`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val showChannel = TelegramAssignedChannel(-10077L, TelegramChannelPurpose.SHOW_VIDEO, "Shows")
+        val audioChannel = TelegramAssignedChannel(-10078L, TelegramChannelPurpose.SHOW_AUDIO, "Show Audio")
+        val binding = TelegramBotBinding(bot, listOf(showChannel, audioChannel))
+        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 8)
+
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        }
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true) {
+            every { incomingNewMessages } returns incomingFlow
+            every { channelMutations } returns MutableSharedFlow()
+        }
+        val tokenStore = mockk<AppleMusicTokenStore> {
+            every { observeBotBinding() } returns flowOf(binding)
+        }
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns flowOf(emptyList())
+            coEvery { syncAssignedVideoChannels() } returns Result.success(
+                VideoSyncReport(2, 2, 2, 1)
+            )
+            coEvery {
+                resolveNotificationSummary(-10077L, 501L, any(), any())
+            } returns VideoPostNotificationSummary(
+                title = "Arcane — S1E1",
+                body = "Welcome to the Playground",
+                largeIconUrl = null,
+                bigPictureUrl = null,
+                titleKey = "tmdb:94605",
+                episodeKey = "tmdb:94605|s1e1"
+            )
+            coEvery {
+                resolveNotificationSummary(-10078L, 502L, any(), any())
+            } returns VideoPostNotificationSummary(
+                title = "Arcane — S1E1",
+                body = "EAC3 5.1 English",
+                largeIconUrl = null,
+                bigPictureUrl = null,
+                titleKey = "tmdb:94605",
+                episodeKey = "tmdb:94605|s1e1"
+            )
+        }
+
+        val coordinator = TelegramChannelNotificationCoordinator(
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository
+        )
+
+        val events = mutableListOf<TelegramUploadUiEvent>()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.uploadUiEvents.collect { events += it }
+        }
+        val coordinatorScope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
+
+        coordinator.onAppForeground()
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+        assertThat(events).isEmpty()
+
+        // Burst of 2 related uploads arrives while inside the app.
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = -10077L,
+                messageId = 501L,
+                previewText = "Arcane_S01E01.mkv",
+                fileName = "Arcane_S01E01.mkv"
+            )
+        )
+        advanceTimeBy(200L)
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = -10078L,
+                messageId = 502L,
+                previewText = "Arcane_S01E01_eng.eac3",
+                fileName = "Arcane_S01E01_eng.eac3"
+            )
+        )
+
+        advanceTimeBy(600L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { videoCatalogRepository.syncAssignedVideoChannels() }
+        assertThat(events).hasSize(1)
+        assertThat(events.first().title).isEqualTo("Arcane — S1E1")
+        assertThat(events.first().titleKey).isEqualTo("tmdb:94605")
+
+        eventCollector.cancel()
+    }
+
+    @Test
+    fun `buildRichUploadSpec resolves title, track metadata, and deep links cleanly`() = runTest {
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        }
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore> {
+            every { observeBotBinding() } returns flowOf(null)
+        }
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            coEvery {
+                resolveNotificationSummary(-10055L, 701L, """{"track_id":"183749"}""", "01.m4a")
+            } returns MusicPostNotificationSummary(
+                title = "Midnight City",
+                body = "M83 • Hurry Up, We're Dreaming • ALAC 24-bit",
+                artworkUrl = null,
+                songId = "183749",
+                albumId = 445566L
+            )
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            coEvery {
+                resolveNotificationSummary(-10077L, 702L, """{"tmdb":1429,"s":1,"e":1,"kind":"audio","lang":"en"}""", "track.eac3")
+            } returns VideoPostNotificationSummary(
+                title = "Attack on Titan — S1E1",
+                body = "To You, in 2000 Years • EAC3 5.1 English",
+                largeIconUrl = null,
+                bigPictureUrl = null,
+                titleKey = "tmdb:1429",
+                episodeKey = "tmdb:1429|s1e1",
+                isMovie = false
+            )
+        }
+
+        val coordinator = TelegramChannelNotificationCoordinator(
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository
+        )
+
+        val audioSpec = coordinator.buildRichUploadSpec(
+            TelegramAssignedChannel(-10077L, TelegramChannelPurpose.ANIME_AUDIO, "Anime Audio"),
+            TelegramIncomingChannelMessage(
+                chatId = -10077L,
+                messageId = 702L,
+                previewText = "track.eac3",
+                rawCaption = """{"tmdb":1429,"s":1,"e":1,"kind":"audio","lang":"en"}""",
+                fileName = "track.eac3"
+            )
+        )
+        assertThat(audioSpec?.title).isEqualTo("Attack on Titan — S1E1")
+        assertThat(audioSpec?.body).contains("EAC3 5.1 English")
+        assertThat(audioSpec?.titleKey).isEqualTo("tmdb:1429")
+        assertThat(audioSpec?.episodeKey).isEqualTo("tmdb:1429|s1e1")
+
+        val musicSpec = coordinator.buildRichUploadSpec(
+            TelegramAssignedChannel(-10055L, TelegramChannelPurpose.MUSIC, "Music Vault"),
+            TelegramIncomingChannelMessage(
+                chatId = -10055L,
+                messageId = 701L,
+                previewText = "01.m4a",
+                rawCaption = """{"track_id":"183749"}""",
+                fileName = "01.m4a"
+            )
+        )
+        assertThat(musicSpec?.title).isEqualTo("Midnight City")
+        assertThat(musicSpec?.body).contains("ALAC 24-bit")
+        assertThat(musicSpec?.albumId).isEqualTo(445566L)
     }
 }

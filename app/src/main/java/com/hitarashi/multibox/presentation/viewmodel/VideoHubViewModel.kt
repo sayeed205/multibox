@@ -76,7 +76,8 @@ class VideoHubViewModel @Inject constructor(
     private val telegramAuthGateway: TelegramAuthGateway,
     private val traktAuthCoordinator: TraktAuthCoordinator,
     private val externalTrackerCoordinator: ExternalTrackerCoordinator,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
 ) : ViewModel() {
 
     private val filterType = MutableStateFlow<VideoMediaType?>(null)
@@ -118,7 +119,10 @@ class VideoHubViewModel @Inject constructor(
         searchQuery,
         userPreferencesRepository.activeExperienceFlow,
         combine(
-            isSyncing,
+            combine(
+                isSyncing,
+                telegramChannelNotificationCoordinator.isForegroundSyncing
+            ) { manual, foreground -> manual || foreground },
             statusMessage,
             tokenStore.observeBotBinding(),
             traktAuthCoordinator.authState,

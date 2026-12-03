@@ -113,6 +113,9 @@ class VideoHubViewModelTest {
         val prefs = mockk<UserPreferencesRepository> {
             every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
         }
+        val coordinator = mockk<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator> {
+            every { isForegroundSyncing } returns MutableStateFlow(false)
+        }
 
         val vm = VideoHubViewModel(
             repo,
@@ -120,7 +123,8 @@ class VideoHubViewModelTest {
             telegramAuthGateway,
             traktCoordinator,
             externalTrackerCoordinator,
-            prefs
+            prefs,
+            coordinator
         )
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 

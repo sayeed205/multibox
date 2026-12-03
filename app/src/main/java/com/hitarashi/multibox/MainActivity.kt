@@ -63,6 +63,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -229,6 +233,8 @@ class MainActivity : ComponentActivity() {
     lateinit var traktAuthCoordinator: com.hitarashi.multibox.data.video.TraktAuthCoordinator
     @Inject
     lateinit var externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
+    @Inject
+    lateinit var telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -1104,6 +1110,19 @@ class MainActivity : ComponentActivity() {
                                 .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerHeight)
                                 .padding(horizontal = horizontalPadding)
                         )
+
+                        TelegramUploadSnackbarHost(
+                            coordinator = telegramChannelNotificationCoordinator,
+                            currentRoute = currentRoute,
+                            navController = navController,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(
+                                    bottom = innerPadding.calculateBottomPadding() +
+                                        if (showPlayerContentInitially && !shouldHideMiniPlayer) MiniPlayerHeight else 0.dp
+                                )
+                                .padding(horizontal = horizontalPadding)
+                        )
                     }
                 }
                 }
@@ -1474,4 +1493,45 @@ private class DynamicSmoothCornerShape(
             cachedOutline = it
         }
     }
+}
+
+@Composable
+private fun TelegramUploadSnackbarHost(
+    coordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator,
+    currentRoute: String?,
+    navController: NavHostController,
+    modifier: Modifier = Modifier
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val latestRoute by androidx.compose.runtime.rememberUpdatedState(currentRoute)
+
+    LaunchedEffect(coordinator) {
+        coordinator.uploadUiEvents.collect { event ->
+            if (latestRoute?.startsWith(Screen.VideoPlayer.route.substringBefore("{")) == true) {
+                return@collect
+            }
+            val message = if (event.body.isNotBlank()) {
+                "${event.title} · ${event.body}"
+            } else {
+                event.title
+            }
+            val targetRoute = when {
+                event.titleKey != null -> Screen.VideoDetail.createRoute(event.titleKey, event.episodeKey)
+                event.albumId != null -> Screen.AlbumDetail.createRoute(event.albumId)
+                else -> null
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = if (targetRoute != null) "View" else null,
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && targetRoute != null) {
+                navController.navigateSafely(targetRoute)
+            }
+        }
+    }
+
+    SnackbarHost(hostState = snackbarHostState, modifier = modifier)
 }

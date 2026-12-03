@@ -66,13 +66,17 @@ class TelegramCatalogViewModelTest {
         every { telegramPreferredCodecFlow } returns flowOf(TelegramPreferredCodec.AUTO)
         every { telegramLiveProfileMusicEnabledFlow } returns flowOf(false)
     }
+    private val notificationCoordinator = mockk<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator> {
+        every { isForegroundSyncing } returns MutableStateFlow(false)
+    }
 
     private fun createViewModel(): TelegramCatalogViewModel = TelegramCatalogViewModel(
         telegramAuthGateway = telegramAuthGateway,
         catalogRepository = catalogRepository,
         codecSupport = codecSupport,
         downloadManager = downloadManager,
-        userPreferencesRepository = userPreferencesRepository
+        userPreferencesRepository = userPreferencesRepository,
+        telegramChannelNotificationCoordinator = notificationCoordinator
     )
 
     @BeforeEach

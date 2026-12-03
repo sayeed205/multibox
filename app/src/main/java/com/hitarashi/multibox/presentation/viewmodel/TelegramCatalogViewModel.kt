@@ -77,7 +77,8 @@ class TelegramCatalogViewModel @Inject constructor(
     private val catalogRepository: AppleCatalogRepository,
     codecSupport: PlatformAudioCodecSupport,
     private val downloadManager: TelegramDownloadManager,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
 ) : ViewModel() {
 
     private val dolbySupported = codecSupport.supportsDolbyEac3()
@@ -98,8 +99,11 @@ class TelegramCatalogViewModel @Inject constructor(
             listOf(cached, variantCount, prefCodec, liveProfileMusic)
         },
         downloadManager.downloadStates,
-        controlState
-    ) { (authState, binding, tracks), prefsTuple, downloadStates, ctrl ->
+        combine(
+            controlState,
+            telegramChannelNotificationCoordinator.isForegroundSyncing
+        ) { ctrl, fgSyncing -> ctrl to fgSyncing }
+    ) { (authState, binding, tracks), prefsTuple, downloadStates, (ctrl, fgSyncing) ->
         val cachedCount = prefsTuple[0] as Int
         val variantCount = prefsTuple[1] as Int
         val prefCodec = prefsTuple[2] as TelegramPreferredCodec
@@ -162,7 +166,7 @@ class TelegramCatalogViewModel @Inject constructor(
             selectedChatId = effectiveChatId,
             selectedChatTitle = effectiveChatTitle,
             assignedMusicChannels = assignedMusic,
-            isSyncingCatalog = ctrl.isSyncingCatalog,
+            isSyncingCatalog = ctrl.isSyncingCatalog || fgSyncing,
             dolbyEac3Supported = dolbySupported,
             liveProfileMusicEnabled = liveProfileMusic,
             preferredCodec = prefCodec,

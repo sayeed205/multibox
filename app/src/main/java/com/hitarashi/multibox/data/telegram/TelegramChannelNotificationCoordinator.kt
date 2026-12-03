@@ -1,24 +1,6 @@
 package com.hitarashi.multibox.data.telegram
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
-import coil.ImageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import com.hitarashi.multibox.MainActivity
-import com.hitarashi.multibox.MainActivityIntentContract
-import com.hitarashi.multibox.R
+import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
@@ -30,31 +12,38 @@ import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
-import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 private sealed interface TelegramCoordinatorEvent {
     data class ChannelPost(
@@ -67,17 +56,15 @@ private sealed interface TelegramCoordinatorEvent {
         val messageId: Long
     ) : TelegramCoordinatorEvent
 
-    data class ChannelMutation(
+    data class ChannelMutationEvent(
         val mutation: TelegramChannelMutation
     ) : TelegramCoordinatorEvent
 }
 
-internal data class RichChannelNotificationSpec(
+internal data class RichChannelUploadSpec(
+    val header: String,
     val title: String,
-    val subText: String?,
     val body: String,
-    val largeIconUrl: String? = null,
-    val bigPictureUrl: String? = null,
     val titleKey: String? = null,
     val episodeKey: String? = null,
     val isMovie: Boolean = false,
@@ -86,27 +73,48 @@ internal data class RichChannelNotificationSpec(
 )
 
 /**
- * Watches TDLib `UpdateNewMessage` events for private channels assigned to Multibox and the
- * Multibox bot DM (`MULTIBOX_SYNC_NEEDED`). Because assigned channels are muted in Telegram,
- * Multibox surfaces clean local notifications and keeps both synced channels and the main music
- * library up to date automatically.
+ * In-app UI notification emitted when new Telegram uploads are synced while the app is open.
+ */
+data class TelegramUploadUiEvent(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val titleKey: String? = null,
+    val episodeKey: String? = null,
+    val isMovie: Boolean = false,
+    val songId: String? = null,
+    val albumId: Long? = null
+)
+
+/**
+ * Coordinates foreground-only Telegram catalog auto-sync and in-app upload announcements.
+ *
+ * - Runs no background listener or foreground service when the app is closed or backgrounded.
+ * - Posts no Android system notifications on new uploads.
+ * - Auto-syncs assigned channels whenever the app enters the foreground with TDLib ready.
+ * - Listens live for incoming posts/edits/deletions while in the foreground, syncs Room so
+ *   screens update immediately, and emits [uploadUiEvents] for in-app UI feedback.
  */
 @Singleton
+@OptIn(ExperimentalCoroutinesApi::class)
 class TelegramChannelNotificationCoordinator @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val telegramAuthGateway: TelegramAuthGateway,
     private val telegramGateway: TelegramMediaCatalogGateway,
     private val tokenStore: AppleMusicTokenStore,
     private val appleCatalogRepository: AppleCatalogRepository,
-    private val videoCatalogRepository: VideoCatalogRepository,
-    private val userPreferencesRepository: UserPreferencesRepository,
-    private val imageLoader: ImageLoader
+    private val videoCatalogRepository: VideoCatalogRepository
 ) {
     private var started = false
-    @Volatile
-    private var isAppInForeground = false
-    @Volatile
-    private var desiredMonitorChannelCount = 0
+    private val isAppInForegroundFlow = MutableStateFlow(false)
+    private val activeSyncCount = AtomicInteger(0)
+    private val nextEventId = AtomicLong(1L)
+
+    private val _isForegroundSyncing = MutableStateFlow(false)
+    val isForegroundSyncing: StateFlow<Boolean> = _isForegroundSyncing.asStateFlow()
+
+    private val _uploadUiEvents = MutableSharedFlow<TelegramUploadUiEvent>(extraBufferCapacity = 32)
+    val uploadUiEvents: SharedFlow<TelegramUploadUiEvent> = _uploadUiEvents.asSharedFlow()
+
     private val botSyncMutex = Mutex()
     private val videoSyncStateMutex = Mutex()
     private var inFlightVideoSync: CompletableDeferred<Unit>? = null
@@ -115,20 +123,29 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private val debounceMutex = Mutex()
     private var debouncedVideoSyncJob: Job? = null
     private val debouncedMusicSyncJobs = mutableMapOf<Long, Job>()
+    private val pendingVideoPosts = mutableListOf<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>()
+    private val pendingMusicPosts = mutableMapOf<Long, MutableList<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>>()
 
+    /**
+     * Marks the app as foregrounded, enabling live Telegram upload listening and triggering an
+     * auto-sync pass for any assigned channels.
+     */
     fun onAppForeground() {
-        isAppInForeground = true
-        val count = desiredMonitorChannelCount
-        if (count > 0 && !TelegramChannelMonitorService.isRunning) {
-            TelegramChannelMonitorService.start(context, count)
-        }
+        isAppInForegroundFlow.value = true
     }
 
+    /**
+     * Marks the app as backgrounded, immediately stopping live Telegram listeners and cancelling
+     * pending debounced foreground sync work.
+     */
     fun onAppBackground() {
-        isAppInForeground = false
+        isAppInForegroundFlow.value = false
+        cancelPendingDebounceJobsSync()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    /**
+     * Starts observing foreground state, bot bindings, and TDLib readiness inside [scope].
+     */
     fun start(scope: CoroutineScope) {
         if (started) return
         started = true
@@ -136,199 +153,310 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         scope.launch {
             combine(
                 tokenStore.observeBotBinding(),
-                userPreferencesRepository.telegramBackgroundMonitorEnabledFlow
-            ) { binding, enabled ->
-                val count = binding?.channels?.size ?: 0
-                if (enabled && count > 0) count else 0
+                isAppInForegroundFlow,
+                telegramAuthGateway.authState
+            ) { binding, inForeground, authState ->
+                Triple(binding, inForeground, authState)
             }
                 .distinctUntilChanged()
-                .collect { activeChannelCount ->
-                    desiredMonitorChannelCount = activeChannelCount
-                    if (activeChannelCount > 0) {
-                        TelegramChannelMonitorService.start(context, activeChannelCount)
-                    } else {
-                        TelegramChannelMonitorService.stop(context)
+                .collectLatest { (binding, inForeground, authState) ->
+                    if (!inForeground || binding == null || binding.channels.isEmpty() || authState !is TelegramAuthState.Ready) {
+                        cancelPendingDebounceJobs()
+                        return@collectLatest
                     }
-                }
-        }
 
-        scope.launch {
-            runCatching { appleCatalogRepository.refreshMusicLibraryProjection() }
-                .onFailure { err -> Timber.w(err, "Initial Telegram library projection failed") }
+                    coroutineScope {
+                        val chatIds = (binding.channels.map { it.chatId } + listOfNotNull(binding.bot.chatId))
+                            .distinct()
+                        runCatching { telegramGateway.warmChats(chatIds) }
 
-            tokenStore.observeBotBinding()
-                .distinctUntilChanged()
-                .flatMapLatest { binding ->
-                    if (binding == null) {
-                        emptyFlow()
-                    } else {
-                        runCatching { telegramAuthGateway.ensureInitialized() }
-                            .onFailure { err -> Timber.w(err, "Failed initializing TDLib for channel notifications") }
-                        telegramAuthGateway.authState
-                            .map { it is TelegramAuthState.Ready }
-                            .distinctUntilChanged()
-                            .flatMapLatest { isReady ->
-                                if (!isReady) {
-                                    emptyFlow()
-                                } else {
-                                    val chatIds = (binding.channels.map { it.chatId } + listOfNotNull(binding.bot.chatId))
-                                        .distinct()
-                                    telegramGateway.warmChats(chatIds)
-
-                                    binding.bot.chatId?.let { botChatId ->
-                                        val pendingSignalIds = telegramGateway.fetchRecentIncomingTexts(botChatId, 10)
-                                            .filter { (_, text) -> text.startsWith(SYNC_NEEDED_SIGNAL) }
-                                            .map { it.first }
-                                            .toLongArray()
-                                        if (pendingSignalIds.isNotEmpty()) {
-                                            reconcileBotChannels(binding.bot, pendingSignalIds)
-                                        }
-                                    }
-
-                                    val byChatId = binding.channels.associateBy { it.chatId }
-                                    val musicChatIds = binding.channels
-                                        .filter { it.purpose == TelegramChannelPurpose.MUSIC }
-                                        .mapTo(HashSet()) { it.chatId }
-                                    val videoMediaChatIds = binding.channels
-                                        .filter { it.purpose.isVideoMediaCatalog }
-                                        .mapTo(HashSet()) { it.chatId }
-                                    val botChatId = binding.bot.chatId
-                                    merge(
-                                        telegramGateway.incomingNewMessages.mapNotNull { msg ->
-                                            if (botChatId != null &&
-                                                msg.chatId == botChatId &&
-                                                msg.previewText.startsWith(SYNC_NEEDED_SIGNAL)
-                                            ) {
-                                                TelegramCoordinatorEvent.BotSyncSignal(binding.bot, msg.messageId)
-                                            } else {
-                                                val channel = byChatId[msg.chatId] ?: return@mapNotNull null
-                                                TelegramCoordinatorEvent.ChannelPost(channel, msg)
-                                            }
-                                        },
-                                        telegramGateway.channelMutations.mapNotNull { mutation ->
-                                            if (mutation.chatId in musicChatIds || mutation.chatId in videoMediaChatIds) {
-                                                TelegramCoordinatorEvent.ChannelMutation(mutation)
-                                            } else {
-                                                null
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                    }
-                }
-                .collect { event ->
-                    when (event) {
-                        is TelegramCoordinatorEvent.BotSyncSignal -> {
-                            scope.launch {
-                                reconcileBotChannels(event.bot, longArrayOf(event.messageId))
-                            }
+                        val reconciled = checkAndReconcilePendingBotSignals(binding.bot)
+                        if (!reconciled) {
+                            syncAssignedCatalogsOnOpen(binding)
                         }
-                        is TelegramCoordinatorEvent.ChannelPost -> {
-                            scope.launch {
-                                handleIncomingChannelPost(scope, event.channel, event.message)
-                            }
-                        }
-                        is TelegramCoordinatorEvent.ChannelMutation -> {
-                            val chatId = event.mutation.chatId
-                            val bindingChannels = tokenStore.observeBotBinding().first()?.channels.orEmpty()
-                            val purpose = bindingChannels.firstOrNull { it.chatId == chatId }?.purpose
-                            runCatching {
-                                when {
-                                    purpose == TelegramChannelPurpose.MUSIC ->
-                                        appleCatalogRepository.applyChannelMutation(event.mutation)
-                                    purpose?.isVideoMediaCatalog == true ->
-                                        videoCatalogRepository.applyChannelMutation(event.mutation)
-                                }
-                            }.onFailure { err ->
-                                Timber.w(err, "Failed reconciling channel mutation")
-                            }
+
+                        observeForegroundEvents(binding).collect { event ->
+                            handleForegroundEvent(this, event)
                         }
                     }
                 }
         }
     }
 
-    private suspend fun handleIncomingChannelPost(
+    private fun observeForegroundEvents(binding: TelegramBotBinding): Flow<TelegramCoordinatorEvent> {
+        val byChatId = binding.channels.associateBy { it.chatId }
+        val botChatId = binding.bot.chatId
+
+        val incomingMessages = telegramGateway.incomingNewMessages.mapNotNull { msg ->
+            val channel = byChatId[msg.chatId] ?: return@mapNotNull null
+            TelegramCoordinatorEvent.ChannelPost(channel, msg)
+        }
+
+        val channelMutations = telegramGateway.channelMutations.mapNotNull { mutation ->
+            if (!byChatId.containsKey(mutation.chatId)) return@mapNotNull null
+            TelegramCoordinatorEvent.ChannelMutationEvent(mutation)
+        }
+
+        val botSignals = if (botChatId != null) {
+            telegramGateway.incomingNewMessages
+                .filter { msg ->
+                    msg.chatId == botChatId &&
+                        msg.previewText.contains(SYNC_NEEDED_SIGNAL, ignoreCase = true)
+                }
+                .mapNotNull { msg ->
+                    TelegramCoordinatorEvent.BotSyncSignal(binding.bot, msg.messageId)
+                }
+        } else {
+            emptyFlow()
+        }
+
+        return merge(incomingMessages, channelMutations, botSignals)
+    }
+
+    private suspend fun checkAndReconcilePendingBotSignals(bot: TelegramBotSummary): Boolean {
+        val botChatId = bot.chatId ?: return false
+        val pendingSignalIds = runCatching {
+            telegramGateway.fetchRecentIncomingTexts(botChatId, limit = 10)
+                .filter { (_, text) -> text.contains(SYNC_NEEDED_SIGNAL, ignoreCase = true) }
+                .map { (messageId, _) -> messageId }
+                .toLongArray()
+        }.getOrElse { LongArray(0) }
+
+        if (pendingSignalIds.isEmpty()) return false
+        reconcileBotChannels(bot, pendingSignalIds)
+        return true
+    }
+
+    private suspend fun handleForegroundEvent(
+        scope: CoroutineScope,
+        event: TelegramCoordinatorEvent
+    ) {
+        when (event) {
+            is TelegramCoordinatorEvent.BotSyncSignal -> {
+                reconcileBotChannels(event.bot, longArrayOf(event.messageId))
+            }
+
+            is TelegramCoordinatorEvent.ChannelPost -> {
+                if (!isAppInForegroundFlow.value) return
+                enqueueLivePostAndScheduleSync(scope, event.channel, event.message)
+            }
+
+            is TelegramCoordinatorEvent.ChannelMutationEvent -> {
+                val chatId = event.mutation.chatId
+                val channels = runCatching { tokenStore.observeBotBinding().first()?.channels.orEmpty() }
+                    .getOrDefault(emptyList())
+                val purpose = channels.firstOrNull { it.chatId == chatId }?.purpose
+                runCatching {
+                    when {
+                        purpose?.isMusicCatalog == true ->
+                            appleCatalogRepository.applyChannelMutation(event.mutation)
+                        purpose != null ->
+                            videoCatalogRepository.applyChannelMutation(event.mutation)
+                    }
+                }.onFailure { err ->
+                    Timber.d(err, "Failed applying foreground channel mutation for chatId=$chatId")
+                }
+            }
+        }
+    }
+
+    private suspend fun enqueueLivePostAndScheduleSync(
         scope: CoroutineScope,
         channel: TelegramAssignedChannel,
-        msg: TelegramIncomingChannelMessage
+        message: TelegramIncomingChannelMessage
     ) {
-        Timber.d(
-            "Telegram channel post: chat=%d msg=%d purpose=%s preview=%s",
-            channel.chatId,
-            msg.messageId,
-            channel.purpose,
-            msg.previewText
-        )
-        if (isAppInForeground) {
-            Timber.d(
-                "Suppressing upload notification while app is in foreground (chat=%d msg=%d)",
-                channel.chatId,
-                msg.messageId
+        debounceMutex.withLock {
+            if (channel.purpose.isMusicCatalog) {
+                pendingMusicPosts.getOrPut(channel.chatId) { mutableListOf() }.add(channel to message)
+                debouncedMusicSyncJobs[channel.chatId]?.cancel()
+                debouncedMusicSyncJobs[channel.chatId] = scope.launch {
+                    delay(FOREGROUND_LIVE_DEBOUNCE_MS)
+                    val drained = debounceMutex.withLock {
+                        pendingMusicPosts.remove(channel.chatId).orEmpty()
+                    }
+                    syncMusicChat(channel.chatId, channel.title)
+                    emitCoalescedLiveEvents(drained)
+                }
+            } else {
+                pendingVideoPosts.add(channel to message)
+                debouncedVideoSyncJob?.cancel()
+                debouncedVideoSyncJob = scope.launch {
+                    delay(FOREGROUND_LIVE_DEBOUNCE_MS)
+                    val drained = debounceMutex.withLock {
+                        val copy = pendingVideoPosts.toList()
+                        pendingVideoPosts.clear()
+                        copy
+                    }
+                    syncVideoCatalog()
+                    emitCoalescedLiveEvents(drained)
+                }
+            }
+        }
+    }
+
+    private suspend fun emitCoalescedLiveEvents(
+        posts: List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>
+    ) {
+        if (posts.isEmpty() || !isAppInForegroundFlow.value) return
+
+        val resolvedSpecs = LinkedHashMap<String, RichChannelUploadSpec>()
+        for ((channel, msg) in posts) {
+            val spec = buildRichUploadSpec(channel, msg) ?: continue
+            val dedupeKey = spec.titleKey
+                ?: spec.songId
+                ?: "${channel.chatId}:${msg.messageId}"
+            resolvedSpecs.putIfAbsent(dedupeKey, spec)
+        }
+
+        if (resolvedSpecs.isEmpty()) return
+        val specs = resolvedSpecs.values.toList()
+        if (specs.size == 1) {
+            val only = specs.first()
+            emitUploadEvent(
+                title = only.title,
+                body = only.body,
+                titleKey = only.titleKey,
+                episodeKey = only.episodeKey,
+                isMovie = only.isMovie,
+                songId = only.songId,
+                albumId = only.albumId
             )
-            scheduleCatalogSync(scope, channel)
             return
         }
 
-        // Resolve locally from Room first so upload alerts fire instantaneously even during bursts.
-        var spec = buildRichNotificationSpec(channel, msg)
-        var syncedForMiss = false
-        if (channel.purpose == TelegramChannelPurpose.MUSIC &&
-            spec.songId.isNullOrBlank() &&
-            spec.albumId == null
-        ) {
-            syncedForMiss = withTimeoutOrNull(COLD_MISS_SYNC_TIMEOUT_MS) {
-                syncMusicChat(channel.chatId, channel.title)
-                true
-            } ?: false
-            if (syncedForMiss) {
-                spec = buildRichNotificationSpec(channel, msg)
-            }
-        } else if (channel.purpose.isVideoMediaCatalog && spec.titleKey.isNullOrBlank()) {
-            syncedForMiss = withTimeoutOrNull(COLD_MISS_SYNC_TIMEOUT_MS) {
-                syncVideoCatalog()
-                true
-            } ?: false
-            if (syncedForMiss) {
-                spec = buildRichNotificationSpec(channel, msg)
-            }
-        }
-
-        val largeIcon = loadNotificationBitmap(spec.largeIconUrl)
-        val bigPicture = if (spec.bigPictureUrl != null && spec.bigPictureUrl == spec.largeIconUrl) {
-            largeIcon
-        } else {
-            loadNotificationBitmap(spec.bigPictureUrl) ?: largeIcon
-        }
-        postNotification(
-            spec = spec,
-            largeIcon = largeIcon,
-            bigPicture = bigPicture,
-            notificationId = (channel.chatId xor msg.messageId).toInt()
+        val preview = specs.take(2).joinToString(", ") { it.title }
+        val suffix = if (specs.size > 2) " +${specs.size - 2} more" else ""
+        emitUploadEvent(
+            title = "${specs.size} new uploads",
+            body = "$preview$suffix"
         )
+    }
 
-        if (!syncedForMiss) {
-            scheduleCatalogSync(scope, channel)
+    private suspend fun syncAssignedCatalogsOnOpen(binding: TelegramBotBinding) {
+        if (!isAppInForegroundFlow.value) return
+
+        val beforeVideoKeys = snapshotVideoEpisodeKeys()
+        val beforeMusicTrackIds = snapshotMusicTrackIds()
+
+        val hasVideoChannels = binding.channels.any { it.purpose.isVideoMediaCatalog }
+        if (hasVideoChannels) {
+            syncVideoCatalog()
+        }
+        binding.channels
+            .filter { it.purpose.isMusicCatalog }
+            .distinctBy { it.chatId }
+            .forEach { channel ->
+                if (!isAppInForegroundFlow.value) return
+                syncMusicChat(channel.chatId, channel.title)
+            }
+
+        if (!isAppInForegroundFlow.value) return
+
+        val afterVideoTitles = runCatching {
+            videoCatalogRepository.observeCatalogTitles().first()
+        }.getOrNull()
+        val afterMusicTracks = runCatching {
+            appleCatalogRepository.observeCatalogTracks().first()
+        }.getOrNull()
+
+        if (beforeVideoKeys != null && afterVideoTitles != null) {
+            emitVideoOpenSyncSummary(beforeVideoKeys, afterVideoTitles)
+        }
+        if (beforeMusicTrackIds != null && afterMusicTracks != null) {
+            val newTracks = afterMusicTracks.filter {
+                it.appleTrackId !in beforeMusicTrackIds && it.variants.isNotEmpty()
+            }
+            if (newTracks.size == 1) {
+                val track = newTracks.first()
+                val title = track.metadata?.title
+                    ?: track.preferredVariant?.fileName
+                    ?: "New track"
+                val artist = track.metadata?.artistName?.takeIf { it.isNotBlank() }
+                emitUploadEvent(
+                    title = title,
+                    body = artist?.let { "New music · $it" } ?: "New music synced",
+                    songId = track.appleTrackId,
+                    albumId = null
+                )
+            } else if (newTracks.size > 1) {
+                emitUploadEvent(
+                    title = "${newTracks.size} new tracks",
+                    body = "New music synced"
+                )
+            }
         }
     }
 
-    private suspend fun scheduleCatalogSync(scope: CoroutineScope, channel: TelegramAssignedChannel) {
-        debounceMutex.withLock {
-            if (channel.purpose == TelegramChannelPurpose.MUSIC) {
-                debouncedMusicSyncJobs.remove(channel.chatId)?.cancel()
-                debouncedMusicSyncJobs[channel.chatId] = scope.launch {
-                    delay(CATALOG_SYNC_DEBOUNCE_MS)
-                    syncMusicChat(channel.chatId, channel.title)
+    private suspend fun snapshotVideoEpisodeKeys(): Set<String>? {
+        val titles = runCatching { videoCatalogRepository.observeCatalogTitles().first() }.getOrNull()
+            ?: return null
+        return titles.flatMapTo(HashSet()) { media ->
+            media.episodes
+                .filter { ep ->
+                    ep.videoStreams.isNotEmpty() || ep.audioStreams.isNotEmpty() || ep.subtitleStreams.isNotEmpty()
                 }
-            } else if (channel.purpose.isVideoMediaCatalog) {
-                debouncedVideoSyncJob?.cancel()
-                debouncedVideoSyncJob = scope.launch {
-                    delay(CATALOG_SYNC_DEBOUNCE_MS)
-                    syncVideoCatalog()
-                }
-            }
+                .map { it.episode.episodeKey }
         }
+    }
+
+    private suspend fun snapshotMusicTrackIds(): Set<String>? {
+        val tracks = runCatching { appleCatalogRepository.observeCatalogTracks().first() }.getOrNull()
+            ?: return null
+        return tracks
+            .filter { it.variants.isNotEmpty() }
+            .mapTo(HashSet()) { it.appleTrackId }
+    }
+
+    private fun emitVideoOpenSyncSummary(
+        beforeEpisodeKeys: Set<String>,
+        afterTitles: List<MediaTitleWithStreams>
+    ) {
+        val newlyAdded = afterTitles.flatMap { media ->
+            media.episodes
+                .filter { ep ->
+                    ep.episode.episodeKey !in beforeEpisodeKeys &&
+                        (ep.videoStreams.isNotEmpty() || ep.audioStreams.isNotEmpty() || ep.subtitleStreams.isNotEmpty())
+                }
+                .map { ep -> media.title to ep.episode }
+        }
+        if (newlyAdded.isEmpty()) return
+
+        val distinctTitles = newlyAdded.map { it.first.titleKey }.distinct()
+        if (newlyAdded.size == 1) {
+            val (titleEntity, episodeEntity) = newlyAdded.first()
+            val isMovie = titleEntity.mediaType == VideoMediaType.MOVIE.wireValue
+            val detail = if (isMovie) {
+                "New movie ready"
+            } else {
+                "S${episodeEntity.seasonNumber} E${episodeEntity.episodeNumber}" +
+                    (episodeEntity.episodeTitle?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+            }
+            emitUploadEvent(
+                title = titleEntity.title,
+                body = detail,
+                titleKey = titleEntity.titleKey,
+                episodeKey = episodeEntity.episodeKey,
+                isMovie = isMovie
+            )
+            return
+        }
+
+        if (distinctTitles.size == 1) {
+            val titleEntity = newlyAdded.first().first
+            val isMovie = titleEntity.mediaType == VideoMediaType.MOVIE.wireValue
+            emitUploadEvent(
+                title = titleEntity.title,
+                body = "${newlyAdded.size} new ${if (isMovie) "items" else "episodes"} ready",
+                titleKey = titleEntity.titleKey,
+                isMovie = isMovie
+            )
+            return
+        }
+
+        emitUploadEvent(
+            title = "${distinctTitles.size} new titles",
+            body = "${newlyAdded.size} new uploads synced"
+        )
     }
 
     private suspend fun syncVideoCatalog() {
@@ -337,6 +465,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             existing.await()
             return
         }
+
         val deferred = CompletableDeferred<Unit>()
         val owner = videoSyncStateMutex.withLock {
             val current = inFlightVideoSync
@@ -351,13 +480,14 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             owner.first.await()
             return
         }
+
+        incrementSyncing()
         try {
-            runCatching {
-                videoCatalogRepository.syncAssignedVideoChannels()
-            }.onFailure { err ->
-                Timber.w(err, "Auto video catalog refresh failed after incoming post")
-            }
+            videoCatalogRepository.syncAssignedVideoChannels()
+        } catch (err: Exception) {
+            Timber.d(err, "Foreground video catalog sync failed")
         } finally {
+            decrementSyncing()
             videoSyncStateMutex.withLock {
                 if (inFlightVideoSync === deferred) {
                     inFlightVideoSync = null
@@ -373,6 +503,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             existing.await()
             return
         }
+
         val deferred = CompletableDeferred<Unit>()
         val owner = musicSyncStateMutex.withLock {
             val current = inFlightMusicSyncs[chatId]
@@ -387,13 +518,14 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             owner.first.await()
             return
         }
+
+        incrementSyncing()
         try {
-            runCatching {
-                appleCatalogRepository.syncTelegramChat(chatId, channelTitle)
-            }.onFailure { err ->
-                Timber.w(err, "Auto catalog refresh failed after incoming music post")
-            }
+            appleCatalogRepository.syncTelegramChat(chatId, channelTitle)
+        } catch (err: Exception) {
+            Timber.d(err, "Foreground music catalog sync failed for chatId=$chatId")
         } finally {
+            decrementSyncing()
             musicSyncStateMutex.withLock {
                 if (inFlightMusicSyncs[chatId] === deferred) {
                     inFlightMusicSyncs.remove(chatId)
@@ -403,11 +535,11 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         }
     }
 
-    internal suspend fun buildRichNotificationSpec(
+    internal suspend fun buildRichUploadSpec(
         channel: TelegramAssignedChannel,
         msg: TelegramIncomingChannelMessage
-    ): RichChannelNotificationSpec {
-        if (channel.purpose == TelegramChannelPurpose.MUSIC) {
+    ): RichChannelUploadSpec? {
+        if (channel.purpose.isMusicCatalog) {
             val summary = runCatching {
                 appleCatalogRepository.resolveNotificationSummary(
                     chatId = channel.chatId,
@@ -415,221 +547,134 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                     rawCaption = msg.rawCaption,
                     fallbackPreview = msg.previewText
                 )
-            }.getOrNull()
-            if (summary != null) {
-                return RichChannelNotificationSpec(
-                    title = summary.title,
-                    subText = channel.purpose.displayLabel,
-                    body = summary.body,
-                    largeIconUrl = summary.artworkUrl,
-                    bigPictureUrl = summary.artworkUrl,
-                    songId = summary.songId,
-                    albumId = summary.albumId
-                )
+            }.getOrNull() ?: return null
+            if (summary.songId == null && msg.fileName.isNullOrBlank() && msg.rawCaption.isNullOrBlank()) {
+                return null
             }
-        } else if (channel.purpose.isVideoMediaCatalog) {
-            val summary = runCatching {
-                videoCatalogRepository.resolveNotificationSummary(
-                    chatId = channel.chatId,
-                    messageId = msg.messageId,
-                    rawCaption = msg.rawCaption,
-                    fileName = msg.fileName
-                )
-            }.getOrNull()
-            if (summary != null) {
-                return RichChannelNotificationSpec(
-                    title = summary.title,
-                    subText = "New ${channel.purpose.displayLabel}",
-                    body = summary.body,
-                    largeIconUrl = summary.largeIconUrl,
-                    bigPictureUrl = summary.bigPictureUrl,
-                    titleKey = summary.titleKey,
-                    episodeKey = summary.episodeKey,
-                    isMovie = summary.isMovie
-                )
-            }
+            return RichChannelUploadSpec(
+                header = "${channel.purpose.notificationPrefix} ${channel.title}",
+                title = summary.title,
+                body = summary.body,
+                songId = summary.songId,
+                albumId = summary.albumId
+            )
         }
 
-        val titlePrefix = channel.purpose.notificationPrefix
-        return RichChannelNotificationSpec(
-            title = "$titlePrefix ${channel.title}",
-            subText = channel.purpose.displayLabel,
-            body = msg.previewText
+        val summary = runCatching {
+            videoCatalogRepository.resolveNotificationSummary(
+                chatId = channel.chatId,
+                messageId = msg.messageId,
+                rawCaption = msg.rawCaption,
+                fileName = msg.fileName
+            )
+        }.getOrNull()
+        if (summary != null) {
+            return RichChannelUploadSpec(
+                header = "${channel.purpose.notificationPrefix} ${channel.title}",
+                title = summary.title,
+                body = summary.body,
+                titleKey = summary.titleKey,
+                episodeKey = summary.episodeKey,
+                isMovie = summary.isMovie
+            )
+        }
+
+        val preview = msg.fileName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: msg.previewText.trim().takeIf { it.isNotEmpty() }
+            ?: return null
+        return RichChannelUploadSpec(
+            header = "${channel.purpose.notificationPrefix} ${channel.title}",
+            title = preview,
+            body = "Ready in ${channel.title}"
         )
-    }
-
-    private suspend fun loadNotificationBitmap(url: String?): Bitmap? {
-        val target = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                withTimeoutOrNull(4_000L) {
-                    val request = ImageRequest.Builder(context)
-                        .data(target)
-                        .allowHardware(false)
-                        .size(720)
-                        .build()
-                    val result = imageLoader.execute(request) as? SuccessResult ?: return@withTimeoutOrNull null
-                    (result.drawable as? BitmapDrawable)?.bitmap
-                }
-            }.getOrNull()
-        }
     }
 
     private suspend fun reconcileBotChannels(bot: TelegramBotSummary, signalMessageIds: LongArray) {
         botSyncMutex.withLock {
-            Timber.d("Bot signaled channel update; reconciling bot=%s", bot.username ?: bot.botUserId)
             val outcome = appleCatalogRepository.connectAndConfigureBot(bot).getOrNull()
-            bot.chatId?.let { botChatId ->
-                telegramGateway.deleteChatMessages(botChatId, signalMessageIds)
-            }
-            if (outcome is BotHandshakeOutcome.Connected) {
+            if (outcome is BotHandshakeOutcome.Connected && outcome.channels.isNotEmpty()) {
                 val chatIds = (outcome.channels.map { it.chatId } + listOfNotNull(outcome.bot.chatId))
                     .distinct()
-                telegramGateway.warmChats(chatIds)
-                val monitorEnabled = runCatching {
-                    userPreferencesRepository.telegramBackgroundMonitorEnabledFlow.first()
-                }.getOrDefault(false)
-                if (monitorEnabled && outcome.channels.isNotEmpty()) {
-                    desiredMonitorChannelCount = outcome.channels.size
-                    TelegramChannelMonitorService.start(context, outcome.channels.size)
-                }
-                postNotification(
-                    spec = RichChannelNotificationSpec(
-                        title = "Library updated",
-                        subText = null,
-                        body = "${outcome.channels.size} channels connected"
-                    ),
-                    notificationId = ("bot_sync_${bot.botUserId}".hashCode())
+                runCatching { telegramGateway.warmChats(chatIds) }
+                syncAssignedCatalogsOnOpen(
+                    TelegramBotBinding(
+                        bot = outcome.bot,
+                        channels = outcome.channels
+                    )
                 )
             }
-        }
-    }
-
-    private fun buildContentIntent(spec: RichChannelNotificationSpec): Intent {
-        return Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            when {
-                !spec.titleKey.isNullOrBlank() -> {
-                    action = MainActivityIntentContract.ACTION_OPEN_VIDEO_DETAIL
-                    putExtra(MainActivityIntentContract.EXTRA_TITLE_KEY, spec.titleKey)
-                    spec.episodeKey?.let { putExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY, it) }
-                }
-                spec.albumId != null -> {
-                    action = MainActivityIntentContract.ACTION_OPEN_ALBUM
-                    putExtra(MainActivityIntentContract.EXTRA_ALBUM_ID, spec.albumId)
-                }
-                !spec.songId.isNullOrBlank() -> {
-                    action = ACTION_PLAY_SONG
-                    putExtra("song_id", spec.songId)
-                    putExtra("ACTION_SHOW_PLAYER", true)
+            if (signalMessageIds.isNotEmpty()) {
+                bot.chatId?.let { botChatId ->
+                    runCatching { telegramGateway.deleteChatMessages(botChatId, signalMessageIds) }
                 }
             }
         }
     }
 
-    private fun buildPrimaryAction(
-        spec: RichChannelNotificationSpec,
-        notificationId: Int
-    ): NotificationCompat.Action? {
-        val actionIntent: Intent
-        val label: String
-        when {
-            !spec.titleKey.isNullOrBlank() && !spec.episodeKey.isNullOrBlank() -> {
-                label = if (spec.isMovie) "Watch Now" else "Watch Episode"
-                actionIntent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    action = MainActivityIntentContract.ACTION_PLAY_VIDEO
-                    putExtra(MainActivityIntentContract.EXTRA_TITLE_KEY, spec.titleKey)
-                    putExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY, spec.episodeKey)
-                }
-            }
-            !spec.songId.isNullOrBlank() -> {
-                label = "Play Track"
-                actionIntent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    action = ACTION_PLAY_SONG
-                    putExtra("song_id", spec.songId)
-                    putExtra("ACTION_SHOW_PLAYER", true)
-                }
-            }
-            else -> return null
+    private fun incrementSyncing() {
+        val count = activeSyncCount.incrementAndGet()
+        if (count > 0) {
+            _isForegroundSyncing.value = true
         }
-        val pi = PendingIntent.getActivity(
-            context,
-            notificationId xor 0x1A2B,
-            actionIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Action.Builder(0, label, pi).build()
     }
 
-    @SuppressLint("MissingPermission")
-    private fun postNotification(
-        spec: RichChannelNotificationSpec,
-        notificationId: Int,
-        largeIcon: Bitmap? = null,
-        bigPicture: Bitmap? = null
+    private fun decrementSyncing() {
+        val count = activeSyncCount.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+        if (count == 0) {
+            _isForegroundSyncing.value = false
+        }
+    }
+
+    private fun emitUploadEvent(
+        title: String,
+        body: String,
+        titleKey: String? = null,
+        episodeKey: String? = null,
+        isMovie: Boolean = false,
+        songId: String? = null,
+        albumId: Long? = null
     ) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            Timber.d("Skipping notification (%s): POST_NOTIFICATIONS not granted", spec.title)
-            return
-        }
-
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Media updates",
-                NotificationManager.IMPORTANCE_DEFAULT
+        _uploadUiEvents.tryEmit(
+            TelegramUploadUiEvent(
+                id = nextEventId.getAndIncrement(),
+                title = title,
+                body = body,
+                titleKey = titleKey,
+                episodeKey = episodeKey,
+                isMovie = isMovie,
+                songId = songId,
+                albumId = albumId
             )
         )
-        if (!manager.areNotificationsEnabled() ||
-            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
-        ) {
-            Timber.d("Skipping notification (%s): system/channel notifications disabled", spec.title)
-            return
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notificationId,
-            buildContentIntent(spec),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.monochrome_player)
-            .setContentTitle(spec.title)
-            .setContentText(spec.body)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-        if (!spec.subText.isNullOrBlank()) {
-            builder.setSubText(spec.subText)
-        }
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon)
-        }
-        val style = if (bigPicture != null) {
-            NotificationCompat.BigPictureStyle()
-                .bigPicture(bigPicture)
-                .bigLargeIcon(null as Bitmap?)
-                .setSummaryText(spec.body)
-        } else {
-            NotificationCompat.BigTextStyle().bigText(spec.body)
-        }
-        builder.setStyle(style)
-        buildPrimaryAction(spec, notificationId)?.let(builder::addAction)
-
-        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }
 
-    private companion object {
-        const val CHANNEL_ID = "multibox_telegram_updates"
+    private suspend fun cancelPendingDebounceJobs() {
+        debounceMutex.withLock {
+            cancelPendingDebounceJobsLocked()
+        }
+    }
+
+    private fun cancelPendingDebounceJobsSync() {
+        if (debounceMutex.tryLock()) {
+            try {
+                cancelPendingDebounceJobsLocked()
+            } finally {
+                debounceMutex.unlock()
+            }
+        }
+    }
+
+    private fun cancelPendingDebounceJobsLocked() {
+        debouncedVideoSyncJob?.cancel()
+        debouncedVideoSyncJob = null
+        debouncedMusicSyncJobs.values.forEach { it.cancel() }
+        debouncedMusicSyncJobs.clear()
+        pendingVideoPosts.clear()
+        pendingMusicPosts.clear()
+    }
+
+    companion object {
         const val SYNC_NEEDED_SIGNAL = "MULTIBOX_SYNC_NEEDED"
-        const val ACTION_PLAY_SONG = "com.hitarashi.multibox.ACTION_PLAY_SONG"
-        const val CATALOG_SYNC_DEBOUNCE_MS = 1_200L
-        const val COLD_MISS_SYNC_TIMEOUT_MS = 6_000L
+        private const val FOREGROUND_LIVE_DEBOUNCE_MS = 500L
     }
 }

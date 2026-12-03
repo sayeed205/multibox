@@ -367,18 +367,8 @@ fun HomeScreen(
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        ExpressivePullToRefreshBox(
-            isRefreshing = isMusicSyncing,
-            onRefresh = {
-                homePlaceholderRefreshGeneration++
-                settingsViewModel.refreshLibrary()
-                playerViewModel.forceUpdateDailyMix()
-            },
-            respectStatusBarInset = true,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
             topBar = {
                 val topBarSolidAlpha by animateFloatAsState(
                     targetValue = if (isScrolledPastThreshold.value) 1f else 0f,
@@ -394,18 +384,28 @@ fun HomeScreen(
                 )
             }
         ) { innerPadding ->
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = paddingValuesParent.calculateBottomPadding()
-                            + 38.dp + bottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+            ExpressivePullToRefreshBox(
+                isRefreshing = isMusicSyncing,
+                onRefresh = {
+                    homePlaceholderRefreshGeneration++
+                    settingsViewModel.refreshLibrary()
+                    playerViewModel.forceUpdateDailyMix()
+                },
+                respectStatusBarInset = true,
+                modifier = Modifier.fillMaxSize()
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = paddingValuesParent.calculateBottomPadding()
+                                + 38.dp + bottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
                 if (yourMixSongs.isEmpty()) {
                     item(
                         key = "your_mix_placeholder",

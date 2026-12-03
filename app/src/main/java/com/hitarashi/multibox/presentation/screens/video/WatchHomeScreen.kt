@@ -110,35 +110,35 @@ fun WatchHomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = bgColor
     ) { _ ->
-        ExpressivePullToRefreshBox(
-            isRefreshing = uiState.isSyncing,
-            onRefresh = { viewModel.syncCatalog() },
-            respectStatusBarInset = true,
-            backdropColor = if (hasHeroBackdrop) Color.Transparent else bgColor,
-            backdropBrush = if (hasHeroBackdrop) heroPullScrimBrush else null,
-            state = pullToRefreshState,
-            pinnedBackdrop = if (hasHeroBackdrop) {
-                { offsetPx, pullFrac ->
-                    val currentMedia = heroItems.getOrNull(heroPagerState.currentPage)
-                    EpisodicPinnedHeroBackdrop(
-                        artworkUrl = currentMedia?.title?.bannerUrl
-                            ?: currentMedia?.title?.backdropUrl
-                            ?: currentMedia?.title?.posterUrl,
-                        baseHeight = 390.dp,
-                        pullOffsetPx = offsetPx,
-                        pullFraction = pullFrac,
-                        scrollUpPx = heroScrollUpPx,
-                        topScrimAlpha = 0.25f,
-                        midScrimStop = 0.5f,
-                        midScrimAlpha = 0.45f,
-                        endScrimStop = 0.9f,
-                        endScrimAlpha = 0.94f
-                    )
-                }
-            } else null,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            ExpressivePullToRefreshBox(
+                isRefreshing = uiState.isSyncing,
+                onRefresh = { viewModel.syncCatalog() },
+                respectStatusBarInset = true,
+                backdropColor = if (hasHeroBackdrop) Color.Transparent else bgColor,
+                backdropBrush = if (hasHeroBackdrop) heroPullScrimBrush else null,
+                state = pullToRefreshState,
+                pinnedBackdrop = if (hasHeroBackdrop) {
+                    { offsetPx, pullFrac ->
+                        val currentMedia = heroItems.getOrNull(heroPagerState.currentPage)
+                        EpisodicPinnedHeroBackdrop(
+                            artworkUrl = currentMedia?.title?.bannerUrl
+                                ?: currentMedia?.title?.backdropUrl
+                                ?: currentMedia?.title?.posterUrl,
+                            baseHeight = 390.dp,
+                            pullOffsetPx = offsetPx,
+                            pullFraction = pullFrac,
+                            scrollUpPx = heroScrollUpPx,
+                            topScrimAlpha = 0.25f,
+                            midScrimStop = 0.5f,
+                            midScrimAlpha = 0.45f,
+                            endScrimStop = 0.9f,
+                            endScrimAlpha = 0.94f
+                        )
+                    }
+                } else null,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -265,15 +265,15 @@ fun WatchHomeScreen(
                         }
                     }
                 }
-
-                MultiboxSpaceTopBar(
-                    experience = experience,
-                    onSwitchExperience = onSwitchExperience,
-                    onOpenSettings = onOpenSettings,
-                    scrimAlpha = if (hasHeroBackdrop) (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f) else 1f,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
             }
+
+            MultiboxSpaceTopBar(
+                experience = experience,
+                onSwitchExperience = onSwitchExperience,
+                onOpenSettings = onOpenSettings,
+                scrimAlpha = if (hasHeroBackdrop) (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f) else 1f,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 }
