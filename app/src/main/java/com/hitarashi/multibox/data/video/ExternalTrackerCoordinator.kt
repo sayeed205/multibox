@@ -1,17 +1,29 @@
 package com.hitarashi.multibox.data.video
 
+import com.hitarashi.multibox.core.clients.AniListClientIdProvider
+import com.hitarashi.multibox.core.clients.BangumiOAuthCredentialsProvider
+import com.hitarashi.multibox.core.clients.MalClientIdProvider
 import com.hitarashi.multibox.core.clients.MdblistClientIdProvider
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
 import com.hitarashi.multibox.core.clients.MultiboxClientDefaults
 import com.hitarashi.multibox.core.clients.RemoteWatchedEntry
+import com.hitarashi.multibox.core.clients.ShikimoriOAuthCredentialsProvider
 import com.hitarashi.multibox.core.clients.SimklClientIdProvider
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.clients.TrackerDeviceCodeSession
 import com.hitarashi.multibox.core.clients.TrackerDevicePollResult
 import com.hitarashi.multibox.core.clients.TrackerOAuthClientConfig
+import com.hitarashi.multibox.core.clients.TrackerPasswordCredentials
 import com.hitarashi.multibox.core.clients.TraktClientIdProvider
+import com.hitarashi.multibox.core.clients.tracker.AniListTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.BangumiTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.KitsuTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.MalTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.MangaDexTrackerClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.MangaUpdatesTrackerClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
+import com.hitarashi.multibox.core.clients.tracker.ShikimoriTrackerClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
@@ -25,8 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,12 +59,13 @@ data class ActiveDeviceAuthSession(
 data class TrackerSyncSummary(
     val pulledWatched: Int = 0,
     val pushedWatched: Int = 0,
-    val pulledWatchlist: Int = 0
+    val pulledWatchlist: Int = 0,
+    val pulledReadings: Int = 0
 )
 
 /**
- * Coordinates browser PKCE OAuth, RFC 8628 device-code polling (Simkl & MDBList), session restoration,
- * and configurable two-way watched & watchlist sync across all external tracker adapters.
+ * Coordinates OAuth, RFC 8628 device-code polling, password/token sign-in, session restoration,
+ * and configurable two-way sync across all external Video & Readings tracker adapters.
  */
 @Singleton
 class ExternalTrackerCoordinator @Inject constructor(
@@ -59,6 +75,10 @@ class ExternalTrackerCoordinator @Inject constructor(
     private val simklClientIdProvider: SimklClientIdProvider,
     private val mdblistClientIdProvider: MdblistClientIdProvider,
     private val traktClientIdProvider: TraktClientIdProvider,
+    private val aniListClientIdProvider: AniListClientIdProvider,
+    private val malClientIdProvider: MalClientIdProvider,
+    private val shikimoriCredentialsProvider: ShikimoriOAuthCredentialsProvider,
+    private val bangumiCredentialsProvider: BangumiOAuthCredentialsProvider,
     private val mediaCatalogDao: MediaCatalogDao,
     private val scrobbleCoordinator: MediaScrobbleCoordinator,
     private val trackerPreferencesRepository: TrackerPreferencesRepository,
@@ -66,6 +86,15 @@ class ExternalTrackerCoordinator @Inject constructor(
 ) {
     val simklAuthState: StateFlow<TrackerAuthState> = simklClient.authState
     val mdblistAuthState: StateFlow<TrackerAuthState> = mdblistClient.authState
+
+    val allAuthStates: StateFlow<Map<MediaTrackerProvider, TrackerAuthState>> = combine(
+        MediaTrackerProvider.entries.mapNotNull { provider ->
+            clientFor(provider)?.authState?.let { flow ->
+                kotlinx.coroutines.flow.flowOf(provider).combine(flow) { p, s -> p to s }
+            }
+        }
+    ) { pairs -> pairs.toMap() }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     private val _authorizingProvider = MutableStateFlow<MediaTrackerProvider?>(null)
     val authorizingProvider: StateFlow<MediaTrackerProvider?> = _authorizingProvider.asStateFlow()
@@ -82,6 +111,27 @@ class ExternalTrackerCoordinator @Inject constructor(
         scope.launch {
             runCatching { simklClient.restoreSession(oauthConfig(MediaTrackerProvider.SIMKL)) }
             runCatching { mdblistClient.restoreSession(oauthConfig(MediaTrackerProvider.MDBLIST)) }
+            (clientFor(MediaTrackerProvider.ANILIST) as? AniListTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession() }
+            }
+            (clientFor(MediaTrackerProvider.MAL) as? MalTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession(oauthConfig(MediaTrackerProvider.MAL)) }
+            }
+            (clientFor(MediaTrackerProvider.KITSU) as? KitsuTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession() }
+            }
+            (clientFor(MediaTrackerProvider.MANGAUPDATES) as? MangaUpdatesTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession() }
+            }
+            (clientFor(MediaTrackerProvider.SHIKIMORI) as? ShikimoriTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession(oauthConfig(MediaTrackerProvider.SHIKIMORI)) }
+            }
+            (clientFor(MediaTrackerProvider.BANGUMI) as? BangumiTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession() }
+            }
+            (clientFor(MediaTrackerProvider.MANGADEX) as? MangaDexTrackerClientAdapter)?.let {
+                runCatching { it.restoreSession() }
+            }
         }
     }
 
@@ -89,39 +139,92 @@ class ExternalTrackerCoordinator @Inject constructor(
         MediaTrackerProvider.TRAKT -> traktClient
         MediaTrackerProvider.SIMKL -> simklClient
         MediaTrackerProvider.MDBLIST -> mdblistClient
-        MediaTrackerProvider.ANILIST -> scrobbleCoordinator.clientFor(MediaTrackerProvider.ANILIST)
+        else -> scrobbleCoordinator.clientFor(provider)
     }
 
     fun hasClientIdConfigured(provider: MediaTrackerProvider): Boolean = when (provider) {
         MediaTrackerProvider.TRAKT -> traktClientIdProvider.getClientId().isNotBlank()
         MediaTrackerProvider.SIMKL -> simklClientIdProvider.getClientId().isNotBlank()
         MediaTrackerProvider.MDBLIST -> mdblistClientIdProvider.getClientId().isNotBlank()
-        MediaTrackerProvider.ANILIST -> false
+        MediaTrackerProvider.ANILIST -> true // Supports both Browser OAuth & Token / manual Client ID
+        MediaTrackerProvider.MAL -> malClientIdProvider.getClientId().isNotBlank()
+        MediaTrackerProvider.KITSU -> true
+        MediaTrackerProvider.MANGAUPDATES -> true
+        MediaTrackerProvider.SHIKIMORI -> shikimoriCredentialsProvider.getCredentials().let {
+            it.clientId.isNotBlank() && it.clientSecret.isNotBlank()
+        }
+        MediaTrackerProvider.BANGUMI -> bangumiCredentialsProvider.getCredentials().let {
+            it.clientId.isNotBlank() && it.clientSecret.isNotBlank()
+        }
+        MediaTrackerProvider.MANGADEX -> true // Personal Client credentials entered by user
     }
 
-    private fun oauthConfig(provider: MediaTrackerProvider): TrackerOAuthClientConfig = when (provider) {
+    fun hasBuildTimeBrowserOAuth(provider: MediaTrackerProvider): Boolean = when (provider) {
+        MediaTrackerProvider.TRAKT -> traktClientIdProvider.getClientId().isNotBlank()
+        MediaTrackerProvider.SIMKL -> simklClientIdProvider.getClientId().isNotBlank()
+        MediaTrackerProvider.ANILIST -> aniListClientIdProvider.getClientId().isNotBlank()
+        MediaTrackerProvider.MAL -> malClientIdProvider.getClientId().isNotBlank()
+        MediaTrackerProvider.SHIKIMORI -> shikimoriCredentialsProvider.getCredentials().let {
+            it.clientId.isNotBlank() && it.clientSecret.isNotBlank()
+        }
+        MediaTrackerProvider.BANGUMI -> bangumiCredentialsProvider.getCredentials().let {
+            it.clientId.isNotBlank() && it.clientSecret.isNotBlank()
+        }
+        else -> false
+    }
+
+    private fun oauthConfig(
+        provider: MediaTrackerProvider,
+        overrideClientId: String = "",
+        overrideClientSecret: String = ""
+    ): TrackerOAuthClientConfig = when (provider) {
         MediaTrackerProvider.TRAKT -> TrackerOAuthClientConfig(
-            clientId = traktClientIdProvider.getClientId(),
+            clientId = overrideClientId.ifBlank { traktClientIdProvider.getClientId() },
             redirectUri = MultiboxClientDefaults.TRAKT_REDIRECT_URI
         )
         MediaTrackerProvider.SIMKL -> TrackerOAuthClientConfig(
-            clientId = simklClientIdProvider.getClientId(),
+            clientId = overrideClientId.ifBlank { simklClientIdProvider.getClientId() },
             redirectUri = MultiboxClientDefaults.SIMKL_REDIRECT_URI
         )
         MediaTrackerProvider.MDBLIST -> TrackerOAuthClientConfig(
-            clientId = mdblistClientIdProvider.getClientId(),
+            clientId = overrideClientId.ifBlank { mdblistClientIdProvider.getClientId() },
             redirectUri = MultiboxClientDefaults.MDBLIST_REDIRECT_URI
         )
         MediaTrackerProvider.ANILIST -> TrackerOAuthClientConfig(
-            clientId = "",
-            redirectUri = ""
+            clientId = overrideClientId.ifBlank { aniListClientIdProvider.getClientId() },
+            redirectUri = MultiboxClientDefaults.ANILIST_REDIRECT_URI
         )
+        MediaTrackerProvider.MAL -> TrackerOAuthClientConfig(
+            clientId = overrideClientId.ifBlank { malClientIdProvider.getClientId() },
+            redirectUri = MultiboxClientDefaults.MAL_REDIRECT_URI
+        )
+        MediaTrackerProvider.SHIKIMORI -> {
+            val c = shikimoriCredentialsProvider.getCredentials()
+            TrackerOAuthClientConfig(
+                clientId = overrideClientId.ifBlank { c.clientId },
+                clientSecret = overrideClientSecret.ifBlank { c.clientSecret },
+                redirectUri = MultiboxClientDefaults.SHIKIMORI_REDIRECT_URI
+            )
+        }
+        MediaTrackerProvider.BANGUMI -> {
+            val c = bangumiCredentialsProvider.getCredentials()
+            TrackerOAuthClientConfig(
+                clientId = overrideClientId.ifBlank { c.clientId },
+                clientSecret = overrideClientSecret.ifBlank { c.clientSecret },
+                redirectUri = MultiboxClientDefaults.BANGUMI_REDIRECT_URI
+            )
+        }
+        else -> TrackerOAuthClientConfig(clientId = overrideClientId, clientSecret = overrideClientSecret, redirectUri = "")
     }
 
-    suspend fun createAuthorizeUrl(provider: MediaTrackerProvider): String {
+    suspend fun createAuthorizeUrl(
+        provider: MediaTrackerProvider,
+        overrideClientId: String = "",
+        overrideClientSecret: String = ""
+    ): String {
         _lastError.value = null
         val client = clientFor(provider) ?: error("Unsupported provider: $provider")
-        return client.createAuthorizeUrl(oauthConfig(provider))
+        return client.createAuthorizeUrl(oauthConfig(provider, overrideClientId, overrideClientSecret))
     }
 
     fun providerForRedirectUri(uriString: String?): MediaTrackerProvider? {
@@ -129,6 +232,10 @@ class ExternalTrackerCoordinator @Inject constructor(
         return when {
             uriString.startsWith(MultiboxClientDefaults.SIMKL_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.SIMKL
             uriString.startsWith(MultiboxClientDefaults.MDBLIST_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.MDBLIST
+            uriString.startsWith(MultiboxClientDefaults.ANILIST_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.ANILIST
+            uriString.startsWith(MultiboxClientDefaults.MAL_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.MAL
+            uriString.startsWith(MultiboxClientDefaults.SHIKIMORI_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.SHIKIMORI
+            uriString.startsWith(MultiboxClientDefaults.BANGUMI_REDIRECT_URI, ignoreCase = true) -> MediaTrackerProvider.BANGUMI
             else -> null
         }
     }
@@ -151,6 +258,46 @@ class ExternalTrackerCoordinator @Inject constructor(
             } finally {
                 if (_authorizingProvider.value == provider) _authorizingProvider.value = null
             }
+        }
+    }
+
+    suspend fun signInWithPassword(
+        provider: MediaTrackerProvider,
+        credentials: TrackerPasswordCredentials
+    ): Result<TrackerAuthState> {
+        val client = clientFor(provider)
+            ?: return Result.failure(IllegalArgumentException("Unsupported provider: $provider"))
+        _authorizingProvider.value = provider
+        _lastError.value = null
+        return try {
+            client.signInWithPassword(credentials)
+                .onSuccess { scrobbleCoordinator.flushPendingScrobbles() }
+                .onFailure { err ->
+                    _lastError.value = provider to (err.message ?: "${provider.displayName} sign-in failed")
+                }
+        } finally {
+            if (_authorizingProvider.value == provider) _authorizingProvider.value = null
+        }
+    }
+
+    suspend fun completeManualTokenOrCode(
+        provider: MediaTrackerProvider,
+        tokenOrCallbackUri: String,
+        overrideClientId: String = "",
+        overrideClientSecret: String = ""
+    ): Result<TrackerAuthState> {
+        val client = clientFor(provider)
+            ?: return Result.failure(IllegalArgumentException("Unsupported provider: $provider"))
+        _authorizingProvider.value = provider
+        _lastError.value = null
+        return try {
+            client.completeAuthorization(tokenOrCallbackUri, oauthConfig(provider, overrideClientId, overrideClientSecret))
+                .onSuccess { scrobbleCoordinator.flushPendingScrobbles() }
+                .onFailure { err ->
+                    _lastError.value = provider to (err.message ?: "${provider.displayName} authorization failed")
+                }
+        } finally {
+            if (_authorizingProvider.value == provider) _authorizingProvider.value = null
         }
     }
 
@@ -250,8 +397,15 @@ class ExternalTrackerCoordinator @Inject constructor(
                 }
                 val prefs = trackerPreferencesRepository.getPreferences(provider)
                 val caps = provider.capabilities
-                val localTitles = mediaCatalogDao.getAllTitles()
-                if (localTitles.isEmpty()) return@runCatching TrackerSyncSummary()
+                var pulledReadings = 0
+                if (caps.supportsReadings && prefs.twoWayWatchedPull && caps.supportsTwoWayWatchedPull) {
+                    pulledReadings = client.pullReadingHistory().getOrDefault(emptyList()).size
+                }
+
+                val localTitles = if (caps.supportsVideo) mediaCatalogDao.getAllTitles() else emptyList()
+                if (localTitles.isEmpty()) {
+                    return@runCatching TrackerSyncSummary(pulledReadings = pulledReadings)
+                }
 
                 val byTmdb = localTitles.mapNotNull { t -> t.tmdbId?.let { it to t } }.toMap()
                 val byImdb = localTitles.mapNotNull { t -> t.imdbId?.lowercase()?.let { it to t } }.toMap()
@@ -371,7 +525,8 @@ class ExternalTrackerCoordinator @Inject constructor(
                 TrackerSyncSummary(
                     pulledWatched = pulledWatched,
                     pushedWatched = pushedWatched,
-                    pulledWatchlist = pulledWatchlist
+                    pulledWatchlist = pulledWatchlist,
+                    pulledReadings = pulledReadings
                 )
             }
         }
@@ -380,18 +535,20 @@ class ExternalTrackerCoordinator @Inject constructor(
         var pulledW = 0
         var pushedW = 0
         var pulledWl = 0
-        for (provider in listOf(MediaTrackerProvider.TRAKT, MediaTrackerProvider.SIMKL, MediaTrackerProvider.MDBLIST)) {
+        var pulledR = 0
+        for (provider in MediaTrackerProvider.entries) {
             val client = clientFor(provider) ?: continue
             if (client.authState.value !is TrackerAuthState.Connected) continue
             syncProviderTwoWay(provider).onSuccess { res ->
                 pulledW += res.pulledWatched
                 pushedW += res.pushedWatched
                 pulledWl += res.pulledWatchlist
+                pulledR += res.pulledReadings
             }.onFailure { err ->
                 Timber.w(err, "Two-way sync failed for %s", provider.id)
             }
         }
-        TrackerSyncSummary(pulledW, pushedW, pulledWl)
+        TrackerSyncSummary(pulledW, pushedW, pulledWl, pulledR)
     }
 
     suspend fun logout(provider: MediaTrackerProvider): Result<Unit> {

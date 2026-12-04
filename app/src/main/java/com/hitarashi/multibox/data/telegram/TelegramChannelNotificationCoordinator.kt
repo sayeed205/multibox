@@ -1,6 +1,8 @@
 package com.hitarashi.multibox.data.telegram
 
+import com.hitarashi.multibox.core.model.media.ReadingCaptionParser
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.core.model.media.canonicalReadingKey
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
@@ -13,6 +15,7 @@ import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.readings.ReadingsRepository
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import java.util.concurrent.atomic.AtomicInteger
@@ -69,7 +72,9 @@ internal data class RichChannelUploadSpec(
     val episodeKey: String? = null,
     val isMovie: Boolean = false,
     val songId: String? = null,
-    val albumId: Long? = null
+    val albumId: Long? = null,
+    val seriesKey: String? = null,
+    val chapterKey: String? = null
 )
 
 /**
@@ -83,7 +88,9 @@ data class TelegramUploadUiEvent(
     val episodeKey: String? = null,
     val isMovie: Boolean = false,
     val songId: String? = null,
-    val albumId: Long? = null
+    val albumId: Long? = null,
+    val seriesKey: String? = null,
+    val chapterKey: String? = null
 )
 
 /**
@@ -102,8 +109,23 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private val telegramGateway: TelegramMediaCatalogGateway,
     private val tokenStore: AppleMusicTokenStore,
     private val appleCatalogRepository: AppleCatalogRepository,
-    private val videoCatalogRepository: VideoCatalogRepository
+    private val videoCatalogRepository: VideoCatalogRepository,
+    private val readingsRepository: ReadingsRepository?
 ) {
+    internal constructor(
+        telegramAuthGateway: TelegramAuthGateway,
+        telegramGateway: TelegramMediaCatalogGateway,
+        tokenStore: AppleMusicTokenStore,
+        appleCatalogRepository: AppleCatalogRepository,
+        videoCatalogRepository: VideoCatalogRepository
+    ) : this(
+        telegramAuthGateway = telegramAuthGateway,
+        telegramGateway = telegramGateway,
+        tokenStore = tokenStore,
+        appleCatalogRepository = appleCatalogRepository,
+        videoCatalogRepository = videoCatalogRepository,
+        readingsRepository = null
+    )
     private var started = false
     private val isAppInForegroundFlow = MutableStateFlow(false)
     private val activeSyncCount = AtomicInteger(0)
@@ -118,12 +140,17 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private val botSyncMutex = Mutex()
     private val videoSyncStateMutex = Mutex()
     private var inFlightVideoSync: CompletableDeferred<Unit>? = null
+    private val readingsSyncStateMutex = Mutex()
+    private var inFlightReadingsSync: CompletableDeferred<Unit>? = null
+    private var pendingReadingsFollowUp = false
     private val musicSyncStateMutex = Mutex()
     private val inFlightMusicSyncs = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val debounceMutex = Mutex()
     private var debouncedVideoSyncJob: Job? = null
+    private var debouncedReadingsSyncJob: Job? = null
     private val debouncedMusicSyncJobs = mutableMapOf<Long, Job>()
     private val pendingVideoPosts = mutableListOf<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>()
+    private val pendingReadingsPosts = mutableListOf<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>()
     private val pendingMusicPosts = mutableMapOf<Long, MutableList<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>>()
 
     /**
@@ -250,6 +277,8 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                     when {
                         purpose?.isMusicCatalog == true ->
                             appleCatalogRepository.applyChannelMutation(event.mutation)
+                        purpose == TelegramChannelPurpose.READINGS ->
+                            readingsRepository?.syncAssignedReadingChannels()
                         purpose != null ->
                             videoCatalogRepository.applyChannelMutation(event.mutation)
                     }
@@ -277,6 +306,20 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                     syncMusicChat(channel.chatId, channel.title)
                     emitCoalescedLiveEvents(drained)
                 }
+            } else if (channel.purpose == TelegramChannelPurpose.READINGS) {
+                pendingReadingsPosts.add(channel to message)
+                if (debouncedReadingsSyncJob?.isActive != true) {
+                    debouncedReadingsSyncJob = scope.launch {
+                        delay(FOREGROUND_LIVE_DEBOUNCE_MS)
+                        val drained = debounceMutex.withLock {
+                            val copy = pendingReadingsPosts.toList()
+                            pendingReadingsPosts.clear()
+                            copy
+                        }
+                        syncReadingsCatalog()
+                        emitCoalescedLiveEvents(drained)
+                    }
+                }
             } else {
                 pendingVideoPosts.add(channel to message)
                 debouncedVideoSyncJob?.cancel()
@@ -302,7 +345,8 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         val resolvedSpecs = LinkedHashMap<String, RichChannelUploadSpec>()
         for ((channel, msg) in posts) {
             val spec = buildRichUploadSpec(channel, msg) ?: continue
-            val dedupeKey = spec.titleKey
+            val dedupeKey = spec.seriesKey
+                ?: spec.titleKey
                 ?: spec.songId
                 ?: "${channel.chatId}:${msg.messageId}"
             resolvedSpecs.putIfAbsent(dedupeKey, spec)
@@ -319,7 +363,9 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                 episodeKey = only.episodeKey,
                 isMovie = only.isMovie,
                 songId = only.songId,
-                albumId = only.albumId
+                albumId = only.albumId,
+                seriesKey = only.seriesKey,
+                chapterKey = only.chapterKey
             )
             return
         }
@@ -337,10 +383,15 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
 
         val beforeVideoKeys = snapshotVideoEpisodeKeys()
         val beforeMusicTrackIds = snapshotMusicTrackIds()
+        val beforeReadingChapterKeys = snapshotReadingChapterKeys()
 
         val hasVideoChannels = binding.channels.any { it.purpose.isVideoMediaCatalog }
         if (hasVideoChannels) {
             syncVideoCatalog()
+        }
+        val hasReadingsChannels = binding.channels.any { it.purpose == TelegramChannelPurpose.READINGS }
+        if (hasReadingsChannels) {
+            syncReadingsCatalog()
         }
         binding.channels
             .filter { it.purpose.isMusicCatalog }
@@ -358,9 +409,15 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         val afterMusicTracks = runCatching {
             appleCatalogRepository.observeCatalogTracks().first()
         }.getOrNull()
+        val afterReadings = readingsRepository?.let { repo ->
+            runCatching { repo.observeCatalogSeries().first() }.getOrNull()
+        }
 
         if (beforeVideoKeys != null && afterVideoTitles != null) {
             emitVideoOpenSyncSummary(beforeVideoKeys, afterVideoTitles)
+        }
+        if (beforeReadingChapterKeys != null && afterReadings != null) {
+            emitReadingsOpenSyncSummary(beforeReadingChapterKeys, afterReadings)
         }
         if (beforeMusicTrackIds != null && afterMusicTracks != null) {
             val newTracks = afterMusicTracks.filter {
@@ -459,6 +516,117 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         )
     }
 
+    private suspend fun snapshotReadingChapterKeys(): Set<String>? {
+        val repo = readingsRepository ?: return null
+        val series = runCatching { repo.observeCatalogSeries().first() }.getOrNull()
+            ?: return null
+        return series.flatMapTo(HashSet()) { item ->
+            item.chapters.map { it.entity.chapterKey }
+        }
+    }
+
+    private fun emitReadingsOpenSyncSummary(
+        beforeChapterKeys: Set<String>,
+        afterSeries: List<com.hitarashi.multibox.data.readings.ReadingSeriesUiModel>
+    ) {
+        val newlyAdded = afterSeries.flatMap { series ->
+            series.chapters
+                .filter { ch -> ch.entity.chapterKey !in beforeChapterKeys }
+                .map { ch -> series to ch }
+        }
+        if (newlyAdded.isEmpty()) return
+
+        val distinctSeries = newlyAdded.map { it.first.entity.seriesKey }.distinct()
+        if (newlyAdded.size == 1) {
+            val (series, ch) = newlyAdded.first()
+            emitUploadEvent(
+                title = series.entity.title,
+                body = "${ch.compactCodeLabel} ready",
+                seriesKey = series.entity.seriesKey,
+                chapterKey = ch.entity.chapterKey
+            )
+            return
+        }
+
+        if (distinctSeries.size == 1) {
+            val series = newlyAdded.first().first
+            emitUploadEvent(
+                title = series.entity.title,
+                body = "${newlyAdded.size} new chapters ready",
+                seriesKey = series.entity.seriesKey
+            )
+            return
+        }
+
+        emitUploadEvent(
+            title = "${distinctSeries.size} new titles",
+            body = "${newlyAdded.size} new chapters ready"
+        )
+    }
+
+    private suspend fun syncReadingsCatalog() {
+        val repo = readingsRepository ?: return
+        val existing = readingsSyncStateMutex.withLock {
+            val current = inFlightReadingsSync
+            if (current != null) {
+                pendingReadingsFollowUp = true
+                current
+            } else {
+                null
+            }
+        }
+        if (existing != null) {
+            existing.await()
+            return
+        }
+
+        val deferred = CompletableDeferred<Unit>()
+        val owner = readingsSyncStateMutex.withLock {
+            val current = inFlightReadingsSync
+            if (current != null) {
+                pendingReadingsFollowUp = true
+                current to false
+            } else {
+                pendingReadingsFollowUp = false
+                inFlightReadingsSync = deferred
+                deferred to true
+            }
+        }
+        if (!owner.second) {
+            owner.first.await()
+            return
+        }
+
+        incrementSyncing()
+        try {
+            var keepRunning: Boolean
+            do {
+                try {
+                    repo.syncAssignedReadingChannels()
+                } catch (err: Exception) {
+                    Timber.w(err, "Readings catalog sync failed")
+                }
+                keepRunning = readingsSyncStateMutex.withLock {
+                    if (pendingReadingsFollowUp && isAppInForegroundFlow.value) {
+                        pendingReadingsFollowUp = false
+                        true
+                    } else {
+                        pendingReadingsFollowUp = false
+                        false
+                    }
+                }
+            } while (keepRunning)
+        } finally {
+            decrementSyncing()
+            readingsSyncStateMutex.withLock {
+                if (inFlightReadingsSync === deferred) {
+                    inFlightReadingsSync = null
+                }
+            }
+            deferred.complete(Unit)
+        }
+    }
+
     private suspend fun syncVideoCatalog() {
         val existing = videoSyncStateMutex.withLock { inFlightVideoSync }
         if (existing != null) {
@@ -540,7 +708,39 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         msg: TelegramIncomingChannelMessage
     ): RichChannelUploadSpec? {
         if (channel.purpose.isMusicCatalog) {
-            val summary = runCatching {
+            if (channel.purpose == TelegramChannelPurpose.READINGS) {
+            val parsed = ReadingCaptionParser.parse(msg.rawCaption)
+            if (parsed != null) {
+                val seriesKey = parsed.ids.canonicalReadingKey(parsed.type)
+                val chapterKey = parsed.chapterKey(seriesKey)
+                val existingTitle = readingsRepository?.let { repo ->
+                    runCatching { repo.observeSeries(seriesKey).first()?.entity?.title }.getOrNull()
+                }
+                val title = existingTitle
+                    ?: parsed.title
+                    ?: msg.fileName?.substringBeforeLast('.')
+                    ?: "New Chapter"
+                val codeLabel = buildString {
+                    parsed.volume?.let { v ->
+                        val vi = v.toInt()
+                        append("V${if (v == vi.toFloat()) vi else v}")
+                    }
+                    parsed.chapter?.let { c ->
+                        val ci = c.toInt()
+                        append("C${if (c == ci.toFloat()) ci else c}")
+                    }
+                }.ifBlank { parsed.extraName ?: "New chapter" }
+                return RichChannelUploadSpec(
+                    header = "${channel.purpose.notificationPrefix} ${channel.title}",
+                    title = title,
+                    body = "$codeLabel ready",
+                    seriesKey = seriesKey,
+                    chapterKey = chapterKey
+                )
+            }
+        }
+
+        val summary = runCatching {
                 appleCatalogRepository.resolveNotificationSummary(
                     chatId = channel.chatId,
                     messageId = msg.messageId,
@@ -558,6 +758,38 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                 songId = summary.songId,
                 albumId = summary.albumId
             )
+        }
+
+        if (channel.purpose == TelegramChannelPurpose.READINGS) {
+            val parsed = ReadingCaptionParser.parse(msg.rawCaption)
+            if (parsed != null) {
+                val seriesKey = parsed.ids.canonicalReadingKey(parsed.type)
+                val chapterKey = parsed.chapterKey(seriesKey)
+                val existingTitle = readingsRepository?.let { repo ->
+                    runCatching { repo.observeSeries(seriesKey).first()?.entity?.title }.getOrNull()
+                }
+                val title = existingTitle
+                    ?: parsed.title
+                    ?: msg.fileName?.substringBeforeLast('.')
+                    ?: "New Chapter"
+                val codeLabel = buildString {
+                    parsed.volume?.let { v ->
+                        val vi = v.toInt()
+                        append("V${if (v == vi.toFloat()) vi else v}")
+                    }
+                    parsed.chapter?.let { c ->
+                        val ci = c.toInt()
+                        append("C${if (c == ci.toFloat()) ci else c}")
+                    }
+                }.ifBlank { parsed.extraName ?: "New chapter" }
+                return RichChannelUploadSpec(
+                    header = "${channel.purpose.notificationPrefix} ${channel.title}",
+                    title = title,
+                    body = "$codeLabel ready",
+                    seriesKey = seriesKey,
+                    chapterKey = chapterKey
+                )
+            }
         }
 
         val summary = runCatching {
@@ -632,7 +864,9 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         episodeKey: String? = null,
         isMovie: Boolean = false,
         songId: String? = null,
-        albumId: Long? = null
+        albumId: Long? = null,
+        seriesKey: String? = null,
+        chapterKey: String? = null
     ) {
         _uploadUiEvents.tryEmit(
             TelegramUploadUiEvent(
@@ -643,7 +877,9 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                 episodeKey = episodeKey,
                 isMovie = isMovie,
                 songId = songId,
-                albumId = albumId
+                albumId = albumId,
+                seriesKey = seriesKey,
+                chapterKey = chapterKey
             )
         )
     }
@@ -667,9 +903,12 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private fun cancelPendingDebounceJobsLocked() {
         debouncedVideoSyncJob?.cancel()
         debouncedVideoSyncJob = null
+        debouncedReadingsSyncJob?.cancel()
+        debouncedReadingsSyncJob = null
         debouncedMusicSyncJobs.values.forEach { it.cancel() }
         debouncedMusicSyncJobs.clear()
         pendingVideoPosts.clear()
+        pendingReadingsPosts.clear()
         pendingMusicPosts.clear()
     }
 

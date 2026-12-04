@@ -1143,6 +1143,8 @@ internal fun providerVisualSpec(provider: String): ProviderVisualSpec =
         "letterboxd" -> ProviderVisualSpec("Letterboxd", R.drawable.ic_provider_letterboxd, Color(0xFF00E054), Color(0xFF00E054))
         "bangumi" -> ProviderVisualSpec("Bangumi", R.drawable.ic_provider_bangumi, Color(0xFFF09199), Color(0xFFF09199))
         "shikimori" -> ProviderVisualSpec("Shikimori", R.drawable.ic_provider_shikimori, Color(0xFF545B64), Color(0xFFADB5BD))
+        "mangadex" -> ProviderVisualSpec("MangaDex", R.drawable.ic_provider_mangadex, Color(0xFFFF6740), Color(0xFFFF6740))
+        "mangaupdates" -> ProviderVisualSpec("MangaUpdates", R.drawable.ic_provider_mangaupdates, Color(0xFF4E8CC2), Color(0xFF64B5F6))
         else -> ProviderVisualSpec("Rating", null, Color(0xFFFFD54F), Color(0xFFFFD54F))
     }
 

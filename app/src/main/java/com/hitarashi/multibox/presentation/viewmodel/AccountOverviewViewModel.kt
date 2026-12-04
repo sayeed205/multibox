@@ -60,13 +60,17 @@ class AccountOverviewViewModel @Inject constructor(
 
     private val trackerLabelsFlow = combine(
         traktAuthCoordinator.authState,
-        externalTrackerCoordinator.simklAuthState,
-        externalTrackerCoordinator.mdblistAuthState
-    ) { trakt, simkl, mdblist ->
+        externalTrackerCoordinator.allAuthStates
+    ) { trakt, allStates ->
         buildList {
             (trakt as? TrackerAuthState.Connected)?.let { add("Trakt · ${it.username}") }
-            (simkl as? TrackerAuthState.Connected)?.let { add("Simkl · ${it.username}") }
-            (mdblist as? TrackerAuthState.Connected)?.let { add("MDBList · ${it.username}") }
+            allStates.forEach { (provider, state) ->
+                if (provider != com.hitarashi.multibox.core.clients.MediaTrackerProvider.TRAKT &&
+                    state is TrackerAuthState.Connected
+                ) {
+                    add("${provider.displayName} · ${state.username}")
+                }
+            }
         }
     }
 

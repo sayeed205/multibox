@@ -27,6 +27,15 @@ fun resolveLocalCredential(name: String): String = (
 val resolvedTraktClientId: String = resolveLocalCredential("TRAKT_CLIENT_ID")
 val resolvedSimklClientId: String = resolveLocalCredential("SIMKL_CLIENT_ID")
 val resolvedMdblistClientId: String = resolveLocalCredential("MDBLIST_CLIENT_ID")
+val resolvedAniListClientId: String = resolveLocalCredential("ANILIST_CLIENT_ID")
+val resolvedMalClientId: String = resolveLocalCredential("MAL_CLIENT_ID")
+val resolvedShikimoriClientId: String = resolveLocalCredential("SHIKIMORI_CLIENT_ID")
+val resolvedShikimoriClientSecret: String = resolveLocalCredential("SHIKIMORI_CLIENT_SECRET")
+val resolvedBangumiClientId: String = resolveLocalCredential("BANGUMI_CLIENT_ID")
+val resolvedBangumiClientSecret: String = resolveLocalCredential("BANGUMI_CLIENT_SECRET")
+val resolvedComicVineApiKey: String = resolveLocalCredential("COMICVINE_API_KEY")
+val resolvedMetronUsername: String = resolveLocalCredential("METRON_USERNAME")
+val resolvedMetronPassword: String = resolveLocalCredential("METRON_PASSWORD")
 
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
@@ -102,6 +111,15 @@ android {
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$resolvedTraktClientId\"")
         buildConfigField("String", "SIMKL_CLIENT_ID", "\"$resolvedSimklClientId\"")
         buildConfigField("String", "MDBLIST_CLIENT_ID", "\"$resolvedMdblistClientId\"")
+        buildConfigField("String", "ANILIST_CLIENT_ID", "\"$resolvedAniListClientId\"")
+        buildConfigField("String", "MAL_CLIENT_ID", "\"$resolvedMalClientId\"")
+        buildConfigField("String", "SHIKIMORI_CLIENT_ID", "\"$resolvedShikimoriClientId\"")
+        buildConfigField("String", "SHIKIMORI_CLIENT_SECRET", "\"$resolvedShikimoriClientSecret\"")
+        buildConfigField("String", "BANGUMI_CLIENT_ID", "\"$resolvedBangumiClientId\"")
+        buildConfigField("String", "BANGUMI_CLIENT_SECRET", "\"$resolvedBangumiClientSecret\"")
+        buildConfigField("String", "COMICVINE_API_KEY", "\"$resolvedComicVineApiKey\"")
+        buildConfigField("String", "METRON_USERNAME", "\"$resolvedMetronUsername\"")
+        buildConfigField("String", "METRON_PASSWORD", "\"$resolvedMetronPassword\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

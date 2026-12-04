@@ -45,6 +45,11 @@ import com.hitarashi.multibox.presentation.model.SettingsCategory
 import com.hitarashi.multibox.presentation.screens.AccountsScreen
 import com.hitarashi.multibox.presentation.screens.SpaceComingSoonScreen
 import com.hitarashi.multibox.presentation.screens.TelegramCatalogScreen
+import com.hitarashi.multibox.presentation.screens.readings.ReadingDetailScreen
+import com.hitarashi.multibox.presentation.screens.readings.ReadingReaderScreen
+import com.hitarashi.multibox.presentation.screens.readings.ReadingsHomeScreen
+import com.hitarashi.multibox.presentation.screens.readings.ReadingsLibraryScreen
+import com.hitarashi.multibox.presentation.screens.readings.ReadingsSearchScreen
 import com.hitarashi.multibox.presentation.screens.video.PersonDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoDetailScreen
 import com.hitarashi.multibox.presentation.screens.video.VideoEpisodeDetailScreen
@@ -248,29 +253,105 @@ fun AppNavigation(
                     }
                 )
             }
+            mainRootComposable(Screen.ReadingsHome.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    val readingsVm: com.hitarashi.multibox.presentation.viewmodel.ReadingsHubViewModel = hiltViewModel()
+                    ReadingsHomeScreen(
+                        paddingValuesParent = paddingValues,
+                        onSwitchExperience = { target ->
+                            readingsVm.switchExperience(target)
+                            navigateToExperienceHome(navController, target)
+                        },
+                        onOpenAccounts = { navController.navigateSafely(Screen.Accounts.createRoute()) },
+                        onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
+                        onOpenTelegramCatalog = { navController.navigateSafely(Screen.TelegramCatalog.route) },
+                        onOpenSeriesDetail = { seriesKey ->
+                            navController.navigateSafely(Screen.ReadingDetail.createRoute(seriesKey))
+                        },
+                        onOpenChapterReader = { seriesKey, chapterKey ->
+                            navController.navigateSafely(Screen.ReadingReader.createRoute(seriesKey, chapterKey))
+                        },
+                        onOpenLibraryFiltered = {
+                            navController.navigateToRootSafely(Screen.ReadingsLibrary.route)
+                        },
+                        viewModel = readingsVm
+                    )
+                }
+            }
+            mainRootComposable(Screen.ReadingsSearch.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    val readingsVm: com.hitarashi.multibox.presentation.viewmodel.ReadingsHubViewModel = hiltViewModel()
+                    ReadingsSearchScreen(
+                        paddingValuesParent = paddingValues,
+                        onSwitchExperience = { target ->
+                            readingsVm.switchExperience(target)
+                            navigateToExperienceHome(navController, target)
+                        },
+                        onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
+                        onOpenSeriesDetail = { seriesKey ->
+                            navController.navigateSafely(Screen.ReadingDetail.createRoute(seriesKey))
+                        },
+                        viewModel = readingsVm
+                    )
+                }
+            }
+            mainRootComposable(Screen.ReadingsLibrary.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    val readingsVm: com.hitarashi.multibox.presentation.viewmodel.ReadingsHubViewModel = hiltViewModel()
+                    ReadingsLibraryScreen(
+                        paddingValuesParent = paddingValues,
+                        onSwitchExperience = { target ->
+                            readingsVm.switchExperience(target)
+                            navigateToExperienceHome(navController, target)
+                        },
+                        onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
+                        onOpenSeriesDetail = { seriesKey ->
+                            navController.navigateSafely(Screen.ReadingDetail.createRoute(seriesKey))
+                        },
+                        viewModel = readingsVm
+                    )
+                }
+            }
             composable(
-                Screen.ReadingsHome.route,
+                route = Screen.ReadingDetail.route,
+                arguments = listOf(
+                    navArgument("seriesKey") { type = NavType.StringType }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val seriesKey = Uri.decode(backStackEntry.arguments?.getString("seriesKey").orEmpty())
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ReadingDetailScreen(
+                        seriesKey = seriesKey,
+                        onBackClick = { navController.popBackStack() },
+                        onOpenChapterReader = { sKey, chKey ->
+                            navController.navigateSafely(Screen.ReadingReader.createRoute(sKey, chKey))
+                        },
+                        onSearchTag = {
+                            navController.navigateToRootSafely(Screen.ReadingsSearch.route)
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.ReadingReader.route,
+                arguments = listOf(
+                    navArgument("seriesKey") { type = NavType.StringType },
+                    navArgument("chapterKey") { type = NavType.StringType }
+                ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
                 popExitTransition = { popExitTransition() },
             ) {
-                val videoVm: com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel = hiltViewModel()
-                SpaceComingSoonScreen(
-                    experience = AppExperience.READINGS,
-                    onSwitchExperience = { target ->
-                        navigateToExperienceHome(navController, target)
-                    },
-                    onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
-                    onOpenSeriesSpace = {
-                        videoVm.switchExperience(AppExperience.SHOWS)
-                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
-                    },
-                    onOpenAnimeSpace = {
-                        videoVm.switchExperience(AppExperience.ANIME)
-                        navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
-                    }
-                )
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ReadingReaderScreen(
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
             }
             val openPerson: (MediaCreditPerson) -> Unit = { person ->
                 navController.navigateSafely(

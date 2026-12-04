@@ -132,6 +132,7 @@ import com.hitarashi.multibox.presentation.components.AllFilesAccessDialog
 import com.hitarashi.multibox.presentation.components.CrashReportDialog
 import com.hitarashi.multibox.presentation.components.DacVolumeHud
 import com.hitarashi.multibox.presentation.components.DismissUndoBar
+import com.hitarashi.multibox.presentation.components.LocalMultiboxBottomOverlayPadding
 import com.hitarashi.multibox.presentation.components.MiniPlayerBottomSpacer
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.PlayerInternalNavigationBar
@@ -198,6 +199,13 @@ internal val WatchNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_library, R.drawable.rounded_video_library_24, R.drawable.rounded_video_library_24, Screen.WatchLibrary)
 )
 
+/** Top-level destinations for the Readings space (Manga, Comics, Webtoons, Light Novels). */
+internal val ReadingsNavItems: ImmutableList<BottomNavItem> = persistentListOf(
+    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.ReadingsHome),
+    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.ReadingsSearch),
+    BottomNavItem(R.string.tab_library, R.drawable.rounded_menu_book_24, R.drawable.rounded_menu_book_24, Screen.ReadingsLibrary)
+)
+
 internal fun navItemsForExperience(
     experience: com.hitarashi.multibox.data.preferences.AppExperience
 ): ImmutableList<BottomNavItem> = when (experience) {
@@ -205,7 +213,7 @@ internal fun navItemsForExperience(
     com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
     com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
     com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> WatchNavItems
-    com.hitarashi.multibox.data.preferences.AppExperience.READINGS -> persistentListOf()
+    com.hitarashi.multibox.data.preferences.AppExperience.READINGS -> ReadingsNavItems
 }
 
 private data class DismissUndoBarSlice(
@@ -797,7 +805,8 @@ class MainActivity : ComponentActivity() {
                 Screen.Accounts.route,
                 Screen.TelegramCatalog.route,
                 Screen.MoviesHome.route,
-                Screen.ReadingsHome.route,
+                Screen.ReadingDetail.route,
+                Screen.ReadingReader.route,
                 Screen.WatchCollection.route,
                 Screen.VideoDetail.route,
                 Screen.VideoSeasonDetail.route,
@@ -1055,16 +1064,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 ) { innerPadding ->
-                    Box(
-                        modifier = Modifier.fillMaxSize()
+                    val miniPlayerClearance =
+                        if (showPlayerContentInitially && !shouldHideMiniPlayer) {
+                            MiniPlayerHeight + MiniPlayerBottomSpacer
+                        } else {
+                            0.dp
+                        }
+                    val snackbarBottomClearance =
+                        innerPadding.calculateBottomPadding() + miniPlayerClearance + 8.dp
+                    CompositionLocalProvider(
+                        LocalMultiboxBottomOverlayPadding provides snackbarBottomClearance
                     ) {
-                        AppNavigation(
-                            playerViewModel = playerViewModel,
-                            navController = navController,
-                            paddingValues = innerPadding,
-                            userPreferencesRepository = userPreferencesRepository,
-                            onSearchBarActiveChange = { isSearchBarActive = it }
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            AppNavigation(
+                                playerViewModel = playerViewModel,
+                                navController = navController,
+                                paddingValues = innerPadding,
+                                userPreferencesRepository = userPreferencesRepository,
+                                onSearchBarActiveChange = { isSearchBarActive = it }
+                            )
 
                         val dismissUndoBarSlice by remember {
                             playerViewModel.playerUiState
@@ -1117,12 +1137,10 @@ class MainActivity : ComponentActivity() {
                             navController = navController,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(
-                                    bottom = innerPadding.calculateBottomPadding() +
-                                        if (showPlayerContentInitially && !shouldHideMiniPlayer) MiniPlayerHeight else 0.dp
-                                )
+                                .padding(bottom = snackbarBottomClearance)
                                 .padding(horizontal = horizontalPadding)
                         )
+                        }
                     }
                 }
                 }
@@ -1516,6 +1534,7 @@ private fun TelegramUploadSnackbarHost(
                 event.title
             }
             val targetRoute = when {
+                event.seriesKey != null -> Screen.ReadingDetail.createRoute(event.seriesKey)
                 event.titleKey != null -> Screen.VideoDetail.createRoute(event.titleKey, event.episodeKey)
                 event.albumId != null -> Screen.AlbumDetail.createRoute(event.albumId)
                 else -> null

@@ -3,8 +3,10 @@ package com.hitarashi.multibox.data.video
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
+import com.hitarashi.multibox.core.clients.ReadingScrobbleEvent
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.PendingMediaScrobbleEntity
@@ -21,8 +23,9 @@ import javax.inject.Singleton
 
 /**
  * Offline-safe scrobble outbox & sync coordinator across all connected
- * [MediaScrobbleClient] adapters (`Trakt`, `Simkl`, `MDBList`, `AniList`), honoring
- * per-provider capabilities and [TrackerPreferencesRepository] toggles.
+ * [MediaScrobbleClient] adapters (`Trakt`, `Simkl`, `MDBList`, `AniList`, `MyAnimeList`,
+ * `Kitsu`, `MangaUpdates`, `Shikimori`, `Bangumi`, `MangaDex`), honoring per-provider
+ * capabilities and [TrackerPreferencesRepository] toggles.
  */
 @Singleton
 class MediaScrobbleCoordinator @Inject constructor(
@@ -43,7 +46,8 @@ class MediaScrobbleCoordinator @Inject constructor(
         var queued = 0
         for (client in clients) {
             if (client.authState.value !is TrackerAuthState.Connected) continue
-            if (!client.provider.capabilities.supportsScrobble) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsScrobble || !caps.supportsVideo) continue
             val prefs = trackerPreferencesRepository.getPreferences(client.provider)
             if (!prefs.scrobbleEnabled) continue
             mediaCatalogDao.enqueuePendingScrobble(
@@ -71,6 +75,22 @@ class MediaScrobbleCoordinator @Inject constructor(
         queued
     }
 
+    suspend fun scrobbleReading(event: ReadingScrobbleEvent): Int = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext 0
+        var synced = 0
+        for (client in clients) {
+            if (client.authState.value !is TrackerAuthState.Connected) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsScrobble || !caps.supportsReadings) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.scrobbleEnabled) continue
+            client.scrobbleReading(event)
+                .onSuccess { synced++ }
+                .onFailure { Timber.w(it, "Reading scrobble failed for %s", client.provider.id) }
+        }
+        synced
+    }
+
     suspend fun syncWatchlistAcrossConnected(
         type: VideoMediaType,
         ids: MediaExternalIds,
@@ -79,11 +99,29 @@ class MediaScrobbleCoordinator @Inject constructor(
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
         for (client in clients) {
             if (client.authState.value !is TrackerAuthState.Connected) continue
-            if (!client.provider.capabilities.supportsWatchlistSync) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsWatchlistSync || !caps.supportsVideo) continue
             val prefs = trackerPreferencesRepository.getPreferences(client.provider)
             if (!prefs.watchlistSyncEnabled) continue
             runCatching { client.syncWatchlistItem(type, ids, inWatchlist).getOrThrow() }
                 .onFailure { Timber.w(it, "Watchlist sync failed for %s", client.provider.id) }
+        }
+    }
+
+    suspend fun syncReadingPlanAcrossConnected(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        planned: Boolean
+    ) = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
+        for (client in clients) {
+            if (client.authState.value !is TrackerAuthState.Connected) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsWatchlistSync || !caps.supportsReadings) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.watchlistSyncEnabled) continue
+            runCatching { client.syncReadingPlan(type, ids, planned).getOrThrow() }
+                .onFailure { Timber.w(it, "Reading plan sync failed for %s", client.provider.id) }
         }
     }
 
@@ -95,11 +133,29 @@ class MediaScrobbleCoordinator @Inject constructor(
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
         for (client in clients) {
             if (client.authState.value !is TrackerAuthState.Connected) continue
-            if (!client.provider.capabilities.supportsRatingSync) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsRatingSync || !caps.supportsVideo) continue
             val prefs = trackerPreferencesRepository.getPreferences(client.provider)
             if (!prefs.ratingSyncEnabled) continue
             runCatching { client.pushRating(type, ids, ratingOutOfTen).getOrThrow() }
                 .onFailure { Timber.w(it, "Rating sync failed for %s", client.provider.id) }
+        }
+    }
+
+    suspend fun pushReadingRatingAcrossConnected(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ) = withContext(Dispatchers.IO) {
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext
+        for (client in clients) {
+            if (client.authState.value !is TrackerAuthState.Connected) continue
+            val caps = client.provider.capabilities
+            if (!caps.supportsRatingSync || !caps.supportsReadings) continue
+            val prefs = trackerPreferencesRepository.getPreferences(client.provider)
+            if (!prefs.ratingSyncEnabled) continue
+            runCatching { client.pushReadingRating(type, ids, ratingOutOfTen).getOrThrow() }
+                .onFailure { Timber.w(it, "Reading rating sync failed for %s", client.provider.id) }
         }
     }
 

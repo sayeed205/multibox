@@ -18,6 +18,15 @@ sealed class Screen(val route: String) {
     }
     object MoviesHome : Screen("movies_home")
     object ReadingsHome : Screen("readings_home")
+    object ReadingsSearch : Screen("readings_search")
+    object ReadingsLibrary : Screen("readings_library")
+    object ReadingDetail : Screen("reading_detail/{seriesKey}") {
+        fun createRoute(seriesKey: String) = "reading_detail/${Uri.encode(seriesKey)}"
+    }
+    object ReadingReader : Screen("reading_reader/{seriesKey}/{chapterKey}") {
+        fun createRoute(seriesKey: String, chapterKey: String) =
+            "reading_reader/${Uri.encode(seriesKey)}/${Uri.encode(chapterKey)}"
+    }
     object Settings : Screen("settings")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =

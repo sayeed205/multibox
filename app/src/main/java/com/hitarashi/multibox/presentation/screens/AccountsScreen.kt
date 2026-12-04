@@ -97,6 +97,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material3.Button
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
+import com.hitarashi.multibox.core.clients.TrackerAuthMethod
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.TelegramBotPickerContent
@@ -118,13 +125,15 @@ import com.hitarashi.multibox.presentation.viewmodel.ExternalServiceAccount
 import com.hitarashi.multibox.presentation.viewmodel.ListenBrainzConnectState
 import com.hitarashi.multibox.presentation.viewmodel.ListenBrainzStatsUiState
 import com.hitarashi.multibox.presentation.viewmodel.ListenBrainzUiModel
+import com.hitarashi.multibox.presentation.viewmodel.ServiceCategory
+import com.hitarashi.multibox.presentation.viewmodel.TrackerSignInState
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlinx.collections.immutable.ImmutableList
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
     onBackClick: () -> Unit,
@@ -135,14 +144,23 @@ fun AccountsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val botSetupState by viewModel.botSetupState.collectAsStateWithLifecycle()
     val listenBrainzConnectState by viewModel.listenBrainzConnectState.collectAsStateWithLifecycle()
+    val trackerSignInState by viewModel.trackerSignInState.collectAsStateWithLifecycle()
     var showListenBrainzDialog by remember { mutableStateOf(false) }
     var showSimklAuthChoice by remember { mutableStateOf(false) }
     var showBotManagerSheet by remember { mutableStateOf(false) }
+    var credentialSheetService by remember { mutableStateOf<ExternalServiceAccount?>(null) }
 
     LaunchedEffect(listenBrainzConnectState) {
         if (listenBrainzConnectState == ListenBrainzConnectState.Success) {
             showListenBrainzDialog = false
             viewModel.resetListenBrainzConnectState()
+        }
+    }
+
+    LaunchedEffect(trackerSignInState) {
+        if (trackerSignInState == TrackerSignInState.Success) {
+            credentialSheetService = null
+            viewModel.resetTrackerSignInState()
         }
     }
 
@@ -213,16 +231,30 @@ fun AccountsScreen(
     val onConnectService: (ExternalServiceAccount) -> Unit = { service ->
         when (service) {
             ExternalServiceAccount.LISTENBRAINZ -> showListenBrainzDialog = true
-            ExternalServiceAccount.TRAKT -> {
-                viewModel.requestTrackerAuthorizeUrl(service) { authUrl ->
-                    safeStartActivity(
-                        context = context,
-                        intent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
-                    )
-                }
-            }
             ExternalServiceAccount.SIMKL -> showSimklAuthChoice = true
             ExternalServiceAccount.MDBLIST -> viewModel.startDeviceCodeAuth(service)
+            else -> {
+                val provider = service.toTrackerProvider()
+                val authMethod = provider?.capabilities?.primaryAuthMethod
+                when {
+                    authMethod == TrackerAuthMethod.PASSWORD || authMethod == TrackerAuthMethod.CREDENTIALS_OAUTH -> {
+                        viewModel.resetTrackerSignInState()
+                        credentialSheetService = service
+                    }
+                    viewModel.hasBuildTimeBrowserOAuth(service) -> {
+                        viewModel.requestTrackerAuthorizeUrl(service) { authUrl ->
+                            safeStartActivity(
+                                context = context,
+                                intent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl))
+                            )
+                        }
+                    }
+                    else -> {
+                        viewModel.resetTrackerSignInState()
+                        credentialSheetService = service
+                    }
+                }
+            }
         }
     }
 
@@ -294,9 +326,7 @@ fun AccountsScreen(
                                     }
                                 }
                             }
-                            ExternalServiceAccount.TRAKT,
-                            ExternalServiceAccount.SIMKL,
-                            ExternalServiceAccount.MDBLIST -> {
+                            else -> {
                                 {
                                     uiState.videoTrackers[account.service]?.let { model ->
                                         VideoTrackerCardExtras(
@@ -402,16 +432,31 @@ fun AccountsScreen(
                     safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
                 onRetry = {
-                    viewModel.startDeviceCodeAuth(
-                        when (activeSession.provider) {
-                            MediaTrackerProvider.SIMKL -> ExternalServiceAccount.SIMKL
-                            MediaTrackerProvider.MDBLIST -> ExternalServiceAccount.MDBLIST
-                            MediaTrackerProvider.TRAKT -> ExternalServiceAccount.TRAKT
-                            MediaTrackerProvider.ANILIST -> ExternalServiceAccount.TRAKT
-                        }
-                    )
+                    viewModel.startDeviceCodeAuth(ExternalServiceAccount.fromProvider(activeSession.provider))
                 },
                 onDismiss = viewModel::cancelDeviceCodeAuth
+            )
+        }
+
+        credentialSheetService?.let { targetService ->
+            TrackerCredentialsSheet(
+                service = targetService,
+                signInState = trackerSignInState,
+                onSignInPassword = { user, pass, cid, csec ->
+                    viewModel.signInTrackerWithPassword(targetService, user, pass, cid, csec)
+                },
+                onLaunchOAuth = { cid, csec ->
+                    viewModel.requestTrackerAuthorizeUrl(targetService, cid, csec) { authUrl ->
+                        safeStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                    }
+                },
+                onSubmitManualToken = { token, cid, csec ->
+                    viewModel.completeManualTrackerToken(targetService, token, cid, csec)
+                },
+                onDismiss = {
+                    credentialSheetService = null
+                    viewModel.resetTrackerSignInState()
+                }
             )
         }
 
@@ -725,7 +770,7 @@ private fun ConnectedAccountCard(
                     Icon(
                         imageVector = Icons.Rounded.Sync,
                         contentDescription = null,
-                        tint = palette.iconTint,
+                        tint = palette.statusTint,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.size(8.dp))
@@ -870,6 +915,62 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFFD6E9FF),
             primaryActionTint = Color(0xFF154273)
         )
+        ExternalServiceAccount.ANILIST -> ServicePalette(
+            iconContainer = Color(0xFF02A9FF),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFD8F3FF),
+            statusTint = Color(0xFF005689),
+            primaryActionContainer = Color(0xFFD8F3FF),
+            primaryActionTint = Color(0xFF005689)
+        )
+        ExternalServiceAccount.MAL -> ServicePalette(
+            iconContainer = Color(0xFF2E51A2),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFDDE4FF),
+            statusTint = Color(0xFF1A3472),
+            primaryActionContainer = Color(0xFFDDE4FF),
+            primaryActionTint = Color(0xFF1A3472)
+        )
+        ExternalServiceAccount.KITSU -> ServicePalette(
+            iconContainer = Color(0xFFF75239),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFFFE0DA),
+            statusTint = Color(0xFF8C1D0D),
+            primaryActionContainer = Color(0xFFFFE0DA),
+            primaryActionTint = Color(0xFF8C1D0D)
+        )
+        ExternalServiceAccount.MANGAUPDATES -> ServicePalette(
+            iconContainer = Color(0xFF4E6B88),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFE1EAF2),
+            statusTint = Color(0xFF213A52),
+            primaryActionContainer = Color(0xFFE1EAF2),
+            primaryActionTint = Color(0xFF213A52)
+        )
+        ExternalServiceAccount.SHIKIMORI -> ServicePalette(
+            iconContainer = Color(0xFF2A2D34),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFE5E7EB),
+            statusTint = Color(0xFF22252C),
+            primaryActionContainer = Color(0xFFE5E7EB),
+            primaryActionTint = Color(0xFF22252C)
+        )
+        ExternalServiceAccount.BANGUMI -> ServicePalette(
+            iconContainer = Color(0xFFF09199),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFFFECEE),
+            statusTint = Color(0xFF8F2D36),
+            primaryActionContainer = Color(0xFFFFECEE),
+            primaryActionTint = Color(0xFF8F2D36)
+        )
+        ExternalServiceAccount.MANGADEX -> ServicePalette(
+            iconContainer = Color(0xFFFF6740),
+            iconTint = Color.White,
+            statusContainer = Color(0xFFFFE4DC),
+            statusTint = Color(0xFF9C2F12),
+            primaryActionContainer = Color(0xFFFFE4DC),
+            primaryActionTint = Color(0xFF9C2F12)
+        )
     }
 }
 
@@ -879,28 +980,37 @@ private fun accountIcon(service: ExternalServiceAccount): ImageVector {
         ExternalServiceAccount.TRAKT,
         ExternalServiceAccount.SIMKL,
         ExternalServiceAccount.MDBLIST -> Icons.Rounded.Movie
+        ExternalServiceAccount.MANGAUPDATES -> Icons.AutoMirrored.Rounded.MenuBook
+        ExternalServiceAccount.MANGADEX -> Icons.Rounded.AutoStories
+        else -> Icons.AutoMirrored.Rounded.MenuBook
     }
+}
+
+private fun providerDrawableRes(service: ExternalServiceAccount): Int? = when (service) {
+    ExternalServiceAccount.TRAKT -> R.drawable.ic_provider_trakt
+    ExternalServiceAccount.SIMKL -> R.drawable.ic_provider_simkl
+    ExternalServiceAccount.MDBLIST -> R.drawable.ic_provider_mdblist
+    ExternalServiceAccount.ANILIST -> R.drawable.ic_provider_anilist
+    ExternalServiceAccount.MAL -> R.drawable.ic_provider_mal
+    ExternalServiceAccount.KITSU -> R.drawable.ic_provider_kitsu
+    ExternalServiceAccount.SHIKIMORI -> R.drawable.ic_provider_shikimori
+    ExternalServiceAccount.BANGUMI -> R.drawable.ic_provider_bangumi
+    ExternalServiceAccount.LISTENBRAINZ,
+    ExternalServiceAccount.MANGAUPDATES,
+    ExternalServiceAccount.MANGADEX -> null
 }
 
 @Composable
 private fun ServiceIcon(service: ExternalServiceAccount, tint: Color, modifier: Modifier = Modifier) {
-    when (service) {
-        ExternalServiceAccount.TRAKT -> androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.ic_provider_trakt),
+    val resId = providerDrawableRes(service)
+    if (resId != null) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(resId),
             contentDescription = null,
             modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
         )
-        ExternalServiceAccount.SIMKL -> androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.ic_provider_simkl),
-            contentDescription = null,
-            modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-        )
-        ExternalServiceAccount.MDBLIST -> androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.ic_provider_mdblist),
-            contentDescription = null,
-            modifier = modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-        )
-        ExternalServiceAccount.LISTENBRAINZ -> Icon(
+    } else {
+        Icon(
             imageVector = accountIcon(service),
             contentDescription = null,
             tint = tint,
@@ -913,9 +1023,7 @@ private fun ServiceIcon(service: ExternalServiceAccount, tint: Color, modifier: 
 private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.LISTENBRAINZ -> stringResource(R.string.accounts_listenbrainz_title)
-        ExternalServiceAccount.TRAKT -> "Trakt"
-        ExternalServiceAccount.SIMKL -> "Simkl"
-        ExternalServiceAccount.MDBLIST -> "MDBList"
+        else -> service.trackerProvider?.displayName ?: service.name
     }
 }
 
@@ -923,32 +1031,11 @@ private fun openService(
     context: Context,
     service: ExternalServiceAccount
 ) {
-    when (service) {
-        ExternalServiceAccount.LISTENBRAINZ -> {
-            safeStartActivity(
-                context = context,
-                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://listenbrainz.org"))
-            )
-        }
-        ExternalServiceAccount.TRAKT -> {
-            safeStartActivity(
-                context = context,
-                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://trakt.tv"))
-            )
-        }
-        ExternalServiceAccount.SIMKL -> {
-            safeStartActivity(
-                context = context,
-                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://simkl.com"))
-            )
-        }
-        ExternalServiceAccount.MDBLIST -> {
-            safeStartActivity(
-                context = context,
-                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://mdblist.com"))
-            )
-        }
-    }
+    val url = service.trackerProvider?.websiteUrl ?: "https://listenbrainz.org"
+    safeStartActivity(
+        context = context,
+        intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    )
 }
 
 private fun safeStartActivity(
@@ -969,15 +1056,34 @@ private fun AvailableServicesCard(
     Card(
         shape = AbsoluteSmoothCornerShape(28.dp, 60),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            disconnectedServices.forEach { service ->
-                ConnectServiceButton(service = service, onConnect = onConnect)
+            val grouped = ServiceCategory.entries.mapNotNull { category ->
+                val list = disconnectedServices.filter { it.category == category }
+                if (list.isEmpty()) null else category to list
+            }
+            grouped.forEachIndexed { idx, (category, services) ->
+                if (idx > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = category.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                    services.forEach { service ->
+                        ConnectServiceButton(service = service, onConnect = onConnect)
+                    }
+                }
             }
         }
     }
@@ -989,41 +1095,56 @@ private fun ConnectServiceButton(
     onConnect: (ExternalServiceAccount) -> Unit
 ) {
     val connectTemplate = stringResource(R.string.presentation_batch_b_accounts_connect_service)
+    val scopeBadge = when {
+        service == ExternalServiceAccount.LISTENBRAINZ -> "Token"
+        service.trackerProvider?.capabilities?.supportsVideo == true &&
+            service.trackerProvider.capabilities.supportsReadings -> "Anime & Readings"
+        service.trackerProvider?.capabilities?.supportsReadings == true -> "Readings"
+        else -> "Movies & TV"
+    }
     FilledTonalButton(
         onClick = { onConnect(service) },
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = AbsoluteSmoothCornerShape(16.dp, 60),
         colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) {
-        when (service) {
-            ExternalServiceAccount.LISTENBRAINZ -> Icon(
-                imageVector = Icons.Rounded.GraphicEq,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            ExternalServiceAccount.TRAKT -> androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.ic_provider_trakt),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            )
-            ExternalServiceAccount.SIMKL -> androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.ic_provider_simkl),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            )
-            ExternalServiceAccount.MDBLIST -> androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.ic_provider_mdblist),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                ServiceIcon(
+                    service = service,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = connectTemplate.format(serviceDisplayName(service)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = AbsoluteSmoothCornerShape(8.dp, 60),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+            ) {
+                Text(
+                    text = scopeBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
-        Spacer(modifier = Modifier.size(8.dp))
-        Text(
-            text = connectTemplate.format(serviceDisplayName(service))
-        )
     }
 }
 
@@ -1100,30 +1221,65 @@ private fun VideoTrackerCardExtras(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val caps = model.capabilities
         val prefs = model.preferences
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (caps.supportsVideo) {
+                TrackerCapabilityBadge("Video")
+            }
+            if (caps.supportsReadings) {
+                TrackerCapabilityBadge("Readings")
+            }
+            if (caps.supportsReadingVolumePush) {
+                TrackerCapabilityBadge("Volumes")
+            }
+            if (caps.supportsRatingSync) {
+                TrackerCapabilityBadge("Ratings")
+            }
+        }
+        val scrobbleLabel = when {
+            caps.supportsVideo && caps.supportsReadings -> "Auto-scrobble playback & readings"
+            caps.supportsReadings -> "Auto-scrobble chapters read"
+            else -> "Auto-scrobble playback"
+        }
+        val pushLabel = when {
+            caps.supportsVideo && caps.supportsReadings -> "Push watched & read progress"
+            caps.supportsReadings -> "Push chapters & volumes read"
+            else -> "Push watched episodes & movies"
+        }
+        val pullLabel = when {
+            caps.supportsReadings && !caps.supportsVideo -> "Two-way sync (pull reading list)"
+            else -> "Two-way sync (pull history)"
+        }
+        val planLabel = when {
+            caps.supportsReadings && !caps.supportsVideo -> "Sync plan to read"
+            else -> "Sync watchlist / planned"
+        }
         if (caps.supportsScrobble) {
             ScrobbleSourceToggleRow(
-                label = "Auto-scrobble playback",
+                label = scrobbleLabel,
                 checked = prefs.scrobbleEnabled,
                 onCheckedChange = onToggleScrobble
             )
         }
         if (caps.supportsWatchedPush) {
             ScrobbleSourceToggleRow(
-                label = "Push watched episodes & movies",
+                label = pushLabel,
                 checked = prefs.pushWatchedEnabled,
                 onCheckedChange = onTogglePushWatched
             )
         }
         if (caps.supportsTwoWayWatchedPull) {
             ScrobbleSourceToggleRow(
-                label = "Two-way sync (pull watched history)",
+                label = pullLabel,
                 checked = prefs.twoWayWatchedPull,
                 onCheckedChange = onToggleTwoWayPull
             )
         }
         if (caps.supportsWatchlistSync) {
             ScrobbleSourceToggleRow(
-                label = "Sync watchlist",
+                label = planLabel,
                 checked = prefs.watchlistSyncEnabled,
                 onCheckedChange = onToggleWatchlistSync
             )
@@ -1547,4 +1703,216 @@ private fun ListenBrainzTokenDialog(
             }
         }
     )
+}
+
+@Composable
+private fun TrackerCapabilityBadge(label: String) {
+    Surface(
+        shape = AbsoluteSmoothCornerShape(10.dp, 60),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackerCredentialsSheet(
+    service: ExternalServiceAccount,
+    signInState: TrackerSignInState,
+    onSignInPassword: (username: String, password: String, clientId: String, clientSecret: String) -> Unit,
+    onLaunchOAuth: (clientId: String, clientSecret: String) -> Unit,
+    onSubmitManualToken: (tokenOrCallback: String, clientId: String, clientSecret: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val provider = service.toTrackerProvider() ?: return
+    val authMethod = provider.capabilities.primaryAuthMethod
+    val isSubmitting = signInState == TrackerSignInState.Submitting
+    val errorText = (signInState as? TrackerSignInState.Failed)?.message
+
+    var username by remember(service) { mutableStateOf("") }
+    var password by remember(service) { mutableStateOf("") }
+    var clientId by remember(service) { mutableStateOf("") }
+    var clientSecret by remember(service) { mutableStateOf("") }
+    var manualToken by remember(service) { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val palette = servicePalette(service)
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                    color = palette.iconContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ServiceIcon(
+                            service = service,
+                            tint = palette.iconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Connect ${provider.displayName}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = when (authMethod) {
+                            TrackerAuthMethod.PASSWORD -> "Sign in with your ${provider.displayName} account credentials"
+                            TrackerAuthMethod.CREDENTIALS_OAUTH -> "Sign in with your MangaDex account & Personal API Client"
+                            else -> "Authorize via browser OAuth or paste your access token / callback URL"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (authMethod == TrackerAuthMethod.PASSWORD || authMethod == TrackerAuthMethod.CREDENTIALS_OAUTH) {
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = {
+                        Text(if (service == ExternalServiceAccount.KITSU) "Email or Username" else "Username")
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (authMethod == TrackerAuthMethod.CREDENTIALS_OAUTH) {
+                    OutlinedTextField(
+                        value = clientId,
+                        onValueChange = { clientId = it },
+                        label = { Text("Personal Client ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = clientSecret,
+                        onValueChange = { clientSecret = it },
+                        label = { Text("Personal Client Secret") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it },
+                    label = { Text("OAuth Client ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (service == ExternalServiceAccount.SHIKIMORI || service == ExternalServiceAccount.BANGUMI) {
+                    OutlinedTextField(
+                        value = clientSecret,
+                        onValueChange = { clientSecret = it },
+                        label = { Text("OAuth Client Secret") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onLaunchOAuth(clientId.trim(), clientSecret.trim()) },
+                    enabled = clientId.isNotBlank() && !isSubmitting,
+                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Authorize in Browser")
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                OutlinedTextField(
+                    value = manualToken,
+                    onValueChange = { manualToken = it },
+                    label = { Text("Access Token or Redirect URI") },
+                    supportingText = { Text("Paste the redirected multibox:// URI or access token") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (!errorText.isNullOrBlank()) {
+                Text(
+                    text = errorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+                val canSubmit = when (authMethod) {
+                    TrackerAuthMethod.PASSWORD -> username.isNotBlank() && password.isNotBlank()
+                    TrackerAuthMethod.CREDENTIALS_OAUTH ->
+                        username.isNotBlank() && password.isNotBlank() && clientId.isNotBlank() && clientSecret.isNotBlank()
+                    else -> manualToken.isNotBlank()
+                }
+                Button(
+                    onClick = {
+                        when (authMethod) {
+                            TrackerAuthMethod.PASSWORD,
+                            TrackerAuthMethod.CREDENTIALS_OAUTH ->
+                                onSignInPassword(username, password, clientId, clientSecret)
+                            else -> onSubmitManualToken(manualToken, clientId, clientSecret)
+                        }
+                    },
+                    enabled = canSubmit && !isSubmitting,
+                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Sign In")
+                    }
+                }
+            }
+        }
+    }
 }
