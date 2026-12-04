@@ -684,6 +684,11 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     private suspend fun ensureMultiboxChatFolder(channelIds: List<Long>): Result<Unit> = runCatching {
         if (channelIds.isEmpty()) return@runCatching
 
+        // Ensure TDLib knows about all target chats (including the bot DM) before modifying folders.
+        channelIds.distinct().forEach { chatId ->
+            runCatching { authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId)) }
+        }
+
         val existingInfo = authGateway.chatFolders.value.firstOrNull { info ->
             info.name?.text?.text.equals(MULTIBOX_FOLDER_NAME, ignoreCase = true)
         }
@@ -697,6 +702,11 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             authGateway.sendRequest<TdApi.ChatFolderInfo>(
                 TdApi.EditChatFolder(existingInfo.id, current)
             )
+            Timber.i(
+                "Updated Multibox folder (id=%d) with %d chats",
+                existingInfo.id,
+                mergedIds.size
+            )
         } else {
             val folder = TdApi.ChatFolder(
                 /* name = */ TdApi.ChatFolderName(TdApi.FormattedText(MULTIBOX_FOLDER_NAME, emptyArray()), false),
@@ -704,7 +714,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 /* colorId = */ -1,
                 /* isShareable = */ false,
                 /* pinnedChatIds = */ LongArray(0),
-                /* includedChatIds = */ channelIds.toLongArray(),
+                /* includedChatIds = */ channelIds.distinct().toLongArray(),
                 /* excludedChatIds = */ LongArray(0),
                 /* excludeMuted = */ false,
                 /* excludeRead = */ false,
@@ -715,8 +725,15 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 /* includeGroups = */ false,
                 /* includeChannels = */ false
             )
-            authGateway.sendRequest<TdApi.ChatFolderInfo>(TdApi.CreateChatFolder(folder))
+            val created = authGateway.sendRequest<TdApi.ChatFolderInfo>(TdApi.CreateChatFolder(folder))
+            Timber.i(
+                "Created Multibox folder (id=%d) with %d chats",
+                created.id,
+                channelIds.distinct().size
+            )
         }
+    }.onFailure { err ->
+        Timber.w(err, "ensureMultiboxChatFolder failed for %d chats", channelIds.distinct().size)
     }
 
     private fun TdApi.User.toBotSummary(chatId: Long?, fallbackTitle: String): TelegramBotSummary {
@@ -928,9 +945,21 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         mimeType: String?,
         caption: String?
     ): Boolean {
-        if (!caption.isNullOrBlank() && caption.contains("\"kind\"")) return true
+        if (!caption.isNullOrBlank()) {
+            if (caption.contains("\"kind\"")) return true
+            if (caption.contains("\"type\"") && caption.contains("\"ids\"")) return true
+        }
         val mime = mimeType.orEmpty().lowercase()
-        if (mime.startsWith("video/") || mime.startsWith("audio/")) return true
+        if (mime.startsWith("video/") ||
+            mime.startsWith("audio/") ||
+            mime == "application/epub+zip" ||
+            mime == "application/pdf" ||
+            mime.contains("comicbook") ||
+            mime.contains("cbz") ||
+            mime.contains("cbr")
+        ) {
+            return true
+        }
         val name = fileName.orEmpty().lowercase()
         return name.endsWith(".mkv") ||
             name.endsWith(".mks") ||
@@ -954,7 +983,13 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             name.endsWith(".ssa") ||
             name.endsWith(".srt") ||
             name.endsWith(".vtt") ||
-            name.endsWith(".sup")
+            name.endsWith(".sup") ||
+            name.endsWith(".cbz") ||
+            name.endsWith(".cbr") ||
+            name.endsWith(".cb7") ||
+            name.endsWith(".cbt") ||
+            name.endsWith(".epub") ||
+            name.endsWith(".pdf")
     }
 
     private fun looksLikeAudioDocument(fileName: String?, mimeType: String?, caption: String?): Boolean {

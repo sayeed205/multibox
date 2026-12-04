@@ -54,10 +54,23 @@ data class MediaExternalIds(
     val imdb: String? = null,
     val anilist: String? = null,
     val mal: String? = null,
-    val tvdb: String? = null
+    val tvdb: String? = null,
+    val kitsu: String? = null,
+    val mu: String? = null,
+    val md: String? = null,
+    val cv: String? = null,
+    val metron: String? = null,
+    val nu: String? = null,
+    val shikimori: String? = null,
+    val bangumi: String? = null,
+    val isbn: String? = null,
+    val ol: String? = null
 ) {
     val hasAnyId: Boolean
-        get() = listOf(tmdb, imdb, anilist, mal, tvdb).any { !it.isNullOrBlank() }
+        get() = listOf(
+            tmdb, imdb, anilist, mal, tvdb,
+            kitsu, mu, md, cv, metron, nu, shikimori, bangumi, isbn, ol
+        ).any { !it.isNullOrBlank() }
 
     /**
      * Produces a stable primary key grouping all split streams (video, audio, sub, font) that
@@ -69,15 +82,18 @@ data class MediaExternalIds(
         val cleanImdb = imdb?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         val cleanMal = mal?.trim()?.takeIf { it.isNotEmpty() }
         val cleanTvdb = tvdb?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanKitsu = kitsu?.trim()?.takeIf { it.isNotEmpty() }
 
         return when {
             type == VideoMediaType.ANIME && cleanAnilist != null -> "anilist:$cleanAnilist"
             type == VideoMediaType.ANIME && cleanMal != null -> "mal:$cleanMal"
+            type == VideoMediaType.ANIME && cleanKitsu != null -> "kitsu:$cleanKitsu"
             cleanTmdb != null -> "tmdb:${if (type == VideoMediaType.MOVIE) "movie" else "tv"}:$cleanTmdb"
             cleanImdb != null -> "imdb:$cleanImdb"
             cleanAnilist != null -> "anilist:$cleanAnilist"
             cleanTvdb != null -> "tvdb:$cleanTvdb"
             cleanMal != null -> "mal:$cleanMal"
+            cleanKitsu != null -> "kitsu:$cleanKitsu"
             else -> error("Cannot build canonical title key without at least one external ID")
         }
     }
@@ -94,6 +110,9 @@ data class MediaExternalIds(
         anilist?.trim()?.takeIf { it.isNotEmpty() }?.let { add("anilist:$it") }
         mal?.trim()?.takeIf { it.isNotEmpty() }?.let { add("mal:$it") }
         tvdb?.trim()?.takeIf { it.isNotEmpty() }?.let { add("tvdb:$it") }
+        kitsu?.trim()?.takeIf { it.isNotEmpty() }?.let { add("kitsu:$it") }
+        shikimori?.trim()?.takeIf { it.isNotEmpty() }?.let { add("shikimori:$it") }
+        bangumi?.trim()?.takeIf { it.isNotEmpty() }?.let { add("bangumi:$it") }
     }
 }
 
@@ -439,7 +458,7 @@ object MediaStreamCaptionParser {
     }
 }
 
-private fun normalizeSlug(raw: String, fallback: String): String =
+internal fun normalizeSlug(raw: String, fallback: String): String =
     raw.lowercase(Locale.ROOT)
         .replace(Regex("[^a-z0-9]+"), "_")
         .trim('_')

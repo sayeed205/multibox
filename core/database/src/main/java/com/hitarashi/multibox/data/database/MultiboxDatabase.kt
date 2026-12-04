@@ -32,9 +32,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VideoListEntity::class,
         VideoListItemEntity::class,
         MediaCreditsCacheEntity::class,
-        PersonProfileCacheEntity::class
+        PersonProfileCacheEntity::class,
+        ReadingSeriesEntity::class,
+        ReadingChapterEntity::class,
+        ReadingProgressEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -45,7 +48,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 9, to = 10)
+        AutoMigration(from = 9, to = 10),
+        AutoMigration(from = 10, to = 11)
     ]
 )
 abstract class MultiboxDatabase : RoomDatabase() {
@@ -61,6 +65,7 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun audioBookmarkDao(): AudioBookmarkDao
     abstract fun appleCatalogDao(): AppleCatalogDao
     abstract fun mediaCatalogDao(): MediaCatalogDao
+    abstract fun readingDao(): ReadingDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

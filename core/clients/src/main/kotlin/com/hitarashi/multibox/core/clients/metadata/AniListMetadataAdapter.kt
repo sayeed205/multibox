@@ -1,10 +1,15 @@
 package com.hitarashi.multibox.core.clients.metadata
 
 import com.hitarashi.multibox.core.clients.MediaSearchHit
+import com.hitarashi.multibox.core.clients.ReadingSearchHit
 import com.hitarashi.multibox.core.clients.ResolvedEpisodeMetadata
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
+import com.hitarashi.multibox.core.clients.ResolvedReadingMetadata
 import com.hitarashi.multibox.core.clients.internal.JSON_MEDIA_TYPE
+import com.hitarashi.multibox.core.clients.internal.arrOrNull
 import com.hitarashi.multibox.core.clients.internal.executeJsonObject
+import com.hitarashi.multibox.core.clients.internal.intOrNull
+import com.hitarashi.multibox.core.clients.internal.objOrNull
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.internal.stringList
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
@@ -12,11 +17,14 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
+import com.hitarashi.multibox.core.model.media.ReadingDirection
+import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
@@ -28,10 +36,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class AniListMetadataAdapter @Inject constructor(
+class AniListMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,
-    private val json: Json
+    private val json: Json,
+    private val endpointUrl: String
 ) {
+    @Inject
+    constructor(
+        okHttpClient: OkHttpClient,
+        json: Json
+    ) : this(okHttpClient = okHttpClient, json = json, endpointUrl = ANILIST_URL)
+
     fun resolve(ids: MediaExternalIds): ResolvedMediaMetadata? {
         val idNum = ids.anilist?.toIntOrNull()
         val malNum = ids.mal?.toIntOrNull()
@@ -75,18 +90,9 @@ class AniListMetadataAdapter @Inject constructor(
               }
             }
         """.trimIndent()
-        val payload = buildJsonObject {
-            put("query", query)
-            put("variables", buildJsonObject {
-                if (idNum != null) put("id", idNum) else put("mal", malNum!!)
-            })
-        }.toString()
-        val request = Request.Builder()
-            .url(ANILIST_URL)
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .header("Accept", "application/json")
-            .build()
-        val root = okHttpClient.executeJsonObject(request, json).getOrNull() ?: return null
+        val root = postGraphql(query) {
+            if (idNum != null) put("id", idNum) else put("mal", malNum!!)
+        } ?: return null
         val parsed = parseMediaObject(root, ids) ?: return null
         val extraSeasons = collectSequelTvSeasons(root, parsed.seasons)
         return parsed.copy(
@@ -94,6 +100,53 @@ class AniListMetadataAdapter @Inject constructor(
                 listOf(parsed.seasons, extraSeasons)
             )
         )
+    }
+
+    fun resolveReading(
+        ids: MediaExternalIds,
+        titleHint: String? = null
+    ): ResolvedReadingMetadata? {
+        val idNum = ids.anilist?.toIntOrNull()
+        val malNum = ids.mal?.toIntOrNull()
+        if (idNum == null && malNum == null) {
+            val cleanHint = titleHint?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val firstHit = searchReadings(cleanHint).firstOrNull() ?: return null
+            return resolveReading(firstHit.ids, null)
+        }
+
+        val query = """
+            query (${if (idNum != null) "${'$'}id: Int" else "${'$'}mal: Int"}) {
+              Media(${if (idNum != null) "id: ${'$'}id" else "idMal: ${'$'}mal"}, type: MANGA) {
+                id
+                idMal
+                format
+                countryOfOrigin
+                title { romaji english native }
+                synonyms
+                description(asHtml: false)
+                startDate { year }
+                endDate { year }
+                chapters
+                volumes
+                status
+                averageScore
+                genres
+                tags { name rank isMediaSpoiler }
+                bannerImage
+                coverImage { extraLarge large }
+                staff(perPage: 12) {
+                  edges {
+                    role
+                    node { name { full userPreferred } }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val root = postGraphql(query) {
+            if (idNum != null) put("id", idNum) else put("mal", malNum!!)
+        } ?: return null
+        return parseReadingObject(root, ids)
     }
 
     fun search(queryText: String): List<MediaSearchHit> {
@@ -113,28 +166,18 @@ class AniListMetadataAdapter @Inject constructor(
               }
             }
         """.trimIndent()
-        val payload = buildJsonObject {
-            put("query", query)
-            put("variables", buildJsonObject { put("search", queryText) })
-        }.toString()
-        val request = Request.Builder()
-            .url(ANILIST_URL)
-            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .header("Accept", "application/json")
-            .build()
-        val root = okHttpClient.executeJsonObject(request, json).getOrNull() ?: return emptyList()
-        val items = ((root["data"] as? JsonObject)?.get("Page") as? JsonObject)
-            ?.get("media") as? JsonArray ?: return emptyList()
+        val root = postGraphql(query) { put("search", queryText) } ?: return emptyList()
+        val items = root.objOrNull("data")?.objOrNull("Page")?.arrOrNull("media") ?: return emptyList()
 
         return items.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val titleObj = obj["title"] as? JsonObject
+            val titleObj = obj.objOrNull("title")
             val title = titleObj?.strOrNull("english")
                 ?: titleObj?.strOrNull("romaji")
                 ?: titleObj?.strOrNull("native")
                 ?: return@mapNotNull null
-            val alId = (obj["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: return@mapNotNull null
-            val malId = (obj["idMal"] as? JsonPrimitive)?.intOrNull?.toString()
+            val alId = obj.intOrNull("id")?.toString() ?: return@mapNotNull null
+            val malId = obj.intOrNull("idMal")?.toString()
             val format = obj.strOrNull("format")
             val resolvedType = if (format.equals("MOVIE", ignoreCase = true)) {
                 VideoMediaType.MOVIE
@@ -144,13 +187,205 @@ class AniListMetadataAdapter @Inject constructor(
             MediaSearchHit(
                 type = resolvedType,
                 title = title,
-                releaseYear = (obj["seasonYear"] as? JsonPrimitive)?.intOrNull
-                    ?: ((obj["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull,
-                posterUrl = (obj["coverImage"] as? JsonObject)?.strOrNull("large"),
+                releaseYear = obj.intOrNull("seasonYear") ?: obj.objOrNull("startDate")?.intOrNull("year"),
+                posterUrl = obj.objOrNull("coverImage")?.strOrNull("large"),
                 overview = stripHtml(obj.strOrNull("description")),
                 ids = MediaExternalIds(anilist = alId, mal = malId)
             )
         }
+    }
+
+    fun searchReadings(queryText: String, type: ReadingMediaType? = null): List<ReadingSearchHit> {
+        val formatFilter = when (type) {
+            ReadingMediaType.LIGHT_NOVEL, ReadingMediaType.NOVEL -> ", format: NOVEL"
+            ReadingMediaType.ONESHOT -> ", format: ONE_SHOT"
+            ReadingMediaType.MANGA, ReadingMediaType.MANHWA, ReadingMediaType.MANHUA -> ", format: MANGA"
+            else -> ""
+        }
+        val query = """
+            query (${'$'}search: String) {
+              Page(page: 1, perPage: 15) {
+                media(search: ${'$'}search, type: MANGA$formatFilter, sort: POPULARITY_DESC) {
+                  id
+                  idMal
+                  format
+                  countryOfOrigin
+                  title { romaji english native }
+                  description(asHtml: false)
+                  startDate { year }
+                  chapters
+                  volumes
+                  averageScore
+                  coverImage { extraLarge large }
+                }
+              }
+            }
+        """.trimIndent()
+        val root = postGraphql(query) { put("search", queryText) } ?: return emptyList()
+        val items = root.objOrNull("data")?.objOrNull("Page")?.arrOrNull("media") ?: return emptyList()
+
+        return items.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val titleObj = obj.objOrNull("title")
+            val title = titleObj?.strOrNull("english")
+                ?: titleObj?.strOrNull("romaji")
+                ?: titleObj?.strOrNull("native")
+                ?: return@mapNotNull null
+            val alId = obj.intOrNull("id")?.toString() ?: return@mapNotNull null
+            val malId = obj.intOrNull("idMal")?.toString()
+            val resolvedType = inferReadingType(
+                format = obj.strOrNull("format"),
+                country = obj.strOrNull("countryOfOrigin"),
+                fallback = type
+            )
+            ReadingSearchHit(
+                type = resolvedType,
+                title = title,
+                releaseYear = obj.objOrNull("startDate")?.intOrNull("year"),
+                coverUrl = obj.objOrNull("coverImage")?.let { it.strOrNull("extraLarge") ?: it.strOrNull("large") },
+                overview = stripHtml(obj.strOrNull("description")),
+                chaptersCount = obj.intOrNull("chapters"),
+                volumesCount = obj.intOrNull("volumes"),
+                rating = obj.intOrNull("averageScore")?.let { it / 10f },
+                ids = MediaExternalIds(anilist = alId, mal = malId)
+            )
+        }
+    }
+
+    internal fun parseReadingObject(root: JsonObject, fallbackIds: MediaExternalIds): ResolvedReadingMetadata? {
+        val media = root.objOrNull("data")?.objOrNull("Media") ?: return null
+        val titleObj = media.objOrNull("title")
+        val title = titleObj?.strOrNull("english")
+            ?: titleObj?.strOrNull("romaji")
+            ?: titleObj?.strOrNull("native")
+            ?: return null
+        val originalTitle = titleObj?.strOrNull("native") ?: titleObj?.strOrNull("romaji")
+        val altTitles = buildList {
+            titleObj?.strOrNull("romaji")?.takeIf { !it.equals(title, ignoreCase = true) }?.let(::add)
+            titleObj?.strOrNull("native")?.takeIf { !it.equals(title, ignoreCase = true) }?.let(::add)
+            addAll(media.stringList("synonyms"))
+        }.distinct()
+
+        val coverObj = media.objOrNull("coverImage")
+        val cover = coverObj?.strOrNull("extraLarge") ?: coverObj?.strOrNull("large")
+        val banner = media.strOrNull("bannerImage")
+        val score10 = media.intOrNull("averageScore")?.let { it / 10f }
+        val resolvedAniListId = media.intOrNull("id")?.toString() ?: fallbackIds.anilist
+        val resolvedMalId = media.intOrNull("idMal")?.toString() ?: fallbackIds.mal
+
+        val artworks = buildList {
+            cover?.let { add(MediaArtworkOption(MediaArtworkKind.POSTER, "AniList", it)) }
+            coverObj?.strOrNull("large")?.takeIf { it != cover }?.let {
+                add(MediaArtworkOption(MediaArtworkKind.POSTER, "AniList", it))
+            }
+            banner?.let {
+                add(MediaArtworkOption(MediaArtworkKind.BANNER, "AniList", it))
+                add(MediaArtworkOption(MediaArtworkKind.BACKDROP, "AniList", it))
+            }
+        }
+        val ratings = score10?.let { s ->
+            listOf(
+                MediaProviderRating(
+                    provider = "anilist",
+                    scoreText = String.format(Locale.US, "%.1f", s),
+                    normalizedTenScale = s,
+                    pageUrl = resolvedAniListId?.let { "https://anilist.co/manga/$it" }
+                )
+            )
+        }.orEmpty()
+
+        val authors = mutableListOf<String>()
+        val artists = mutableListOf<String>()
+        media.objOrNull("staff")?.arrOrNull("edges")?.forEach { elem ->
+            val edge = elem as? JsonObject ?: return@forEach
+            val role = edge.strOrNull("role").orEmpty().lowercase(Locale.ROOT)
+            // Exclude localization/editorial credits so primary creators aren't displaced by translators.
+            if (role.contains("translat") || role.contains("letter") ||
+                role.contains("proofread") || role.contains("editor")
+            ) {
+                return@forEach
+            }
+            val nameObj = edge.objOrNull("node")?.objOrNull("name")
+            val name = nameObj?.strOrNull("userPreferred") ?: nameObj?.strOrNull("full") ?: return@forEach
+            val isStory = role.contains("story") || role.contains("author") ||
+                role.contains("creator") || role.contains("original")
+            val isArt = role.contains("art") || role.contains("illustrat")
+            if (isStory) authors += name
+            if (isArt) artists += name
+            if (!isStory && !isArt && role.isBlank()) authors += name
+        }
+        val tags = media.arrOrNull("tags")?.mapNotNull { elem ->
+            val tag = elem as? JsonObject ?: return@mapNotNull null
+            if ((tag["isMediaSpoiler"] as? JsonPrimitive)?.booleanOrNull == true) return@mapNotNull null
+            val rank = tag.intOrNull("rank")
+            if (rank != null && rank < 55) return@mapNotNull null
+            tag.strOrNull("name")
+        }.orEmpty()
+
+        val country = media.strOrNull("countryOfOrigin")?.uppercase(Locale.ROOT)
+        val format = media.strOrNull("format")?.uppercase(Locale.ROOT)
+        val recommendedDir = when {
+            country == "KR" || country == "CN" || country == "TW" -> ReadingDirection.WEBTOON
+            format == "NOVEL" -> ReadingDirection.LTR
+            else -> ReadingDirection.RTL
+        }
+
+        val statusText = media.strOrNull("status")
+        return ResolvedReadingMetadata(
+            title = title,
+            originalTitle = originalTitle,
+            alternativeTitles = altTitles,
+            overview = stripHtml(media.strOrNull("description")),
+            releaseYear = media.objOrNull("startDate")?.intOrNull("year"),
+            endYear = if (statusText.equals("RELEASING", true)) null else media.objOrNull("endDate")?.intOrNull("year"),
+            coverUrl = cover,
+            bannerUrl = banner,
+            authors = authors.distinct(),
+            artists = artists.distinct(),
+            genres = media.stringList("genres"),
+            tags = tags.distinct(),
+            status = statusText,
+            chaptersCount = media.intOrNull("chapters"),
+            volumesCount = media.intOrNull("volumes"),
+            rating = score10,
+            recommendedDirection = recommendedDir,
+            ids = fallbackIds.copy(
+                anilist = resolvedAniListId ?: fallbackIds.anilist,
+                mal = resolvedMalId ?: fallbackIds.mal
+            ),
+            providerRatings = ratings,
+            artworkOptions = artworks
+        )
+    }
+
+    private fun inferReadingType(
+        format: String?,
+        country: String?,
+        fallback: ReadingMediaType?
+    ): ReadingMediaType {
+        return when {
+            format.equals("NOVEL", ignoreCase = true) -> ReadingMediaType.LIGHT_NOVEL
+            format.equals("ONE_SHOT", ignoreCase = true) -> ReadingMediaType.ONESHOT
+            country.equals("KR", ignoreCase = true) -> ReadingMediaType.MANHWA
+            country.equals("CN", ignoreCase = true) || country.equals("TW", ignoreCase = true) -> ReadingMediaType.MANHUA
+            else -> fallback ?: ReadingMediaType.MANGA
+        }
+    }
+
+    private fun postGraphql(
+        query: String,
+        buildVariables: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit
+    ): JsonObject? {
+        val payload = buildJsonObject {
+            put("query", query)
+            put("variables", buildJsonObject(buildVariables))
+        }.toString()
+        val request = Request.Builder()
+            .url(endpointUrl)
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
+        return okHttpClient.executeJsonObject(request, json).getOrNull()
     }
 
     internal fun parseMediaObject(root: JsonObject, fallbackIds: MediaExternalIds): ResolvedMediaMetadata? {
@@ -341,17 +576,8 @@ class AniListMetadataAdapter @Inject constructor(
                   }
                 }
             """.trimIndent()
-            val payload = buildJsonObject {
-                put("query", nextQuery)
-                put("variables", buildJsonObject { put("id", sAlId) })
-            }.toString()
-            val req = Request.Builder()
-                .url(ANILIST_URL)
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .header("Accept", "application/json")
-                .build()
-            val nextRoot = okHttpClient.executeJsonObject(req, json).getOrNull() ?: break
-            currentMedia = (nextRoot["data"] as? JsonObject)?.get("Media") as? JsonObject ?: break
+            val nextRoot = postGraphql(nextQuery) { put("id", sAlId) } ?: break
+            currentMedia = nextRoot.objOrNull("data")?.objOrNull("Media") ?: break
         }
         return collected
     }

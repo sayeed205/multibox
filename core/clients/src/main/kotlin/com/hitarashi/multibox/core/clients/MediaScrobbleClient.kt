@@ -2,8 +2,30 @@ package com.hitarashi.multibox.core.clients
 
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.coroutines.flow.StateFlow
+
+enum class TrackerAuthMethod {
+    BROWSER_OAUTH,
+    DEVICE_CODE,
+    PASSWORD,
+    CREDENTIALS_OAUTH
+}
+
+enum class TrackerLibraryStatus(val wireValue: String, val displayLabel: String) {
+    CURRENT("current", "Watching / Reading"),
+    COMPLETED("completed", "Completed"),
+    PAUSED("paused", "On Hold"),
+    DROPPED("dropped", "Dropped"),
+    PLANNED("planned", "Plan to Watch / Read"),
+    REPEATING("repeating", "Rewatching / Rereading");
+
+    companion object {
+        fun fromWire(raw: String?): TrackerLibraryStatus? =
+            entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
 
 data class TrackerCapabilities(
     val supportsScrobble: Boolean = true,
@@ -13,17 +35,33 @@ data class TrackerCapabilities(
     val supportsRatingSync: Boolean = true,
     val supportsPublicRatings: Boolean = false,
     val supportsDeviceCodeAuth: Boolean = false,
-    val supportsBrowserOAuth: Boolean = true
-)
+    val supportsBrowserOAuth: Boolean = true,
+    val supportsPasswordAuth: Boolean = false,
+    val supportsCredentialsOAuth: Boolean = false,
+    val supportsVideo: Boolean = true,
+    val supportsReadings: Boolean = false,
+    val supportsReadingVolumePush: Boolean = false
+) {
+    val primaryAuthMethod: TrackerAuthMethod
+        get() = when {
+            supportsCredentialsOAuth -> TrackerAuthMethod.CREDENTIALS_OAUTH
+            supportsPasswordAuth -> TrackerAuthMethod.PASSWORD
+            supportsBrowserOAuth -> TrackerAuthMethod.BROWSER_OAUTH
+            supportsDeviceCodeAuth -> TrackerAuthMethod.DEVICE_CODE
+            else -> TrackerAuthMethod.BROWSER_OAUTH
+        }
+}
 
 enum class MediaTrackerProvider(
     val id: String,
     val displayName: String,
+    val websiteUrl: String,
     val capabilities: TrackerCapabilities
 ) {
     TRAKT(
         id = "trakt",
         displayName = "Trakt",
+        websiteUrl = "https://trakt.tv",
         capabilities = TrackerCapabilities(
             supportsScrobble = true,
             supportsWatchedPush = true,
@@ -32,12 +70,15 @@ enum class MediaTrackerProvider(
             supportsRatingSync = true,
             supportsPublicRatings = false,
             supportsDeviceCodeAuth = false,
-            supportsBrowserOAuth = true
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = false
         )
     ),
     SIMKL(
         id = "simkl",
         displayName = "Simkl",
+        websiteUrl = "https://simkl.com",
         capabilities = TrackerCapabilities(
             supportsScrobble = true,
             supportsWatchedPush = true,
@@ -46,12 +87,15 @@ enum class MediaTrackerProvider(
             supportsRatingSync = true,
             supportsPublicRatings = true,
             supportsDeviceCodeAuth = true,
-            supportsBrowserOAuth = true
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = false
         )
     ),
     MDBLIST(
         id = "mdblist",
         displayName = "MDBList",
+        websiteUrl = "https://mdblist.com",
         capabilities = TrackerCapabilities(
             supportsScrobble = true,
             supportsWatchedPush = true,
@@ -60,23 +104,146 @@ enum class MediaTrackerProvider(
             supportsRatingSync = true,
             supportsPublicRatings = true,
             supportsDeviceCodeAuth = true,
-            supportsBrowserOAuth = true
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = false
         )
     ),
     ANILIST(
         id = "anilist",
         displayName = "AniList",
+        websiteUrl = "https://anilist.co",
         capabilities = TrackerCapabilities(
             supportsScrobble = true,
             supportsWatchedPush = true,
             supportsTwoWayWatchedPull = true,
             supportsWatchlistSync = true,
             supportsRatingSync = true,
-            supportsPublicRatings = false,
+            supportsPublicRatings = true,
             supportsDeviceCodeAuth = false,
-            supportsBrowserOAuth = true
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = true,
+            supportsReadingVolumePush = true
         )
-    )
+    ),
+    MAL(
+        id = "mal",
+        displayName = "MyAnimeList",
+        websiteUrl = "https://myanimelist.net",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = true,
+            supportsReadingVolumePush = true
+        )
+    ),
+    KITSU(
+        id = "kitsu",
+        displayName = "Kitsu",
+        websiteUrl = "https://kitsu.app",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = false,
+            supportsPasswordAuth = true,
+            supportsVideo = true,
+            supportsReadings = true,
+            supportsReadingVolumePush = false
+        )
+    ),
+    MANGAUPDATES(
+        id = "mangaupdates",
+        displayName = "MangaUpdates",
+        websiteUrl = "https://www.mangaupdates.com",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = false,
+            supportsPasswordAuth = true,
+            supportsVideo = false,
+            supportsReadings = true,
+            supportsReadingVolumePush = true
+        )
+    ),
+    SHIKIMORI(
+        id = "shikimori",
+        displayName = "Shikimori",
+        websiteUrl = "https://shikimori.one",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = true,
+            supportsReadingVolumePush = true
+        )
+    ),
+    BANGUMI(
+        id = "bangumi",
+        displayName = "Bangumi",
+        websiteUrl = "https://bgm.tv",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = true,
+            supportsVideo = true,
+            supportsReadings = true,
+            supportsReadingVolumePush = true
+        )
+    ),
+    MANGADEX(
+        id = "mangadex",
+        displayName = "MangaDex",
+        websiteUrl = "https://mangadex.org",
+        capabilities = TrackerCapabilities(
+            supportsScrobble = true,
+            supportsWatchedPush = true,
+            supportsTwoWayWatchedPull = true,
+            supportsWatchlistSync = true,
+            supportsRatingSync = true,
+            supportsPublicRatings = true,
+            supportsDeviceCodeAuth = false,
+            supportsBrowserOAuth = false,
+            supportsPasswordAuth = false,
+            supportsCredentialsOAuth = true,
+            supportsVideo = false,
+            supportsReadings = true,
+            supportsReadingVolumePush = false
+        )
+    );
+
+    companion object {
+        fun fromId(id: String?): MediaTrackerProvider? =
+            entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) }
+    }
 }
 
 sealed interface TrackerAuthState {
@@ -91,6 +258,13 @@ data class TrackerOAuthClientConfig(
     val clientId: String,
     val clientSecret: String = "",
     val redirectUri: String
+)
+
+data class TrackerPasswordCredentials(
+    val username: String,
+    val password: String,
+    val clientId: String = "",
+    val clientSecret: String = ""
 )
 
 data class TrackerDeviceCodeSession(
@@ -132,10 +306,41 @@ fun interface MdblistClientIdProvider {
     fun getClientId(): String
 }
 
+/**
+ * Provides the registered AniList OAuth Client ID.
+ */
+fun interface AniListClientIdProvider {
+    fun getClientId(): String
+}
+
+/**
+ * Provides the registered MyAnimeList v2 OAuth PKCE Client ID.
+ */
+fun interface MalClientIdProvider {
+    fun getClientId(): String
+}
+
+data class ProviderOAuthCredentials(
+    val clientId: String,
+    val clientSecret: String
+)
+
+fun interface ShikimoriOAuthCredentialsProvider {
+    fun getCredentials(): ProviderOAuthCredentials
+}
+
+fun interface BangumiOAuthCredentialsProvider {
+    fun getCredentials(): ProviderOAuthCredentials
+}
+
 object MultiboxClientDefaults {
     const val TRAKT_REDIRECT_URI = "multibox://oauth/callback/trakt"
     const val SIMKL_REDIRECT_URI = "multibox://oauth/callback/simkl"
     const val MDBLIST_REDIRECT_URI = "multibox://oauth/callback/mdblist"
+    const val ANILIST_REDIRECT_URI = "multibox://oauth/callback/anilist"
+    const val MAL_REDIRECT_URI = "multibox://oauth/callback/mal"
+    const val SHIKIMORI_REDIRECT_URI = "multibox://oauth/callback/shikimori"
+    const val BANGUMI_REDIRECT_URI = "multibox://oauth/callback/bangumi"
 }
 
 data class TrackerTokenBundle(
@@ -143,7 +348,10 @@ data class TrackerTokenBundle(
     val refreshToken: String? = null,
     val expiresAtEpochSec: Long? = null,
     val username: String? = null,
-    val avatarUrl: String? = null
+    val avatarUrl: String? = null,
+    val userId: String? = null,
+    val clientId: String? = null,
+    val clientSecret: String? = null
 ) {
     fun isExpired(nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
         val exp = expiresAtEpochSec ?: return false
@@ -162,12 +370,33 @@ data class MediaScrobbleEvent(
     val isPaused: Boolean = false
 )
 
+data class ReadingScrobbleEvent(
+    val type: ReadingMediaType,
+    val ids: MediaExternalIds,
+    val chapterNumber: Float,
+    val volumeNumber: Int? = null,
+    val progressPercent: Float = 100f,
+    val readAtEpochSec: Long = System.currentTimeMillis() / 1000L,
+    val isCompleted: Boolean = progressPercent >= 80f,
+    val totalChapters: Int? = null
+)
+
 data class RemoteWatchedEntry(
     val ids: MediaExternalIds,
     val type: VideoMediaType,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
     val watchedAtEpochSec: Long
+)
+
+data class RemoteReadEntry(
+    val ids: MediaExternalIds,
+    val type: ReadingMediaType,
+    val chaptersRead: Float,
+    val volumesRead: Int? = null,
+    val status: TrackerLibraryStatus = TrackerLibraryStatus.CURRENT,
+    val scoreOutOfTen: Int? = null,
+    val updatedAtEpochSec: Long = 0L
 )
 
 data class RemoteWatchlistEntry(
@@ -188,7 +417,9 @@ interface TrackerTokenStore {
 }
 
 /**
- * Deep seam for authenticated media tracking / scrobbling adapters (`Trakt`, `Simkl`, `MDBList`, `AniList`).
+ * Deep seam for authenticated media tracking / scrobbling adapters across Video (`Trakt`, `Simkl`,
+ * `MDBList`, `AniList`, `MyAnimeList`, `Kitsu`, `Shikimori`, `Bangumi`) and Readings (`AniList`,
+ * `MyAnimeList`, `Kitsu`, `MangaUpdates`, `Shikimori`, `Bangumi`, `MangaDex`).
  */
 interface MediaScrobbleClient {
     val provider: MediaTrackerProvider
@@ -196,6 +427,9 @@ interface MediaScrobbleClient {
 
     suspend fun createAuthorizeUrl(config: TrackerOAuthClientConfig): String
     suspend fun completeAuthorization(callbackUriOrCode: String, config: TrackerOAuthClientConfig): Result<TrackerAuthState>
+
+    suspend fun signInWithPassword(credentials: TrackerPasswordCredentials): Result<TrackerAuthState> =
+        Result.failure(UnsupportedOperationException("${provider.displayName} does not support credential sign-in."))
 
     suspend fun startDeviceAuthorization(config: TrackerOAuthClientConfig): Result<TrackerDeviceCodeSession> =
         Result.failure(UnsupportedOperationException("${provider.displayName} does not support device-code auth."))
@@ -225,8 +459,31 @@ interface MediaScrobbleClient {
         ratingOutOfTen: Int?
     ): Result<Unit> = Result.success(Unit)
 
+    suspend fun scrobbleReading(event: ReadingScrobbleEvent): Result<Unit> = Result.success(Unit)
+
+    suspend fun pullReadingHistory(): Result<List<RemoteReadEntry>> = Result.success(emptyList())
+
+    suspend fun pushReadingHistory(entries: List<RemoteReadEntry>): Result<Int> = Result.success(0)
+
+    suspend fun syncReadingPlan(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        planned: Boolean
+    ): Result<Unit> = Result.success(Unit)
+
+    suspend fun pushReadingRating(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = Result.success(Unit)
+
     suspend fun fetchPublicRatings(
         type: VideoMediaType,
+        ids: MediaExternalIds
+    ): List<MediaProviderRating> = emptyList()
+
+    suspend fun fetchPublicReadingRatings(
+        type: ReadingMediaType,
         ids: MediaExternalIds
     ): List<MediaProviderRating> = emptyList()
 }

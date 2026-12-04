@@ -3,18 +3,27 @@ package com.hitarashi.multibox.core.clients.tracker
 import com.hitarashi.multibox.core.clients.MediaScrobbleClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
+import com.hitarashi.multibox.core.clients.ReadingScrobbleEvent
+import com.hitarashi.multibox.core.clients.RemoteReadEntry
 import com.hitarashi.multibox.core.clients.RemoteWatchedEntry
 import com.hitarashi.multibox.core.clients.RemoteWatchlistEntry
 import com.hitarashi.multibox.core.clients.TrackerAuthState
+import com.hitarashi.multibox.core.clients.TrackerLibraryStatus
 import com.hitarashi.multibox.core.clients.TrackerOAuthClientConfig
 import com.hitarashi.multibox.core.clients.TrackerTokenBundle
 import com.hitarashi.multibox.core.clients.TrackerTokenStore
 import com.hitarashi.multibox.core.clients.internal.JSON_MEDIA_TYPE
 import com.hitarashi.multibox.core.clients.internal.RateLimitRetryInterceptor
+import com.hitarashi.multibox.core.clients.internal.arrOrNull
 import com.hitarashi.multibox.core.clients.internal.executeJsonObject
+import com.hitarashi.multibox.core.clients.internal.intOrNull
+import com.hitarashi.multibox.core.clients.internal.longOrNull
+import com.hitarashi.multibox.core.clients.internal.objOrNull
 import com.hitarashi.multibox.core.clients.internal.strOrNull
 import com.hitarashi.multibox.core.clients.metadata.AniListMetadataAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,12 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
@@ -36,19 +41,40 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.floor
 
 /**
  * Authenticated AniList GraphQL client adapted from `aniyomiorg/aniyomi`'s `AnilistApi`:
- * OAuth token management, `Viewer` lookup, `SaveMediaListEntry` progress/completion sync,
- * and `MediaListCollection` history pull.
+ * OAuth token management (both implicit token & auth-code exchange), `Viewer` lookup,
+ * `SaveMediaListEntry` progress/volume/completion/score sync for BOTH Anime and Manga/LN,
+ * and `MediaListCollection` history & planning pull.
  */
 @Singleton
-class AniListTrackerClientAdapter @Inject constructor(
+class AniListTrackerClientAdapter internal constructor(
     baseClient: OkHttpClient,
     private val tokenStore: TrackerTokenStore,
     private val aniListMetadata: AniListMetadataAdapter,
-    private val json: Json
+    private val json: Json,
+    private val graphqlUrl: String,
+    private val oauthAuthorizeUrl: String,
+    private val oauthTokenUrl: String
 ) : MediaScrobbleClient {
+
+    @Inject
+    constructor(
+        baseClient: OkHttpClient,
+        tokenStore: TrackerTokenStore,
+        aniListMetadata: AniListMetadataAdapter,
+        json: Json
+    ) : this(
+        baseClient = baseClient,
+        tokenStore = tokenStore,
+        aniListMetadata = aniListMetadata,
+        json = json,
+        graphqlUrl = DEFAULT_GRAPHQL_URL,
+        oauthAuthorizeUrl = DEFAULT_OAUTH_AUTHORIZE_URL,
+        oauthTokenUrl = DEFAULT_OAUTH_TOKEN_URL
+    )
 
     override val provider: MediaTrackerProvider = MediaTrackerProvider.ANILIST
 
@@ -71,7 +97,7 @@ class AniListTrackerClientAdapter @Inject constructor(
     override suspend fun createAuthorizeUrl(config: TrackerOAuthClientConfig): String {
         val responseType = if (config.clientSecret.isBlank()) "token" else "code"
         return buildString {
-            append("https://anilist.co/api/v2/oauth/authorize?client_id=")
+            append("$oauthAuthorizeUrl?client_id=")
             append(URLEncoder.encode(config.clientId, "UTF-8"))
             append("&response_type=").append(responseType)
             if (config.redirectUri.isNotBlank() && responseType == "code") {
@@ -85,11 +111,13 @@ class AniListTrackerClientAdapter @Inject constructor(
         config: TrackerOAuthClientConfig
     ): Result<TrackerAuthState> = withContext(Dispatchers.IO) {
         runCatching {
-            val implicitToken = extractFragmentOrParam(callbackUriOrCode, "access_token")
+            val trimmed = callbackUriOrCode.trim()
+            val implicitToken = TrackerOAuthSupport.extractFragmentOrParam(trimmed, "access_token")
+                ?: trimmed.takeIf { config.clientSecret.isBlank() && !trimmed.contains("://") && trimmed.length > 40 }
             val accessToken = if (!implicitToken.isNullOrBlank()) {
                 implicitToken
             } else {
-                val code = extractFragmentOrParam(callbackUriOrCode, "code") ?: callbackUriOrCode.trim()
+                val code = TrackerOAuthSupport.extractAuthCode(trimmed) ?: trimmed
                 val payload = buildJsonObject {
                     put("grant_type", "authorization_code")
                     put("client_id", config.clientId)
@@ -99,7 +127,7 @@ class AniListTrackerClientAdapter @Inject constructor(
                 }.toString()
                 val obj = authClient.executeJsonObject(
                     Request.Builder()
-                        .url("https://anilist.co/api/v2/oauth/token")
+                        .url(oauthTokenUrl)
                         .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                         .header("Accept", "application/json")
                         .build(),
@@ -134,33 +162,42 @@ class AniListTrackerClientAdapter @Inject constructor(
     override suspend fun scrobble(event: MediaScrobbleEvent): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (!event.isCompleted) return@runCatching
-            val token = tokenStore.loadToken(provider)
-                ?: throw IllegalStateException("AniList account is not connected.")
-            val mediaId = resolveAniListMediaId(event.ids)
+            val token = requireToken()
+            val mediaId = resolveAniListMediaId(event.ids, isReading = false)
                 ?: throw IllegalArgumentException("Track lacks AniList or MAL ID.")
             val progress = if (event.type == VideoMediaType.MOVIE) 1 else event.episodeNumber.coerceAtLeast(1)
 
-            val payload = buildSaveProgressMutation(mediaId = mediaId, progress = progress)
-            authClient.executeJsonObject(
-                Request.Builder()
-                    .url(GRAPHQL_URL)
-                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                    .header("Authorization", "Bearer ${token.accessToken}")
-                    .header("Accept", "application/json")
-                    .build(),
-                json
-            ).getOrThrow()
+            postGraphql(token.accessToken, buildSaveProgressMutation(mediaId = mediaId, progress = progress))
+            Unit
+        }
+    }
+
+    override suspend fun scrobbleReading(event: ReadingScrobbleEvent): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!event.isCompleted) return@runCatching
+            val token = requireToken()
+            val mediaId = resolveAniListMediaId(event.ids, isReading = true)
+                ?: throw IllegalArgumentException("Reading lacks AniList or MAL ID.")
+            val chapterInt = floor(event.chapterNumber.toDouble()).toInt().coerceAtLeast(1)
+            val status = if (event.totalChapters != null && chapterInt >= event.totalChapters) {
+                "COMPLETED"
+            } else {
+                "CURRENT"
+            }
+            val payload = buildSaveReadingMutation(
+                mediaId = mediaId,
+                progress = chapterInt,
+                progressVolumes = event.volumeNumber,
+                status = status
+            )
+            postGraphql(token.accessToken, payload)
             Unit
         }
     }
 
     override suspend fun pullWatchedHistory(): Result<List<RemoteWatchedEntry>> = withContext(Dispatchers.IO) {
         runCatching {
-            val token = tokenStore.loadToken(provider)
-                ?: throw IllegalStateException("AniList account is not connected.")
-            val username = token.username ?: fetchViewer(token.accessToken).getOrNull()?.first
-                ?: throw IllegalStateException("Unable to determine AniList username.")
-
+            val (token, username) = requireUsername()
             val query = """
                 query (${'$'}userName: String) {
                   MediaListCollection(userName: ${'$'}userName, type: ANIME) {
@@ -175,29 +212,207 @@ class AniListTrackerClientAdapter @Inject constructor(
                   }
                 }
             """.trimIndent()
-            val payload = buildJsonObject {
+            val root = postGraphql(token.accessToken, buildJsonObject {
                 put("query", query)
                 putJsonObject("variables") { put("userName", username) }
-            }.toString()
-            val root = authClient.executeJsonObject(
-                Request.Builder()
-                    .url(GRAPHQL_URL)
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .header("Authorization", "Bearer ${token.accessToken}")
-                    .header("Accept", "application/json")
-                    .build(),
-                json
-            ).getOrThrow()
+            })
             parseWatchedCollection(root)
         }
     }
 
-    internal fun buildSaveProgressMutation(mediaId: Int, progress: Int): JsonObject {
+    override suspend fun pullReadingHistory(): Result<List<RemoteReadEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (token, username) = requireUsername()
+            val query = """
+                query (${'$'}userName: String) {
+                  MediaListCollection(userName: ${'$'}userName, type: MANGA) {
+                    lists {
+                      entries {
+                        progress
+                        progressVolumes
+                        score(format: POINT_10)
+                        updatedAt
+                        status
+                        media { id idMal format countryOfOrigin }
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val root = postGraphql(token.accessToken, buildJsonObject {
+                put("query", query)
+                putJsonObject("variables") { put("userName", username) }
+            })
+            parseReadingCollection(root)
+        }
+    }
+
+    override suspend fun pushReadingHistory(entries: List<RemoteReadEntry>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = requireToken()
+            var pushed = 0
+            for (entry in entries) {
+                val mediaId = resolveAniListMediaId(entry.ids, isReading = true) ?: continue
+                val payload = buildSaveReadingMutation(
+                    mediaId = mediaId,
+                    progress = entry.chaptersRead.toInt().coerceAtLeast(0),
+                    progressVolumes = entry.volumesRead,
+                    status = toAniListStatus(entry.status)
+                )
+                postGraphql(token.accessToken, payload)
+                pushed++
+            }
+            pushed
+        }
+    }
+
+    override suspend fun pullWatchlist(): Result<List<RemoteWatchlistEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (token, username) = requireUsername()
+            val query = """
+                query (${'$'}userName: String) {
+                  MediaListCollection(userName: ${'$'}userName, type: ANIME, status: PLANNING) {
+                    lists {
+                      entries {
+                        updatedAt
+                        media { id idMal format }
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val root = postGraphql(token.accessToken, buildJsonObject {
+                put("query", query)
+                putJsonObject("variables") { put("userName", username) }
+            })
+            val lists = root.objOrNull("data")?.objOrNull("MediaListCollection")?.arrOrNull("lists").orEmpty()
+            buildList {
+                for (listElem in lists) {
+                    val entries = (listElem as? JsonObject)?.arrOrNull("entries") ?: continue
+                    for (entryElem in entries) {
+                        val entry = entryElem as? JsonObject ?: continue
+                        val media = entry.objOrNull("media") ?: continue
+                        val alId = media.intOrNull("id")?.toString() ?: continue
+                        val malId = media.intOrNull("idMal")?.toString()
+                        val updatedAt = entry.longOrNull("updatedAt") ?: 0L
+                        val type = if (media.strOrNull("format").equals("MOVIE", true)) {
+                            VideoMediaType.MOVIE
+                        } else {
+                            VideoMediaType.ANIME
+                        }
+                        add(
+                            RemoteWatchlistEntry(
+                                ids = MediaExternalIds(anilist = alId, mal = malId),
+                                type = type,
+                                addedAtEpochSec = updatedAt
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun syncWatchlistItem(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        inWatchlist: Boolean
+    ): Result<Unit> = syncStatusInternal(ids, isReading = false, planned = inWatchlist)
+
+    override suspend fun syncReadingPlan(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        planned: Boolean
+    ): Result<Unit> = syncStatusInternal(ids, isReading = true, planned = planned)
+
+    override suspend fun pushRating(
+        type: VideoMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = pushRatingInternal(ids, isReading = false, ratingOutOfTen = ratingOutOfTen)
+
+    override suspend fun pushReadingRating(
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = pushRatingInternal(ids, isReading = true, ratingOutOfTen = ratingOutOfTen)
+
+    override suspend fun fetchPublicRatings(
+        type: VideoMediaType,
+        ids: MediaExternalIds
+    ): List<MediaProviderRating> =
+        if (type == VideoMediaType.ANIME) aniListMetadata.resolve(ids)?.providerRatings.orEmpty() else emptyList()
+
+    override suspend fun fetchPublicReadingRatings(
+        type: ReadingMediaType,
+        ids: MediaExternalIds
+    ): List<MediaProviderRating> =
+        aniListMetadata.resolveReading(ids)?.providerRatings.orEmpty()
+
+    private suspend fun syncStatusInternal(
+        ids: MediaExternalIds,
+        isReading: Boolean,
+        planned: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = requireToken()
+            val mediaId = resolveAniListMediaId(ids, isReading = isReading) ?: return@runCatching
+            val mutation = """
+                mutation SaveWatchlist(${'$'}mediaId: Int, ${'$'}status: MediaListStatus) {
+                  SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) { id }
+                }
+            """.trimIndent()
+            postGraphql(token.accessToken, buildJsonObject {
+                put("query", mutation)
+                putJsonObject("variables") {
+                    put("mediaId", mediaId)
+                    put("status", if (planned) "PLANNING" else "DROPPED")
+                }
+            })
+            Unit
+        }
+    }
+
+    private suspend fun pushRatingInternal(
+        ids: MediaExternalIds,
+        isReading: Boolean,
+        ratingOutOfTen: Int?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = requireToken()
+            val mediaId = resolveAniListMediaId(ids, isReading = isReading) ?: return@runCatching
+            val mutation = """
+                mutation SaveScore(${'$'}mediaId: Int, ${'$'}scoreRaw: Int) {
+                  SaveMediaListEntry(mediaId: ${'$'}mediaId, scoreRaw: ${'$'}scoreRaw) { id }
+                }
+            """.trimIndent()
+            val score100 = (ratingOutOfTen ?: 0).coerceIn(0, 10) * 10
+            postGraphql(token.accessToken, buildJsonObject {
+                put("query", mutation)
+                putJsonObject("variables") {
+                    put("mediaId", mediaId)
+                    put("scoreRaw", score100)
+                }
+            })
+            Unit
+        }
+    }
+
+    internal fun buildSaveProgressMutation(mediaId: Int, progress: Int): JsonObject =
+        buildSaveReadingMutation(mediaId = mediaId, progress = progress, progressVolumes = null, status = "CURRENT")
+
+    internal fun buildSaveReadingMutation(
+        mediaId: Int,
+        progress: Int,
+        progressVolumes: Int?,
+        status: String
+    ): JsonObject {
         val mutation = """
-            mutation SaveEntry(${'$'}mediaId: Int, ${'$'}progress: Int, ${'$'}status: MediaListStatus) {
-              SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress, status: ${'$'}status) {
+            mutation SaveEntry(${'$'}mediaId: Int, ${'$'}progress: Int, ${'$'}progressVolumes: Int, ${'$'}status: MediaListStatus) {
+              SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress, progressVolumes: ${'$'}progressVolumes, status: ${'$'}status) {
                 id
                 progress
+                progressVolumes
                 status
               }
             }
@@ -207,26 +422,27 @@ class AniListTrackerClientAdapter @Inject constructor(
             putJsonObject("variables") {
                 put("mediaId", mediaId)
                 put("progress", progress)
-                put("status", "CURRENT")
+                if (progressVolumes != null && progressVolumes > 0) {
+                    put("progressVolumes", progressVolumes)
+                }
+                put("status", status)
             }
         }
     }
 
     internal fun parseWatchedCollection(root: JsonObject): List<RemoteWatchedEntry> {
-        val lists = (((root["data"] as? JsonObject)
-            ?.get("MediaListCollection") as? JsonObject)
-            ?.get("lists") as? JsonArray).orEmpty()
+        val lists = root.objOrNull("data")?.objOrNull("MediaListCollection")?.arrOrNull("lists").orEmpty()
         val results = mutableListOf<RemoteWatchedEntry>()
         for (listElem in lists) {
-            val entries = (listElem as? JsonObject)?.get("entries") as? JsonArray ?: continue
+            val entries = (listElem as? JsonObject)?.arrOrNull("entries") ?: continue
             for (entryElem in entries) {
                 val entry = entryElem as? JsonObject ?: continue
-                val progress = (entry["progress"] as? JsonPrimitive)?.intOrNull ?: 0
+                val progress = entry.intOrNull("progress") ?: 0
                 if (progress <= 0) continue
-                val updatedAt = (entry["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
-                val media = entry["media"] as? JsonObject ?: continue
-                val alId = (media["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: continue
-                val malId = (media["idMal"] as? JsonPrimitive)?.intOrNull?.toString()
+                val updatedAt = entry.longOrNull("updatedAt") ?: 0L
+                val media = entry.objOrNull("media") ?: continue
+                val alId = media.intOrNull("id")?.toString() ?: continue
+                val malId = media.intOrNull("idMal")?.toString()
                 val type = if (media.strOrNull("format").equals("MOVIE", true)) {
                     VideoMediaType.MOVIE
                 } else {
@@ -251,142 +467,74 @@ class AniListTrackerClientAdapter @Inject constructor(
         return results
     }
 
-    override suspend fun pullWatchlist(): Result<List<RemoteWatchlistEntry>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val token = tokenStore.loadToken(provider)
-                ?: throw IllegalStateException("AniList account is not connected.")
-            val username = token.username ?: fetchViewer(token.accessToken).getOrNull()?.first
-                ?: throw IllegalStateException("Unable to determine AniList username.")
-
-            val query = """
-                query (${'$'}userName: String) {
-                  MediaListCollection(userName: ${'$'}userName, type: ANIME, status: PLANNING) {
-                    lists {
-                      entries {
-                        updatedAt
-                        media { id idMal format }
-                      }
-                    }
-                  }
+    internal fun parseReadingCollection(root: JsonObject): List<RemoteReadEntry> {
+        val lists = root.objOrNull("data")?.objOrNull("MediaListCollection")?.arrOrNull("lists").orEmpty()
+        val results = mutableListOf<RemoteReadEntry>()
+        for (listElem in lists) {
+            val entries = (listElem as? JsonObject)?.arrOrNull("entries") ?: continue
+            for (entryElem in entries) {
+                val entry = entryElem as? JsonObject ?: continue
+                val progress = entry.intOrNull("progress") ?: 0
+                val volumes = entry.intOrNull("progressVolumes")
+                val score = entry.intOrNull("score")
+                val updatedAt = entry.longOrNull("updatedAt") ?: 0L
+                val status = fromAniListStatus(entry.strOrNull("status"))
+                val media = entry.objOrNull("media") ?: continue
+                val alId = media.intOrNull("id")?.toString() ?: continue
+                val malId = media.intOrNull("idMal")?.toString()
+                val country = media.strOrNull("countryOfOrigin")
+                val format = media.strOrNull("format")
+                val type = when {
+                    format.equals("NOVEL", true) -> ReadingMediaType.LIGHT_NOVEL
+                    format.equals("ONE_SHOT", true) -> ReadingMediaType.ONESHOT
+                    country.equals("KR", true) -> ReadingMediaType.MANHWA
+                    country.equals("CN", true) || country.equals("TW", true) -> ReadingMediaType.MANHUA
+                    else -> ReadingMediaType.MANGA
                 }
-            """.trimIndent()
-            val payload = buildJsonObject {
-                put("query", query)
-                putJsonObject("variables") { put("userName", username) }
-            }.toString()
-            val root = authClient.executeJsonObject(
-                Request.Builder()
-                    .url(GRAPHQL_URL)
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .header("Authorization", "Bearer ${token.accessToken}")
-                    .header("Accept", "application/json")
-                    .build(),
-                json
-            ).getOrThrow()
-            val lists = (((root["data"] as? JsonObject)
-                ?.get("MediaListCollection") as? JsonObject)
-                ?.get("lists") as? JsonArray).orEmpty()
-            buildList {
-                for (listElem in lists) {
-                    val entries = (listElem as? JsonObject)?.get("entries") as? JsonArray ?: continue
-                    for (entryElem in entries) {
-                        val entry = entryElem as? JsonObject ?: continue
-                        val media = entry["media"] as? JsonObject ?: continue
-                        val alId = (media["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: continue
-                        val malId = (media["idMal"] as? JsonPrimitive)?.intOrNull?.toString()
-                        val updatedAt = (entry["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
-                        val type = if (media.strOrNull("format").equals("MOVIE", true)) {
-                            VideoMediaType.MOVIE
-                        } else {
-                            VideoMediaType.ANIME
-                        }
-                        add(
-                            RemoteWatchlistEntry(
-                                ids = MediaExternalIds(anilist = alId, mal = malId),
-                                type = type,
-                                addedAtEpochSec = updatedAt
-                            )
-                        )
-                    }
-                }
+                results += RemoteReadEntry(
+                    ids = MediaExternalIds(anilist = alId, mal = malId),
+                    type = type,
+                    chaptersRead = progress.toFloat(),
+                    volumesRead = volumes,
+                    status = status,
+                    scoreOutOfTen = score?.takeIf { it > 0 },
+                    updatedAtEpochSec = updatedAt
+                )
             }
         }
+        return results
     }
 
-    override suspend fun syncWatchlistItem(
-        type: VideoMediaType,
-        ids: MediaExternalIds,
-        inWatchlist: Boolean
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val token = tokenStore.loadToken(provider)
-                ?: throw IllegalStateException("AniList account is not connected.")
-            val mediaId = resolveAniListMediaId(ids) ?: return@runCatching
-            val mutation = """
-                mutation SaveWatchlist(${'$'}mediaId: Int, ${'$'}status: MediaListStatus) {
-                  SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) { id }
-                }
-            """.trimIndent()
-            val payload = buildJsonObject {
-                put("query", mutation)
-                putJsonObject("variables") {
-                    put("mediaId", mediaId)
-                    put("status", if (inWatchlist) "PLANNING" else "DROPPED")
-                }
-            }.toString()
-            authClient.executeJsonObject(
-                Request.Builder()
-                    .url(GRAPHQL_URL)
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .header("Authorization", "Bearer ${token.accessToken}")
-                    .header("Accept", "application/json")
-                    .build(),
-                json
-            ).getOrThrow()
-            Unit
-        }
-    }
-
-    override suspend fun pushRating(
-        type: VideoMediaType,
-        ids: MediaExternalIds,
-        ratingOutOfTen: Int?
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val token = tokenStore.loadToken(provider)
-                ?: throw IllegalStateException("AniList account is not connected.")
-            val mediaId = resolveAniListMediaId(ids) ?: return@runCatching
-            val mutation = """
-                mutation SaveScore(${'$'}mediaId: Int, ${'$'}scoreRaw: Int) {
-                  SaveMediaListEntry(mediaId: ${'$'}mediaId, scoreRaw: ${'$'}scoreRaw) { id }
-                }
-            """.trimIndent()
-            val score100 = (ratingOutOfTen ?: 0).coerceIn(0, 10) * 10
-            val payload = buildJsonObject {
-                put("query", mutation)
-                putJsonObject("variables") {
-                    put("mediaId", mediaId)
-                    put("scoreRaw", score100)
-                }
-            }.toString()
-            authClient.executeJsonObject(
-                Request.Builder()
-                    .url(GRAPHQL_URL)
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .header("Authorization", "Bearer ${token.accessToken}")
-                    .header("Accept", "application/json")
-                    .build(),
-                json
-            ).getOrThrow()
-            Unit
-        }
-    }
-
-    private fun resolveAniListMediaId(ids: MediaExternalIds): Int? {
+    private fun resolveAniListMediaId(ids: MediaExternalIds, isReading: Boolean): Int? {
         ids.anilist?.toIntOrNull()?.let { return it }
         val malOnly = MediaExternalIds(mal = ids.mal?.takeIf { it.isNotBlank() } ?: return null)
-        return aniListMetadata.resolve(malOnly)?.anilistId?.toIntOrNull()
+        return if (isReading) {
+            aniListMetadata.resolveReading(malOnly)?.ids?.anilist?.toIntOrNull()
+        } else {
+            aniListMetadata.resolve(malOnly)?.anilistId?.toIntOrNull()
+        }
     }
+
+    private suspend fun requireToken(): TrackerTokenBundle =
+        tokenStore.loadToken(provider) ?: throw IllegalStateException("AniList account is not connected.")
+
+    private suspend fun requireUsername(): Pair<TrackerTokenBundle, String> {
+        val token = requireToken()
+        val username = token.username ?: fetchViewer(token.accessToken).getOrNull()?.first
+            ?: throw IllegalStateException("Unable to determine AniList username.")
+        return token to username
+    }
+
+    private fun postGraphql(accessToken: String, payload: JsonObject): JsonObject =
+        authClient.executeJsonObject(
+            Request.Builder()
+                .url(graphqlUrl)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .header("Authorization", "Bearer $accessToken")
+                .header("Accept", "application/json")
+                .build(),
+            json
+        ).getOrThrow()
 
     private fun fetchViewer(accessToken: String): Result<Pair<String, String?>> {
         val payload = buildJsonObject {
@@ -394,24 +542,41 @@ class AniListTrackerClientAdapter @Inject constructor(
         }.toString()
         return authClient.executeJsonObject(
             Request.Builder()
-                .url(GRAPHQL_URL)
+                .url(graphqlUrl)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .header("Authorization", "Bearer $accessToken")
                 .header("Accept", "application/json")
                 .build(),
             json
         ).map { root ->
-            val viewer = (root["data"] as? JsonObject)?.get("Viewer") as? JsonObject
+            val viewer = root.objOrNull("data")?.objOrNull("Viewer")
             val name = viewer?.strOrNull("name") ?: "AniList User"
-            val avatar = (viewer?.get("avatar") as? JsonObject)?.strOrNull("large")
+            val avatar = viewer?.objOrNull("avatar")?.strOrNull("large")
             name to avatar
         }
     }
 
-    private fun extractFragmentOrParam(input: String, key: String): String? =
-        Regex("[?&#]$key=([^&#]+)").find(input)?.groupValues?.getOrNull(1)
+    private fun toAniListStatus(status: TrackerLibraryStatus): String = when (status) {
+        TrackerLibraryStatus.CURRENT -> "CURRENT"
+        TrackerLibraryStatus.COMPLETED -> "COMPLETED"
+        TrackerLibraryStatus.PAUSED -> "PAUSED"
+        TrackerLibraryStatus.DROPPED -> "DROPPED"
+        TrackerLibraryStatus.PLANNED -> "PLANNING"
+        TrackerLibraryStatus.REPEATING -> "REPEATING"
+    }
+
+    private fun fromAniListStatus(raw: String?): TrackerLibraryStatus = when (raw?.uppercase()) {
+        "COMPLETED" -> TrackerLibraryStatus.COMPLETED
+        "PAUSED" -> TrackerLibraryStatus.PAUSED
+        "DROPPED" -> TrackerLibraryStatus.DROPPED
+        "PLANNING" -> TrackerLibraryStatus.PLANNED
+        "REPEATING" -> TrackerLibraryStatus.REPEATING
+        else -> TrackerLibraryStatus.CURRENT
+    }
 
     private companion object {
-        const val GRAPHQL_URL = "https://graphql.anilist.co"
+        const val DEFAULT_GRAPHQL_URL = "https://graphql.anilist.co"
+        const val DEFAULT_OAUTH_AUTHORIZE_URL = "https://anilist.co/api/v2/oauth/authorize"
+        const val DEFAULT_OAUTH_TOKEN_URL = "https://anilist.co/api/v2/oauth/token"
     }
 }

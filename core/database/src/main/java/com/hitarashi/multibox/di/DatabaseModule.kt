@@ -17,6 +17,7 @@ import com.hitarashi.multibox.data.database.MultiboxDatabase
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.SearchHistoryDao
 import com.hitarashi.multibox.data.database.TransitionDao
+import com.hitarashi.multibox.data.database.ReadingDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -105,4 +106,9 @@ object DatabaseModule {
     @Provides
     fun provideMediaCatalogDao(database: MultiboxDatabase): MediaCatalogDao =
         database.mediaCatalogDao()
+
+    @Singleton
+    @Provides
+    fun provideReadingDao(database: MultiboxDatabase): ReadingDao =
+        database.readingDao()
 }

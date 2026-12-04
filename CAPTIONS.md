@@ -133,7 +133,7 @@ Used in `READINGS` (`readings`) Telegram channels for any reading material: Mang
 | `edition` | No | String (e.g. `"Tankobon"`, `"Omnibus"`, `"Kanzenban"`, `"Master Edition"`, `"Uncensored"`) | Separates distinct editions alongside `color` without duplicate series rows. |
 | `layout` | No | `"auto"` *(default)*, `"single"`, `"double"` | Spread preference hint for paged readers (double-page spread pairing vs single page). |
 | `pages` | No | Integer page count | Allows instant page count display in chapter/volume lists before opening the archive. |
-| `title` | No | String | Optional chapter/volume/arc subtitle (e.g. `"Romance Dawn"`, `"Court of Owls"`). |
+| `title` | No | String | Optional chapter/volume/arc subtitle fallback (e.g. `"Romance Dawn"`, `"Court of Owls"`). Not needed for series names (resolved from metadata APIs); MultiBox prioritizes API titles first and uses this only as a fallback. |
 | `extra` | Extras Only | `{"cat": "<category>", "name": "<title>", "id": "<slug>"}` | Marks standalone bonus items (`"omake"`, `"bonus"`, `"artbook"`, `"illustration"`, `"cover_gallery"`, `"afterword"`, `"oneshot"`, `"other"`). |
 
 #### Default Reading Direction (`dir`) by `type`
@@ -176,7 +176,7 @@ Used in `READINGS` (`readings`) Telegram channels for any reading material: Mang
 
 ### Primary Packaging Standard for Readings
 - **Primary format:** **`.cbz`** (ZIP archive created in **Store / `ZIP_STORED` uncompressed mode**, because `.webp`/`.jpg`/`.png` images are already compressed). Storing entries uncompressed puts the ZIP Central Directory at the end of the file with fixed per-page byte offsets so MultiBox can seek & stream any page over TDLib (`requestFileStream`) immediately without downloading the entire volume first.
-- **Internal ordering:** Flatten pages inside the `.cbz` using zero-padded sortable names (`0001.webp`, `0002.webp`, …) and optionally include `ComicInfo.xml` at the archive root.
+- **Internal ordering:** Flatten pages inside the `.cbz` using zero-padded sortable names (`0001.webp`, `0002.webp`, …) and optionally include `Info.xml` at the archive root.
 - **Novels / fallback archives:** **`.epub`** for reflowable light novels/books (`"dir":"reflow"`); **`.cbr`**, **`.cb7`**, **`.cbt`**, and **`.pdf`** accepted as download-first fallbacks when an uncompressed `.cbz` is unavailable.
 
 ---
