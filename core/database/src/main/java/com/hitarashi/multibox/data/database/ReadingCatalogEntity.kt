@@ -84,6 +84,8 @@ data class ReadingSeriesEntity(
     val providerRatingsJson: String = "",
     @ColumnInfo(name = "artwork_options_json")
     val artworkOptionsJson: String = "",
+    @ColumnInfo(name = "chapter_titles_json", defaultValue = "{}")
+    val chapterTitlesJson: String = "{}",
     @ColumnInfo(name = "recommended_direction")
     val recommendedDirection: String = "rtl",
     @ColumnInfo(name = "user_direction_override")
@@ -94,6 +96,8 @@ data class ReadingSeriesEntity(
     val isFavorite: Boolean = false,
     @ColumnInfo(name = "user_rating")
     val userRating: Int? = null,
+    @ColumnInfo(name = "metadata_fetched_at", defaultValue = "0")
+    val metadataFetchedAt: Long = 0L,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = System.currentTimeMillis()
 )

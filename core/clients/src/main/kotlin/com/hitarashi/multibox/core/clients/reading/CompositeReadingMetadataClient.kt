@@ -29,8 +29,30 @@ class CompositeReadingMetadataClient @Inject constructor(
     private val kitsuAdapter: KitsuReadingMetadataAdapter,
     private val openLibraryAdapter: OpenLibraryMetadataAdapter,
     private val comicVineAdapter: ComicVineMetadataAdapter,
-    private val metronAdapter: MetronMetadataAdapter
+    private val metronAdapter: MetronMetadataAdapter,
+    private val wikipediaChaptersAdapter: WikipediaReadingChaptersAdapter?
 ) : ReadingMetadataClient {
+
+    constructor(
+        aniListAdapter: AniListMetadataAdapter,
+        mangaDexAdapter: MangaDexMetadataAdapter,
+        mangaUpdatesAdapter: MangaUpdatesMetadataAdapter,
+        jikanAdapter: JikanReadingMetadataAdapter,
+        kitsuAdapter: KitsuReadingMetadataAdapter,
+        openLibraryAdapter: OpenLibraryMetadataAdapter,
+        comicVineAdapter: ComicVineMetadataAdapter,
+        metronAdapter: MetronMetadataAdapter
+    ) : this(
+        aniListAdapter = aniListAdapter,
+        mangaDexAdapter = mangaDexAdapter,
+        mangaUpdatesAdapter = mangaUpdatesAdapter,
+        jikanAdapter = jikanAdapter,
+        kitsuAdapter = kitsuAdapter,
+        openLibraryAdapter = openLibraryAdapter,
+        comicVineAdapter = comicVineAdapter,
+        metronAdapter = metronAdapter,
+        wikipediaChaptersAdapter = null
+    )
 
     override suspend fun resolveReading(
         type: ReadingMediaType,
@@ -115,7 +137,7 @@ class CompositeReadingMetadataClient @Inject constructor(
         }
         val kitsuDef = async {
             if (!bridgedIds.kitsu.isNullOrBlank() || !effectiveHint.isNullOrBlank()) {
-                withTimeoutOrNull(4_500L) { kitsuAdapter.resolve(bridgedIds, effectiveHint) }
+                withTimeoutOrNull(8_500L) { kitsuAdapter.resolve(bridgedIds, effectiveHint) }
             } else {
                 null
             }
@@ -135,7 +157,8 @@ class CompositeReadingMetadataClient @Inject constructor(
             muDef.await(),
             kitsuDef.await()
         )
-        mergeReadingMetadata(bridgedIds, candidates)
+        val merged = mergeReadingMetadata(bridgedIds, candidates) ?: return@coroutineScope null
+        enrichMissingChapterTitlesFromWikipedia(merged, titleHint)
     }
 
     private suspend fun resolveComic(
@@ -148,7 +171,36 @@ class CompositeReadingMetadataClient @Inject constructor(
             if (!ids.mu.isNullOrBlank()) withTimeoutOrNull(4_500L) { mangaUpdatesAdapter.resolve(ids, titleHint) }
             else null
         }
-        mergeReadingMetadata(ids, listOfNotNull(cvDef.await(), metronDef.await(), muDef.await()))
+        val merged = mergeReadingMetadata(ids, listOfNotNull(cvDef.await(), metronDef.await(), muDef.await()))
+            ?: return@coroutineScope null
+        enrichMissingChapterTitlesFromWikipedia(merged, titleHint)
+    }
+
+    private suspend fun enrichMissingChapterTitlesFromWikipedia(
+        merged: ResolvedReadingMetadata,
+        titleHint: String?
+    ): ResolvedReadingMetadata {
+        val adapter = wikipediaChaptersAdapter ?: return merged
+        val expected = merged.chaptersCount ?: 0
+        val currentSize = merged.chapterTitles.size
+        val needsFallback = currentSize == 0 || (expected > 0 && currentSize * 5 < expected * 4)
+        if (!needsFallback) return merged
+
+        val wikiTitles = withTimeoutOrNull(6_000L) {
+            val candidates = buildList {
+                add(merged.title)
+                titleHint?.takeIf { it.isNotBlank() }?.let(::add)
+                addAll(merged.alternativeTitles.take(3))
+            }
+            adapter.fetchChapterTitles(candidates)
+        }.orEmpty()
+        if (wikiTitles.isEmpty()) return merged
+
+        val combined = LinkedHashMap(merged.chapterTitles)
+        for ((k, v) in wikiTitles) {
+            if (v.isNotBlank()) combined.putIfAbsent(k, v)
+        }
+        return merged.copy(chapterTitles = combined)
     }
 
     private suspend fun resolveNovel(

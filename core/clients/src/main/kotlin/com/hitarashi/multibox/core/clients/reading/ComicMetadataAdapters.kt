@@ -183,7 +183,8 @@ class ComicVineMetadataAdapter internal constructor(
             json
         ).getOrNull() ?: return null
         val res = root.objOrNull("results") ?: return null
-        return parseVolumeObject(res, ids)
+        val chapterTitles = fetchVolumeIssueTitles(apiKey, volumeId)
+        return parseVolumeObject(res, ids, chapterTitles)
     }
 
     fun search(query: String): List<ReadingSearchHit> {
@@ -223,7 +224,8 @@ class ComicVineMetadataAdapter internal constructor(
 
     internal fun parseVolumeObject(
         res: JsonObject,
-        fallbackIds: MediaExternalIds
+        fallbackIds: MediaExternalIds,
+        chapterTitles: Map<String, String> = emptyMap()
     ): ResolvedReadingMetadata? {
         val id = (res.intOrNull("id")?.toString() ?: res.strOrNull("id")) ?: return null
         val title = res.strOrNull("name") ?: return null
@@ -246,8 +248,37 @@ class ComicVineMetadataAdapter internal constructor(
             ids = fallbackIds.copy(cv = id),
             artworkOptions = cover?.let {
                 listOf(MediaArtworkOption(MediaArtworkKind.POSTER, "ComicVine", it))
-            }.orEmpty()
+            }.orEmpty(),
+            chapterTitles = chapterTitles
         )
+    }
+
+    private fun fetchVolumeIssueTitles(apiKey: String, volumeId: String): Map<String, String> {
+        val url = "$baseApiUrl/issues/".toHttpUrl().newBuilder()
+            .addQueryParameter("api_key", apiKey)
+            .addQueryParameter("format", "json")
+            .addQueryParameter("filter", "volume:$volumeId")
+            .addQueryParameter("field_list", "issue_number,name")
+            .addQueryParameter("sort", "issue_number:asc")
+            .addQueryParameter("limit", "100")
+            .build()
+        val root = okHttpClient.executeJsonObject(
+            Request.Builder()
+                .url(url)
+                .header("User-Agent", TRACKER_USER_AGENT)
+                .header("Accept", "application/json")
+                .get()
+                .build(),
+            json
+        ).getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        root.arrOrNull("results").orEmpty().forEach { elem ->
+            val obj = elem as? JsonObject ?: return@forEach
+            val num = obj.strOrNull("issue_number")?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val name = obj.strOrNull("name")?.trim()?.takeIf { it.isNotBlank() } ?: return@forEach
+            out.putIfAbsent(num, name)
+        }
+        return out
     }
 }
 
@@ -291,7 +322,8 @@ class MetronMetadataAdapter internal constructor(
                 .build(),
             json
         ).getOrNull() ?: return null
-        return parseSeriesObject(obj, ids)
+        val chapterTitles = fetchSeriesIssueTitles(seriesId, basicAuth)
+        return parseSeriesObject(obj, ids, chapterTitles)
     }
 
     fun search(query: String): List<ReadingSearchHit> {
@@ -330,7 +362,8 @@ class MetronMetadataAdapter internal constructor(
 
     internal fun parseSeriesObject(
         obj: JsonObject,
-        fallbackIds: MediaExternalIds
+        fallbackIds: MediaExternalIds,
+        chapterTitles: Map<String, String> = emptyMap()
     ): ResolvedReadingMetadata? {
         val id = (obj.intOrNull("id")?.toString() ?: obj.strOrNull("id")) ?: return null
         val title = obj.strOrNull("name") ?: obj.strOrNull("series") ?: return null
@@ -348,7 +381,31 @@ class MetronMetadataAdapter internal constructor(
             genres = genres.distinct(),
             chaptersCount = obj.intOrNull("issue_count"),
             recommendedDirection = ReadingDirection.LTR,
-            ids = fallbackIds.copy(metron = id, cv = fallbackIds.cv ?: cvId)
+            ids = fallbackIds.copy(metron = id, cv = fallbackIds.cv ?: cvId),
+            chapterTitles = chapterTitles
         )
+    }
+
+    private fun fetchSeriesIssueTitles(seriesId: Int, basicAuth: String): Map<String, String> {
+        val root = okHttpClient.executeJsonObject(
+            Request.Builder()
+                .url("$baseApiUrl/series/$seriesId/issue_list/")
+                .header("Authorization", basicAuth)
+                .header("User-Agent", TRACKER_USER_AGENT)
+                .header("Accept", "application/json")
+                .get()
+                .build(),
+            json
+        ).getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        root.arrOrNull("results").orEmpty().forEach { elem ->
+            val obj = elem as? JsonObject ?: return@forEach
+            val num = obj.strOrNull("number")?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val name = obj.strOrNull("issue_name")?.trim()?.takeIf { it.isNotBlank() }
+                ?: obj.strOrNull("name")?.trim()?.takeIf { it.isNotBlank() }
+                ?: return@forEach
+            out.putIfAbsent(num, name)
+        }
+        return out
     }
 }

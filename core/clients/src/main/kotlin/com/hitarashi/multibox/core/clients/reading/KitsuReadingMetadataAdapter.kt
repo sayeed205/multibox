@@ -50,7 +50,8 @@ class KitsuReadingMetadataAdapter internal constructor(
                 json
             ).getOrNull() ?: return null
             val data = root.objOrNull("data") ?: return null
-            return parseKitsuManga(data, ids)
+            val chapterTitles = fetchChapterTitles(kitsuId)
+            return parseKitsuManga(data, ids, chapterTitles)
         }
         val cleanHint = titleHint?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val first = search(cleanHint).firstOrNull() ?: return null
@@ -92,7 +93,11 @@ class KitsuReadingMetadataAdapter internal constructor(
         }
     }
 
-    internal fun parseKitsuManga(obj: JsonObject, fallbackIds: MediaExternalIds): ResolvedReadingMetadata? {
+    internal fun parseKitsuManga(
+        obj: JsonObject,
+        fallbackIds: MediaExternalIds,
+        chapterTitles: Map<String, String> = emptyMap()
+    ): ResolvedReadingMetadata? {
         val kitsuId = obj.strOrNull("id") ?: return null
         val attr = obj.objOrNull("attributes") ?: return null
         val titles = attr.objOrNull("titles")
@@ -140,8 +145,55 @@ class KitsuReadingMetadataAdapter internal constructor(
             rating = avgRating,
             ids = fallbackIds.copy(kitsu = kitsuId),
             providerRatings = ratings,
-            artworkOptions = artworks
+            artworkOptions = artworks,
+            chapterTitles = chapterTitles
         )
+    }
+
+    internal fun fetchChapterTitles(kitsuId: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        var offset = 0
+        val limit = 20
+        for (page in 0 until 45) {
+            val url = "$baseApiUrl/manga/$kitsuId/chapters".toHttpUrl().newBuilder()
+                .addQueryParameter("page[limit]", limit.toString())
+                .addQueryParameter("page[offset]", offset.toString())
+                .addQueryParameter("sort", "number")
+                .build()
+            val root = okHttpClient.executeJsonObject(
+                Request.Builder()
+                    .url(url)
+                    .header("User-Agent", TRACKER_USER_AGENT)
+                    .header("Accept", "application/vnd.api+json")
+                    .get()
+                    .build(),
+                json
+            ).getOrNull() ?: break
+            val items = root.arrOrNull("data").orEmpty()
+            if (items.isEmpty()) break
+            var pageAdded = 0
+            for (elem in items) {
+                val attr = (elem as? JsonObject)?.objOrNull("attributes") ?: continue
+                val num = attr.intOrNull("number")?.toString()
+                    ?: attr.strOrNull("number")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: continue
+                val titlesObj = attr.objOrNull("titles")
+                val chTitle = (attr.strOrNull("canonicalTitle")
+                    ?: titlesObj?.strOrNull("en_us")
+                    ?: titlesObj?.strOrNull("en")
+                    ?: titlesObj?.strOrNull("en_jp"))
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: continue
+                if (result.putIfAbsent(num, chTitle) == null) pageAdded++
+            }
+            // Kitsu either populates chapter titles consistently or omits them across the whole series.
+            if (page == 0 && pageAdded == 0) break
+            val totalCount = root.objOrNull("meta")?.intOrNull("count") ?: Int.MAX_VALUE
+            offset += items.size
+            if (items.size < limit || offset >= totalCount) break
+        }
+        return result
     }
 
     private companion object {

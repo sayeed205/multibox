@@ -10,6 +10,7 @@ import com.hitarashi.multibox.core.clients.reading.MangaDexMetadataAdapter
 import com.hitarashi.multibox.core.clients.reading.MangaUpdatesMetadataAdapter
 import com.hitarashi.multibox.core.clients.reading.MetronMetadataAdapter
 import com.hitarashi.multibox.core.clients.reading.OpenLibraryMetadataAdapter
+import com.hitarashi.multibox.core.clients.reading.WikipediaReadingChaptersAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.ReadingDirection
 import com.hitarashi.multibox.core.model.media.ReadingMediaType
@@ -236,6 +237,16 @@ class ReadingMetadataClientsTest {
                 }
             """.trimIndent()
         }
+        routes["/cv/issues/?api_key=cv-secret&format=json&filter=volume%3A2127&field_list=issue_number%2Cname&sort=issue_number%3Aasc&limit=100"] = { _ ->
+            200 to """
+                {
+                  "results": [
+                    { "issue_number": "1", "name": "At Midnight, All the Agents..." },
+                    { "issue_number": "2", "name": "Absent Friends" }
+                  ]
+                }
+            """.trimIndent()
+        }
         routes["/metron/series/42/"] = { auth ->
             if (!auth.startsWith("Basic ")) 401 to "{}"
             else 200 to """
@@ -247,6 +258,17 @@ class ReadingMetadataClientsTest {
                   "cv_id": 2127,
                   "publisher": { "name": "DC Comics" },
                   "genres": [{ "name": "Superhero" }]
+                }
+            """.trimIndent()
+        }
+        routes["/metron/series/42/issue_list/"] = { auth ->
+            if (!auth.startsWith("Basic ")) 401 to "{}"
+            else 200 to """
+                {
+                  "results": [
+                    { "number": "2", "issue_name": "Should Not Override CV" },
+                    { "number": "3", "issue_name": "The Judge of All the Earth" }
+                  ]
                 }
             """.trimIndent()
         }
@@ -278,5 +300,158 @@ class ReadingMetadataClientsTest {
         assertThat(comic.chaptersCount).isEqualTo(12)
         assertThat(comic.publishers).containsExactly("DC Comics")
         assertThat(comic.genres).contains("Superhero")
+        assertThat(comic.chapterTitles).containsEntry("1", "At Midnight, All the Agents...")
+        assertThat(comic.chapterTitles).containsEntry("2", "Absent Friends")
+        assertThat(comic.chapterTitles).containsEntry("3", "The Judge of All the Earth")
+    }
+
+    @Test
+    fun `KitsuReadingMetadataAdapter fetches paginated chapter titles and stops early when null`() = runTest {
+        routes["/kitsu/manga/706"] = { _ ->
+            200 to """
+                {
+                  "data": {
+                    "id": "706",
+                    "attributes": {
+                      "canonicalTitle": "Bleach",
+                      "chapterCount": 3
+                    }
+                  }
+                }
+            """.trimIndent()
+        }
+        routes["/kitsu/manga/706/chapters?page%5Blimit%5D=20&page%5Boffset%5D=0&sort=number"] = { _ ->
+            200 to """
+                {
+                  "meta": { "count": 3 },
+                  "data": [
+                    { "attributes": { "number": 1, "canonicalTitle": "Death & Strawberry" } },
+                    { "attributes": { "number": 2, "titles": { "en": "Starter" } } },
+                    { "attributes": { "number": 3, "titles": { "en_us": "Head-Hittin'" } } }
+                  ]
+                }
+            """.trimIndent()
+        }
+
+        var page1Requested = false
+        routes["/kitsu/manga/999"] = { _ ->
+            200 to """
+                {
+                  "data": {
+                    "id": "999",
+                    "attributes": {
+                      "canonicalTitle": "Null Chapters Series",
+                      "chapterCount": 50
+                    }
+                  }
+                }
+            """.trimIndent()
+        }
+        // Valid JSON for 20 null-title items on page 0
+        val nullItemsJson = (1..20).joinToString(",") { n ->
+            """{ "attributes": { "number": $n, "canonicalTitle": null, "titles": {} } }"""
+        }
+        routes["/kitsu/manga/999/chapters?page%5Blimit%5D=20&page%5Boffset%5D=0&sort=number"] = { _ ->
+            200 to """{ "meta": { "count": 50 }, "data": [$nullItemsJson] }"""
+        }
+        routes["/kitsu/manga/999/chapters?page%5Blimit%5D=20&page%5Boffset%5D=20&sort=number"] = { _ ->
+            page1Requested = true
+            200 to """{ "meta": { "count": 50 }, "data": [] }"""
+        }
+
+        val kitsu = KitsuReadingMetadataAdapter(okHttp, json, "$baseUrl/kitsu")
+        val bleach = kitsu.resolve(MediaExternalIds(kitsu = "706"))!!
+        assertThat(bleach.chapterTitles).containsExactly(
+            "1", "Death & Strawberry",
+            "2", "Starter",
+            "3", "Head-Hittin'"
+        ).inOrder()
+
+        val empty = kitsu.resolve(MediaExternalIds(kitsu = "999"))!!
+        assertThat(empty.chapterTitles).isEmpty()
+        assertThat(page1Requested).isFalse()
+    }
+
+    @Test
+    fun `CompositeReadingMetadataClient falls back to Wikipedia when licensed chapters are missing`() = runTest {
+        routes["/md/manga/dm-1"] = { _ ->
+            200 to """
+                {
+                  "data": {
+                    "id": "dm-1",
+                    "attributes": {
+                      "title": { "en": "Demon Slayer: Kimetsu no Yaiba" },
+                      "lastChapter": "5"
+                    }
+                  }
+                }
+            """.trimIndent()
+        }
+        routes["/md/manga/dm-1/feed"] = { _ ->
+            200 to """
+                {
+                  "data": [
+                    { "attributes": { "chapter": "2", "title": "The Stranger", "translatedLanguage": "en", "pages": 21 } }
+                  ]
+                }
+            """.trimIndent()
+        }
+        routes["/wiki?action=query&list=search&srsearch=List%20of%20Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba%20chapters&srlimit=6&format=json"] = { _ ->
+            200 to """
+                {
+                  "query": {
+                    "search": [
+                      { "title": "List of Demon Slayer: Kimetsu no Yaiba chapters" }
+                    ]
+                  }
+                }
+            """.trimIndent()
+        }
+        val wikiHtml = """
+            <div class="mw-parser-output">
+              <ol>
+                <li>"Cruelty &amp; Snow" (残酷)<sup>[1]</sup></li>
+                <li>"Wikipedia Stranger Should Not Overwrite"</li>
+                <li>"To Return By Dawn Without Fail"</li>
+              </ol>
+              <ul>
+                <li>4. "Tanjiro&#39;s Journal, Part 1"</li>
+                <li>5. "Tomioka Giyuu&#39;s Crow"</li>
+              </ul>
+              <div class="reflist">
+                <ol class="references">
+                  <li>"Citation Reference Title Should Be Ignored"</li>
+                </ol>
+              </div>
+            </div>
+        """.trimIndent()
+        val escapedHtml = wikiHtml.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+        routes["/wiki?action=parse&page=List%20of%20Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba%20chapters&prop=text&redirects=1&format=json"] = { _ ->
+            200 to """{ "parse": { "text": { "*": "$escapedHtml" } } }"""
+        }
+
+        val composite = CompositeReadingMetadataClient(
+            aniListAdapter = AniListMetadataAdapter(okHttp, json, "$baseUrl/anilist"),
+            mangaDexAdapter = MangaDexMetadataAdapter(okHttp, json, "$baseUrl/md", "$baseUrl/uploads"),
+            mangaUpdatesAdapter = MangaUpdatesMetadataAdapter(okHttp, json, "$baseUrl/mu"),
+            jikanAdapter = JikanReadingMetadataAdapter(okHttp, json, "$baseUrl/jikan"),
+            kitsuAdapter = KitsuReadingMetadataAdapter(okHttp, json, "$baseUrl/kitsu"),
+            openLibraryAdapter = OpenLibraryMetadataAdapter(okHttp, json, "$baseUrl/ol", "$baseUrl/ol-covers"),
+            comicVineAdapter = ComicVineMetadataAdapter(okHttp, json, ComicVineApiKeyProvider { "" }, "$baseUrl/cv"),
+            metronAdapter = MetronMetadataAdapter(okHttp, json, MetronCredentialsProvider { MetronCredentials() }, "$baseUrl/metron"),
+            wikipediaChaptersAdapter = WikipediaReadingChaptersAdapter(okHttp, json, "$baseUrl/wiki")
+        )
+
+        val resolved = composite.resolveReading(
+            ReadingMediaType.MANGA,
+            MediaExternalIds(md = "dm-1"),
+            titleHint = "Demon Slayer: Kimetsu no Yaiba"
+        ).getOrThrow()!!
+
+        assertThat(resolved.chapterTitles).containsEntry("1", "Cruelty & Snow")
+        assertThat(resolved.chapterTitles).containsEntry("2", "The Stranger")
+        assertThat(resolved.chapterTitles).containsEntry("3", "To Return By Dawn Without Fail")
+        assertThat(resolved.chapterTitles).containsEntry("4", "Tanjiro's Journal, Part 1")
+        assertThat(resolved.chapterTitles).containsEntry("5", "Tomioka Giyuu's Crow")
     }
 }
