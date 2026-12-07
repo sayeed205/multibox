@@ -82,7 +82,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bedtime
@@ -1127,28 +1126,18 @@ fun MediaPermissionPage(
                         icon = Icons.Rounded.Movie,
                         title = stringResource(R.string.setup_media_video_title),
                         subtitle = stringResource(R.string.setup_media_video_subtitle),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(
+                            topStart = 6.dp,
+                            topEnd = 6.dp,
+                            bottomStart = 24.dp,
+                            bottomEnd = 24.dp
+                        ),
                         granted = videoGranted,
                         blocked = videoBlocked,
                         onClick = if (videoGranted) null else ({
                             val perm = if (isTiramisuOrAbove) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
                             requestMissingPermissions(listOf(perm))
                         })
-                    )
-
-                    SetupFeatureCardRow(
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = stringResource(R.string.setup_media_readings_title),
-                        subtitle = stringResource(R.string.setup_media_readings_subtitle),
-                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        badgeText = stringResource(R.string.setup_media_row_folder_later),
-                        shape = RoundedCornerShape(
-                            topStart = 6.dp,
-                            topEnd = 6.dp,
-                            bottomStart = 24.dp,
-                            bottomEnd = 24.dp
-                        )
                     )
                 }
 

@@ -3,6 +3,7 @@ package com.hitarashi.multibox.presentation.screens
 import com.hitarashi.multibox.ui.theme.withInterfaceFont
 
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
+import com.hitarashi.multibox.presentation.components.TelegramBackfillStatusBanner
 import com.hitarashi.multibox.presentation.navigation.navigateSafely
 import com.hitarashi.multibox.presentation.navigation.navigateSafelyReplacing
 
@@ -406,6 +407,11 @@ fun HomeScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
+                item(key = "telegram_backfill_banner") {
+                    TelegramBackfillStatusBanner(
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
                 if (yourMixSongs.isEmpty()) {
                     item(
                         key = "your_mix_placeholder",

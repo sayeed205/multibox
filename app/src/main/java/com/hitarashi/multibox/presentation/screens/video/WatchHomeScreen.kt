@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.hitarashi.multibox.presentation.components.TelegramBackfillStatusBanner
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -144,6 +146,13 @@ fun WatchHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
                     if (uiState.spaceTitles.isEmpty()) {
+                        item(key = "telegram_backfill_banner_empty") {
+                            TelegramBackfillStatusBanner(
+                                modifier = Modifier
+                                    .statusBarsPadding()
+                                    .padding(top = 72.dp, start = 16.dp, end = 16.dp)
+                            )
+                        }
                         item(key = "empty_space") {
                             EpisodicOnboardingCard(
                                 experience = experience,
@@ -153,7 +162,7 @@ fun WatchHomeScreen(
                                 onOpenTelegramCatalog = onOpenTelegramCatalog,
                                 onOpenAccounts = onOpenAccounts,
                                 modifier = Modifier
-                                    .padding(top = 112.dp)
+                                    .padding(top = 12.dp)
                                     .padding(horizontal = 16.dp)
                             )
                         }
@@ -172,6 +181,12 @@ fun WatchHomeScreen(
                                     }
                                 },
                                 onDetailsClick = { onOpenTitleDetail(it.title.titleKey) }
+                            )
+                        }
+
+                        item(key = "telegram_backfill_banner") {
+                            TelegramBackfillStatusBanner(
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
 

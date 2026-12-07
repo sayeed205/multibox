@@ -163,14 +163,11 @@
     <string name="setup_media_audio_subtitle">Local songs, albums &amp; tags</string>
     <string name="setup_media_video_title">Movies &amp; Shows</string>
     <string name="setup_media_video_subtitle">Videos &amp; offline episodes</string>
-    <string name="setup_media_readings_title">Readings</string>
-    <string name="setup_media_readings_subtitle">Manga, comics, novels &amp; CBZ</string>
     <string name="setup_media_allow_cta">Allow Audio &amp; Video</string>
     <string name="setup_media_open_settings">Open Settings</string>
     <string name="setup_media_all_allowed">Audio &amp; Video Allowed</string>
     <string name="setup_media_row_allow">Allow</string>
     <string name="setup_media_row_allowed">Allowed</string>
-    <string name="setup_media_row_folder_later">Folder later</string>
     <string name="setup_media_rationale_hint">Audio and video access are required to index your local files. Tap Allow to try again.</string>
     <string name="setup_media_blocked_hint">Media access was disabled in Android permissions. Open App Settings to turn it on.</string>
     <string name="setup_permission_granted">Permission Granted</string>

@@ -117,6 +117,7 @@ import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
 import com.hitarashi.multibox.core.clients.TrackerAuthMethod
 import com.hitarashi.multibox.presentation.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
+import com.hitarashi.multibox.presentation.components.TelegramBackfillStatusBanner
 import com.hitarashi.multibox.presentation.components.TelegramBotPickerContent
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import com.hitarashi.multibox.presentation.viewmodel.AccountsViewModel
@@ -287,6 +288,10 @@ fun AccountsScreen(
                     },
                     onOpenCatalog = onOpenTelegramCatalog
                 )
+            }
+
+            item(key = "telegram_backfill_banner") {
+                TelegramBackfillStatusBanner()
             }
 
             if (uiState.connectedAccounts.isNotEmpty()) {
