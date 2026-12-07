@@ -152,6 +152,9 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private val pendingVideoPosts = mutableListOf<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>()
     private val pendingReadingsPosts = mutableListOf<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>()
     private val pendingMusicPosts = mutableMapOf<Long, MutableList<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>>()
+    private var isVideoDebounceSyncing = false
+    private var isReadingsDebounceSyncing = false
+    private val syncingMusicChats = mutableSetOf<Long>()
 
     /**
      * Marks the app as foregrounded, enabling live Telegram upload listening and triggering an
@@ -278,7 +281,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                         purpose?.isMusicCatalog == true ->
                             appleCatalogRepository.applyChannelMutation(event.mutation)
                         purpose == TelegramChannelPurpose.READINGS ->
-                            readingsRepository?.syncAssignedReadingChannels()
+                            readingsRepository?.applyChannelMutation(event.mutation)
                         purpose != null ->
                             videoCatalogRepository.applyChannelMutation(event.mutation)
                     }
@@ -295,45 +298,106 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         message: TelegramIncomingChannelMessage
     ) {
         debounceMutex.withLock {
-            if (channel.purpose.isMusicCatalog) {
-                pendingMusicPosts.getOrPut(channel.chatId) { mutableListOf() }.add(channel to message)
-                debouncedMusicSyncJobs[channel.chatId]?.cancel()
-                debouncedMusicSyncJobs[channel.chatId] = scope.launch {
-                    delay(FOREGROUND_LIVE_DEBOUNCE_MS)
-                    val drained = debounceMutex.withLock {
-                        pendingMusicPosts.remove(channel.chatId).orEmpty()
-                    }
-                    syncMusicChat(channel.chatId, channel.title)
-                    emitCoalescedLiveEvents(drained)
+            when {
+                channel.purpose.isMusicCatalog -> {
+                    val chatId = channel.chatId
+                    pendingMusicPosts.getOrPut(chatId) { mutableListOf() }.add(channel to message)
+                    if (chatId in syncingMusicChats) return@withLock
+                    debouncedMusicSyncJobs[chatId]?.cancel()
+                    debouncedMusicSyncJobs[chatId] = launchDebouncedSyncLoop(
+                        scope = scope,
+                        drainPending = { pendingMusicPosts.remove(chatId).orEmpty() },
+                        hasPending = { !pendingMusicPosts[chatId].isNullOrEmpty() },
+                        setSyncing = { syncing ->
+                            if (syncing) syncingMusicChats += chatId else syncingMusicChats.remove(chatId)
+                        },
+                        clearJob = {
+                            pendingMusicPosts.remove(chatId)
+                            debouncedMusicSyncJobs.remove(chatId)
+                        },
+                        runSync = { drained -> ingestOrSyncMusic(chatId, channel.title, drained) }
+                    )
                 }
-            } else if (channel.purpose == TelegramChannelPurpose.READINGS) {
-                pendingReadingsPosts.add(channel to message)
-                if (debouncedReadingsSyncJob?.isActive != true) {
-                    debouncedReadingsSyncJob = scope.launch {
-                        delay(FOREGROUND_LIVE_DEBOUNCE_MS)
-                        val drained = debounceMutex.withLock {
+
+                channel.purpose == TelegramChannelPurpose.READINGS -> {
+                    pendingReadingsPosts.add(channel to message)
+                    if (isReadingsDebounceSyncing) return@withLock
+                    debouncedReadingsSyncJob?.cancel()
+                    debouncedReadingsSyncJob = launchDebouncedSyncLoop(
+                        scope = scope,
+                        drainPending = {
                             val copy = pendingReadingsPosts.toList()
                             pendingReadingsPosts.clear()
                             copy
-                        }
-                        syncReadingsCatalog()
-                        emitCoalescedLiveEvents(drained)
-                    }
+                        },
+                        hasPending = { pendingReadingsPosts.isNotEmpty() },
+                        setSyncing = { isReadingsDebounceSyncing = it },
+                        clearJob = { debouncedReadingsSyncJob = null },
+                        runSync = { drained -> ingestOrSyncReadings(drained) }
+                    )
                 }
-            } else {
-                pendingVideoPosts.add(channel to message)
-                debouncedVideoSyncJob?.cancel()
-                debouncedVideoSyncJob = scope.launch {
-                    delay(FOREGROUND_LIVE_DEBOUNCE_MS)
-                    val drained = debounceMutex.withLock {
-                        val copy = pendingVideoPosts.toList()
-                        pendingVideoPosts.clear()
-                        copy
-                    }
-                    syncVideoCatalog()
-                    emitCoalescedLiveEvents(drained)
+
+                else -> {
+                    pendingVideoPosts.add(channel to message)
+                    if (isVideoDebounceSyncing) return@withLock
+                    debouncedVideoSyncJob?.cancel()
+                    debouncedVideoSyncJob = launchDebouncedSyncLoop(
+                        scope = scope,
+                        drainPending = {
+                            val copy = pendingVideoPosts.toList()
+                            pendingVideoPosts.clear()
+                            copy
+                        },
+                        hasPending = { pendingVideoPosts.isNotEmpty() },
+                        setSyncing = { isVideoDebounceSyncing = it },
+                        clearJob = { debouncedVideoSyncJob = null },
+                        runSync = { drained -> ingestOrSyncVideo(drained) }
+                    )
                 }
             }
+        }
+    }
+
+    private fun launchDebouncedSyncLoop(
+        scope: CoroutineScope,
+        drainPending: () -> List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>,
+        hasPending: () -> Boolean,
+        setSyncing: (Boolean) -> Unit,
+        clearJob: () -> Unit,
+        runSync: suspend (List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>) -> Unit
+    ): Job = scope.launch {
+        try {
+            while (true) {
+                delay(FOREGROUND_LIVE_DEBOUNCE_MS)
+                val drained = debounceMutex.withLock {
+                    val items = drainPending()
+                    if (items.isEmpty()) {
+                        setSyncing(false)
+                        clearJob()
+                        return@launch
+                    }
+                    setSyncing(true)
+                    items
+                }
+                try {
+                    runSync(drained)
+                    emitCoalescedLiveEvents(drained)
+                } finally {
+                    val done = debounceMutex.withLock {
+                        setSyncing(false)
+                        if (!hasPending()) {
+                            clearJob()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (done) return@launch
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            debounceMutex.withLock { setSyncing(false) }
+            throw cancelled
         }
     }
 
@@ -541,7 +605,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             val (series, ch) = newlyAdded.first()
             emitUploadEvent(
                 title = series.entity.title,
-                body = "${ch.compactCodeLabel} ready",
+                body = "${ch.compactRowTitle} ready",
                 seriesKey = series.entity.seriesKey,
                 chapterKey = ch.entity.chapterKey
             )
@@ -562,6 +626,66 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             title = "${distinctSeries.size} new titles",
             body = "${newlyAdded.size} new chapters ready"
         )
+    }
+
+    private suspend fun ingestOrSyncReadings(
+        drained: List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>
+    ) {
+        val repo = readingsRepository ?: return
+        val direct = drained.mapNotNull { it.second.mediaMessage }
+        if (direct.isNotEmpty()) {
+            incrementSyncing()
+            try {
+                repo.ingestIncomingReadingMessages(direct)
+            } catch (err: Exception) {
+                Timber.w(err, "Direct incoming reading ingest failed")
+            } finally {
+                decrementSyncing()
+            }
+        }
+        if (direct.size < drained.size) {
+            syncReadingsCatalog()
+        }
+    }
+
+    private suspend fun ingestOrSyncVideo(
+        drained: List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>
+    ) {
+        val direct = drained.mapNotNull { it.second.mediaMessage }
+        if (direct.isNotEmpty()) {
+            incrementSyncing()
+            try {
+                videoCatalogRepository.ingestIncomingMediaMessages(direct)
+            } catch (err: Exception) {
+                Timber.d(err, "Direct incoming video ingest failed")
+            } finally {
+                decrementSyncing()
+            }
+        }
+        if (direct.size < drained.size) {
+            syncVideoCatalog()
+        }
+    }
+
+    private suspend fun ingestOrSyncMusic(
+        chatId: Long,
+        channelTitle: String,
+        drained: List<Pair<TelegramAssignedChannel, TelegramIncomingChannelMessage>>
+    ) {
+        val direct = drained.mapNotNull { it.second.audioMessage }
+        if (direct.isNotEmpty()) {
+            incrementSyncing()
+            try {
+                appleCatalogRepository.ingestIncomingAudioMessages(chatId, channelTitle, direct)
+            } catch (err: Exception) {
+                Timber.d(err, "Direct incoming audio ingest failed for chatId=$chatId")
+            } finally {
+                decrementSyncing()
+            }
+        }
+        if (direct.size < drained.size) {
+            syncMusicChat(chatId, channelTitle)
+        }
     }
 
     private suspend fun syncReadingsCatalog() {
@@ -602,7 +726,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             var keepRunning: Boolean
             do {
                 try {
-                    repo.syncAssignedReadingChannels()
+                    repo.syncIncrementalReadingChannels()
                 } catch (err: Exception) {
                     Timber.w(err, "Readings catalog sync failed")
                 }
@@ -651,7 +775,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
 
         incrementSyncing()
         try {
-            videoCatalogRepository.syncAssignedVideoChannels()
+            videoCatalogRepository.syncIncrementalVideoChannels()
         } catch (err: Exception) {
             Timber.d(err, "Foreground video catalog sync failed")
         } finally {
@@ -689,7 +813,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
 
         incrementSyncing()
         try {
-            appleCatalogRepository.syncTelegramChat(chatId, channelTitle)
+            appleCatalogRepository.syncIncrementalTelegramChat(chatId, channelTitle)
         } catch (err: Exception) {
             Timber.d(err, "Foreground music catalog sync failed for chatId=$chatId")
         } finally {
@@ -708,39 +832,7 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
         msg: TelegramIncomingChannelMessage
     ): RichChannelUploadSpec? {
         if (channel.purpose.isMusicCatalog) {
-            if (channel.purpose == TelegramChannelPurpose.READINGS) {
-            val parsed = ReadingCaptionParser.parse(msg.rawCaption)
-            if (parsed != null) {
-                val seriesKey = parsed.ids.canonicalReadingKey(parsed.type)
-                val chapterKey = parsed.chapterKey(seriesKey)
-                val existingTitle = readingsRepository?.let { repo ->
-                    runCatching { repo.observeSeries(seriesKey).first()?.entity?.title }.getOrNull()
-                }
-                val title = existingTitle
-                    ?: parsed.title
-                    ?: msg.fileName?.substringBeforeLast('.')
-                    ?: "New Chapter"
-                val codeLabel = buildString {
-                    parsed.volume?.let { v ->
-                        val vi = v.toInt()
-                        append("V${if (v == vi.toFloat()) vi else v}")
-                    }
-                    parsed.chapter?.let { c ->
-                        val ci = c.toInt()
-                        append("C${if (c == ci.toFloat()) ci else c}")
-                    }
-                }.ifBlank { parsed.extraName ?: "New chapter" }
-                return RichChannelUploadSpec(
-                    header = "${channel.purpose.notificationPrefix} ${channel.title}",
-                    title = title,
-                    body = "$codeLabel ready",
-                    seriesKey = seriesKey,
-                    chapterKey = chapterKey
-                )
-            }
-        }
-
-        val summary = runCatching {
+            val summary = runCatching {
                 appleCatalogRepository.resolveNotificationSummary(
                     chatId = channel.chatId,
                     messageId = msg.messageId,
@@ -765,10 +857,10 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
             if (parsed != null) {
                 val seriesKey = parsed.ids.canonicalReadingKey(parsed.type)
                 val chapterKey = parsed.chapterKey(seriesKey)
-                val existingTitle = readingsRepository?.let { repo ->
-                    runCatching { repo.observeSeries(seriesKey).first()?.entity?.title }.getOrNull()
+                val seriesModel = readingsRepository?.let { repo ->
+                    runCatching { repo.observeSeries(seriesKey).first() }.getOrNull()
                 }
-                val title = existingTitle
+                val title = seriesModel?.entity?.title
                     ?: parsed.title
                     ?: msg.fileName?.substringBeforeLast('.')
                     ?: "New Chapter"
@@ -782,10 +874,16 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
                         append("C${if (c == ci.toFloat()) ci else c}")
                     }
                 }.ifBlank { parsed.extraName ?: "New chapter" }
+                val syncedChapter = seriesModel?.chapters?.firstOrNull {
+                    it.entity.telegramChatId == channel.chatId && it.entity.telegramMessageId == msg.messageId
+                } ?: seriesModel?.chapters?.firstOrNull { it.entity.chapterKey == chapterKey }
+                val chapterLabel = syncedChapter?.compactRowTitle
+                    ?: parsed.title?.takeIf { it.isNotBlank() }?.let { "$codeLabel · $it" }
+                    ?: codeLabel
                 return RichChannelUploadSpec(
                     header = "${channel.purpose.notificationPrefix} ${channel.title}",
                     title = title,
-                    body = "$codeLabel ready",
+                    body = "$chapterLabel ready",
                     seriesKey = seriesKey,
                     chapterKey = chapterKey
                 )
@@ -903,10 +1001,13 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private fun cancelPendingDebounceJobsLocked() {
         debouncedVideoSyncJob?.cancel()
         debouncedVideoSyncJob = null
+        isVideoDebounceSyncing = false
         debouncedReadingsSyncJob?.cancel()
         debouncedReadingsSyncJob = null
+        isReadingsDebounceSyncing = false
         debouncedMusicSyncJobs.values.forEach { it.cancel() }
         debouncedMusicSyncJobs.clear()
+        syncingMusicChats.clear()
         pendingVideoPosts.clear()
         pendingReadingsPosts.clear()
         pendingMusicPosts.clear()

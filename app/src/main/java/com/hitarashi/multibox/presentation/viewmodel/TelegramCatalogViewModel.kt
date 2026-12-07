@@ -99,11 +99,8 @@ class TelegramCatalogViewModel @Inject constructor(
             listOf(cached, variantCount, prefCodec, liveProfileMusic)
         },
         downloadManager.downloadStates,
-        combine(
-            controlState,
-            telegramChannelNotificationCoordinator.isForegroundSyncing
-        ) { ctrl, fgSyncing -> ctrl to fgSyncing }
-    ) { (authState, binding, tracks), prefsTuple, downloadStates, (ctrl, fgSyncing) ->
+        controlState
+    ) { (authState, binding, tracks), prefsTuple, downloadStates, ctrl ->
         val cachedCount = prefsTuple[0] as Int
         val variantCount = prefsTuple[1] as Int
         val prefCodec = prefsTuple[2] as TelegramPreferredCodec
@@ -166,7 +163,7 @@ class TelegramCatalogViewModel @Inject constructor(
             selectedChatId = effectiveChatId,
             selectedChatTitle = effectiveChatTitle,
             assignedMusicChannels = assignedMusic,
-            isSyncingCatalog = ctrl.isSyncingCatalog || fgSyncing,
+            isSyncingCatalog = ctrl.isSyncingCatalog,
             dolbyEac3Supported = dolbySupported,
             liveProfileMusicEnabled = liveProfileMusic,
             preferredCodec = prefCodec,

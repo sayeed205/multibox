@@ -210,7 +210,9 @@ data class TelegramIncomingChannelMessage(
     val messageId: Long,
     val previewText: String,
     val rawCaption: String? = null,
-    val fileName: String? = null
+    val fileName: String? = null,
+    val audioMessage: TelegramCatalogAudioMessage? = null,
+    val mediaMessage: TelegramCatalogMediaMessage? = null
 )
 
 /**
@@ -379,8 +381,28 @@ interface TelegramMediaCatalogGateway {
             )
         }
 
+    suspend fun scanChatAudioSince(
+        chatId: Long,
+        afterMessageId: Long,
+        maxMessages: Int = 200
+    ): Result<TelegramAudioScanResult> =
+        scanChatAudioHistory(chatId, maxMessages).map { scan ->
+            val newer = scan.messages.filter { it.messageId > afterMessageId }
+            scan.copy(messages = newer)
+        }
+
     suspend fun scanChatMediaHistory(chatId: Long, maxMessages: Int = 2_000): Result<TelegramMediaScanResult> =
         Result.success(TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true))
+
+    suspend fun scanChatMediaSince(
+        chatId: Long,
+        afterMessageId: Long,
+        maxMessages: Int = 200
+    ): Result<TelegramMediaScanResult> =
+        scanChatMediaHistory(chatId, maxMessages).map { scan ->
+            val newer = scan.messages.filter { it.messageId > afterMessageId }
+            scan.copy(messages = newer)
+        }
 
     suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> = Result.success(emptyList())
 

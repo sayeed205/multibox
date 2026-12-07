@@ -15,6 +15,15 @@ import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
 import com.hitarashi.multibox.data.applemusic.MusicPostNotificationSummary
 import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.database.ReadingChapterEntity
+import com.hitarashi.multibox.data.database.ReadingSeriesEntity
+import com.hitarashi.multibox.data.readings.ReadingChapterItem
+import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
+import com.hitarashi.multibox.data.readings.ReadingSyncReport
+import com.hitarashi.multibox.data.readings.ReadingsRepository
+import com.hitarashi.multibox.core.model.media.ReadingDirection
+import com.hitarashi.multibox.core.model.media.ReadingMediaType
+import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
@@ -77,13 +86,13 @@ class TelegramChannelNotificationCoordinatorTest {
                     mutedCount = 1
                 )
             )
-            coEvery { syncTelegramChat(musicChannel.chatId, musicChannel.title) } returns Result.success(
+            coEvery { syncIncrementalTelegramChat(musicChannel.chatId, musicChannel.title) } returns Result.success(
                 CatalogSyncReport(scannedMessages = 1, parsedVariants = 1, cachedHits = 1, fetchedFromApple = 0, unresolvedTrackIds = 0)
             )
         }
         val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
             every { observeCatalogTitles() } returns flowOf(emptyList())
-            coEvery { syncAssignedVideoChannels() } returns Result.success(
+            coEvery { syncIncrementalVideoChannels() } returns Result.success(
                 VideoSyncReport(1, 1, 1, 1)
             )
         }
@@ -121,19 +130,23 @@ class TelegramChannelNotificationCoordinatorTest {
 
         coVerify(exactly = 0) { telegramGateway.warmChats(any()) }
         coVerify(exactly = 0) { appleCatalogRepository.connectAndConfigureBot(any()) }
+        coVerify(exactly = 0) { appleCatalogRepository.syncIncrementalTelegramChat(any(), any(), any()) }
         coVerify(exactly = 0) { appleCatalogRepository.syncTelegramChat(any(), any(), any()) }
+        coVerify(exactly = 0) { videoCatalogRepository.syncIncrementalVideoChannels(any()) }
         coVerify(exactly = 0) { videoCatalogRepository.syncAssignedVideoChannels(any()) }
         assertThat(events).isEmpty()
 
-        // Bringing the app to foreground warms chats, reconciles bot signals, and auto-syncs.
+        // Bringing the app to foreground warms chats, reconciles bot signals, and auto-syncs incrementally.
         coordinator.onAppForeground()
         advanceUntilIdle()
 
         coVerify(atLeast = 1) { telegramGateway.warmChats(listOf(musicChannel.chatId, 100L)) }
         coVerify(exactly = 1) { appleCatalogRepository.connectAndConfigureBot(bot) }
         coVerify(exactly = 1) { telegramGateway.deleteChatMessages(100L, match { it.contentEquals(longArrayOf(555L)) }) }
-        coVerify(atLeast = 1) { appleCatalogRepository.syncTelegramChat(musicChannel.chatId, musicChannel.title) }
-        coVerify(atLeast = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+        coVerify(atLeast = 1) { appleCatalogRepository.syncIncrementalTelegramChat(musicChannel.chatId, musicChannel.title) }
+        coVerify(atLeast = 1) { videoCatalogRepository.syncIncrementalVideoChannels() }
+        coVerify(exactly = 0) { appleCatalogRepository.syncTelegramChat(any(), any(), any()) }
+        coVerify(exactly = 0) { videoCatalogRepository.syncAssignedVideoChannels(any()) }
 
         // Backgrounding the app stops live message listening again.
         coordinator.onAppBackground()
@@ -149,7 +162,7 @@ class TelegramChannelNotificationCoordinatorTest {
         advanceTimeBy(1_500L)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { appleCatalogRepository.syncTelegramChat(musicChannel.chatId, musicChannel.title) }
+        coVerify(exactly = 1) { appleCatalogRepository.syncIncrementalTelegramChat(musicChannel.chatId, musicChannel.title) }
 
         eventCollector.cancel()
     }
@@ -177,7 +190,7 @@ class TelegramChannelNotificationCoordinatorTest {
         }
         val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
             every { observeCatalogTitles() } returns titlesFlow
-            coEvery { syncAssignedVideoChannels() } answers {
+            coEvery { syncIncrementalVideoChannels() } answers {
                 titlesFlow.value = listOf(
                     MediaTitleWithStreams(
                         title = MediaTitleEntity("tmdb:550", "show", "Agent Carter"),
@@ -218,7 +231,7 @@ class TelegramChannelNotificationCoordinatorTest {
         coordinator.onAppForeground()
         testScheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+        coVerify(exactly = 1) { videoCatalogRepository.syncIncrementalVideoChannels() }
         assertThat(events).hasSize(1)
         assertThat(events.first().title).isEqualTo("Agent Carter")
         assertThat(events.first().body).isEqualTo("S1 E1 · Now is Not the End")
@@ -231,7 +244,7 @@ class TelegramChannelNotificationCoordinatorTest {
         coordinator.onAppForeground()
         advanceUntilIdle()
 
-        coVerify(exactly = 2) { videoCatalogRepository.syncAssignedVideoChannels() }
+        coVerify(exactly = 2) { videoCatalogRepository.syncIncrementalVideoChannels() }
         assertThat(events).hasSize(1)
 
         eventCollector.cancel()
@@ -260,7 +273,7 @@ class TelegramChannelNotificationCoordinatorTest {
         }
         val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
             every { observeCatalogTitles() } returns flowOf(emptyList())
-            coEvery { syncAssignedVideoChannels() } returns Result.success(
+            coEvery { syncIncrementalVideoChannels() } returns Result.success(
                 VideoSyncReport(2, 2, 2, 1)
             )
             coEvery {
@@ -304,7 +317,7 @@ class TelegramChannelNotificationCoordinatorTest {
 
         coordinator.onAppForeground()
         testScheduler.advanceUntilIdle()
-        coVerify(exactly = 1) { videoCatalogRepository.syncAssignedVideoChannels() }
+        coVerify(exactly = 1) { videoCatalogRepository.syncIncrementalVideoChannels() }
         assertThat(events).isEmpty()
 
         // Burst of 2 related uploads arrives while inside the app.
@@ -329,7 +342,8 @@ class TelegramChannelNotificationCoordinatorTest {
         advanceTimeBy(600L)
         advanceUntilIdle()
 
-        coVerify(exactly = 2) { videoCatalogRepository.syncAssignedVideoChannels() }
+        coVerify(exactly = 2) { videoCatalogRepository.syncIncrementalVideoChannels() }
+        coVerify(exactly = 0) { videoCatalogRepository.syncAssignedVideoChannels(any()) }
         assertThat(events).hasSize(1)
         assertThat(events.first().title).isEqualTo("Arcane — S1E1")
         assertThat(events.first().titleKey).isEqualTo("tmdb:94605")
@@ -407,5 +421,240 @@ class TelegramChannelNotificationCoordinatorTest {
         assertThat(musicSpec?.title).isEqualTo("Midnight City")
         assertThat(musicSpec?.body).contains("ALAC 24-bit")
         assertThat(musicSpec?.albumId).isEqualTo(445566L)
+    }
+
+    @Test
+    fun `readings live upload arriving mid-sync triggers follow-up sync and includes chapter title`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val readingsChannel = TelegramAssignedChannel(-10088L, TelegramChannelPurpose.READINGS, "Readings")
+        val binding = TelegramBotBinding(bot, listOf(readingsChannel))
+        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 8)
+        val seriesFlow = MutableStateFlow<ReadingSeriesUiModel?>(null)
+        val catalogFlow = MutableStateFlow<List<ReadingSeriesUiModel>>(emptyList())
+
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        }
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true) {
+            every { incomingNewMessages } returns incomingFlow
+            every { channelMutations } returns MutableSharedFlow()
+        }
+        val tokenStore = mockk<AppleMusicTokenStore> {
+            every { observeBotBinding() } returns flowOf(binding)
+        }
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns flowOf(emptyList())
+        }
+        val midSyncGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var syncCalls = 0
+        val readingsRepository = mockk<ReadingsRepository>(relaxed = true) {
+            every { observeCatalogSeries() } returns catalogFlow
+            every { observeSeries("reading:anilist:87216") } returns seriesFlow
+            coEvery { syncIncrementalReadingChannels() } coAnswers {
+                syncCalls++
+                if (syncCalls == 2) {
+                    // Suspend until message 2 arrives mid-sync
+                    midSyncGate.await()
+                    val ch5 = ReadingChapterItem(
+                        entity = ReadingChapterEntity(
+                            chapterKey = "reading:anilist:87216|c5",
+                            seriesKey = "reading:anilist:87216",
+                            telegramChatId = -10088L,
+                            telegramMessageId = 901L,
+                            telegramFileId = 901,
+                            fileName = "Demon Slayer - v01c005.cbz",
+                            readingType = "manga",
+                            volumeNumber = 1f,
+                            chapterNumber = 5f,
+                            title = "Tomioka Giyuu's Crow"
+                        ),
+                        progress = null,
+                        sortChapter = 5f
+                    )
+                    seriesFlow.value = ReadingSeriesUiModel(
+                        entity = ReadingSeriesEntity(
+                            seriesKey = "reading:anilist:87216",
+                            readingType = "manga",
+                            anilistId = "87216",
+                            title = "Demon Slayer: Kimetsu no Yaiba"
+                        ),
+                        type = ReadingMediaType.MANGA,
+                        ids = MediaExternalIds(anilist = "87216"),
+                        authors = emptyList(),
+                        artists = emptyList(),
+                        publishers = emptyList(),
+                        genres = emptyList(),
+                        tags = emptyList(),
+                        providerRatings = emptyList(),
+                        artworkOptions = emptyList(),
+                        effectiveDirection = ReadingDirection.RTL,
+                        chapters = listOf(ch5),
+                        downloadedCount = 0,
+                        readChaptersCount = 0,
+                        totalChaptersCount = 1,
+                        latestProgress = null
+                    )
+                } else if (syncCalls == 3) {
+                    val ch6 = ReadingChapterItem(
+                        entity = ReadingChapterEntity(
+                            chapterKey = "reading:anilist:87216|c6",
+                            seriesKey = "reading:anilist:87216",
+                            telegramChatId = -10088L,
+                            telegramMessageId = 902L,
+                            telegramFileId = 902,
+                            fileName = "Demon Slayer - v01c006.cbz",
+                            readingType = "manga",
+                            volumeNumber = 1f,
+                            chapterNumber = 6f,
+                            title = "Swordsman Accompanying a Demon"
+                        ),
+                        progress = null,
+                        sortChapter = 6f
+                    )
+                    seriesFlow.value = seriesFlow.value?.copy(chapters = seriesFlow.value!!.chapters + ch6)
+                }
+                Result.success(ReadingSyncReport(1, syncCalls, 0))
+            }
+        }
+
+        val coordinator = TelegramChannelNotificationCoordinator(
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository,
+            readingsRepository = readingsRepository
+        )
+
+        val events = mutableListOf<TelegramUploadUiEvent>()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.uploadUiEvents.collect { events += it }
+        }
+        val coordinatorScope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
+        coordinator.onAppForeground()
+        advanceUntilIdle()
+        assertThat(syncCalls).isEqualTo(1)
+
+        // Emit ch 5 (caption has no title)
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = -10088L,
+                messageId = 901L,
+                previewText = "Demon Slayer - v01c005.cbz",
+                rawCaption = """{"type":"manga","ids":{"anilist":87216},"vol":1,"ch":5}""",
+                fileName = "Demon Slayer - v01c005.cbz"
+            )
+        )
+        advanceTimeBy(600L)
+        // Now syncCalls == 2 is mid-flight; emit ch 6 while sync is running
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = -10088L,
+                messageId = 902L,
+                previewText = "Demon Slayer - v01c006.cbz",
+                rawCaption = """{"type":"manga","ids":{"anilist":87216},"vol":1,"ch":6}""",
+                fileName = "Demon Slayer - v01c006.cbz"
+            )
+        )
+        midSyncGate.complete(Unit)
+        advanceTimeBy(600L)
+        advanceUntilIdle()
+
+        assertThat(syncCalls).isEqualTo(3)
+        assertThat(events).hasSize(2)
+        assertThat(events[0].title).isEqualTo("Demon Slayer: Kimetsu no Yaiba")
+        assertThat(events[0].body).isEqualTo("V1C5 · Tomioka Giyuu's Crow ready")
+        assertThat(events[1].body).isEqualTo("V1C6 · Swordsman Accompanying a Demon ready")
+
+        eventCollector.cancel()
+    }
+
+    @Test
+    fun `live reading payload and mutation apply directly without refetching Telegram history`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val readingsChannel = TelegramAssignedChannel(-10088L, TelegramChannelPurpose.READINGS, "Readings")
+        val binding = TelegramBotBinding(bot, listOf(readingsChannel))
+        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 8)
+        val mutationsFlow = MutableSharedFlow<TelegramChannelMutation>(extraBufferCapacity = 8)
+
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        }
+        val telegramGateway = mockk<TelegramMediaCatalogGateway>(relaxed = true) {
+            every { incomingNewMessages } returns incomingFlow
+            every { channelMutations } returns mutationsFlow
+        }
+        val tokenStore = mockk<AppleMusicTokenStore> {
+            every { observeBotBinding() } returns flowOf(binding)
+        }
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns flowOf(emptyList())
+        }
+        val readingsRepository = mockk<ReadingsRepository>(relaxed = true) {
+            every { observeCatalogSeries() } returns flowOf(emptyList())
+            coEvery { syncIncrementalReadingChannels() } returns Result.success(ReadingSyncReport(0, 0, 0))
+            coEvery { ingestIncomingReadingMessages(any()) } returns Result.success(ReadingSyncReport(1, 1, 0))
+            coEvery { applyChannelMutation(any()) } returns true
+        }
+
+        val coordinator = TelegramChannelNotificationCoordinator(
+            telegramAuthGateway = authGateway,
+            telegramGateway = telegramGateway,
+            tokenStore = tokenStore,
+            appleCatalogRepository = appleCatalogRepository,
+            videoCatalogRepository = videoCatalogRepository,
+            readingsRepository = readingsRepository
+        )
+        val coordinatorScope = kotlinx.coroutines.CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
+        coordinator.onAppForeground()
+        advanceUntilIdle()
+
+        val liveMedia = com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage(
+            chatId = -10088L,
+            messageId = 950L,
+            fileId = 950,
+            uniqueFileId = "u950",
+            fileName = "Demon Slayer - v01c007.cbz",
+            mimeType = "application/x-cbz",
+            fileSizeBytes = 1000L,
+            durationSec = 0,
+            caption = """{"type":"manga","ids":{"anilist":87216},"vol":1,"ch":7}""",
+            dateEpochSec = 2000L
+        )
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = -10088L,
+                messageId = 950L,
+                previewText = "Demon Slayer - v01c007.cbz",
+                rawCaption = liveMedia.caption,
+                fileName = liveMedia.fileName,
+                mediaMessage = liveMedia
+            )
+        )
+        advanceTimeBy(600L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { readingsRepository.ingestIncomingReadingMessages(listOf(liveMedia)) }
+        coVerify(exactly = 1) { readingsRepository.syncIncrementalReadingChannels() } // only initial open sync
+        coVerify(exactly = 0) { readingsRepository.syncAssignedReadingChannels(any()) }
+
+        val deleted = TelegramChannelMutation.Deleted(chatId = -10088L, messageIds = listOf(950L))
+        mutationsFlow.emit(deleted)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { readingsRepository.applyChannelMutation(deleted) }
+        coVerify(exactly = 0) { readingsRepository.syncAssignedReadingChannels(any()) }
     }
 }

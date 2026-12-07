@@ -340,6 +340,98 @@ class VideoCatalogRepository @Inject constructor(
             }
         }
 
+    /**
+     * Delta-only sync for background/foreground open: fetches only messages newer than the
+     * latest synced message ID per channel, falling back to full history only for empty channels.
+     */
+    suspend fun syncIncrementalVideoChannels(maxMessagesPerChannel: Int = 2_000): Result<VideoSyncReport> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                syncMutex.withLock {
+                    val channels = tokenStore.observeBotBinding().first()?.channels.orEmpty()
+                        .filter { it.purpose.isVideoMediaCatalog }
+                    if (channels.isEmpty()) {
+                        return@withLock VideoSyncReport(0, 0, 0, 0)
+                    }
+
+                    var totalMessages = 0
+                    val collectedStreams = mutableListOf<Pair<com.hitarashi.multibox.core.model.media.ParsedMediaCaption, TelegramCatalogMediaMessage>>()
+                    val existingLocalPaths = HashMap<Pair<Long, Long>, String?>()
+
+                    for (channel in channels) {
+                        val latestId = mediaCatalogDao.getLatestMessageIdForChat(channel.chatId)
+                        val scanResult = if (latestId != null && latestId > 0L) {
+                            telegramGateway.scanChatMediaSince(channel.chatId, latestId, maxMessagesPerChannel)
+                        } else {
+                            telegramGateway.scanChatMediaHistory(channel.chatId, maxMessagesPerChannel)
+                        }.getOrElse { err ->
+                            Timber.w(err, "Skipping incremental video channel scan for chat=%d", channel.chatId)
+                            continue
+                        }
+                        totalMessages += scanResult.messages.size
+                        scanResult.messages.forEach { msg ->
+                            val parsed = MediaStreamCaptionParser.parse(msg.caption)
+                            if (parsed != null) {
+                                collectedStreams += parsed to msg
+                            }
+                        }
+                    }
+
+                    if (collectedStreams.isNotEmpty()) {
+                        collectedStreams.groupBy { it.second.chatId }.forEach { (chatId, list) ->
+                            val ids = list.map { it.second.messageId }.distinct()
+                            ids.chunked(900).forEach { chunk ->
+                                mediaCatalogDao.getStreamsByMessages(chatId, chunk).forEach { row ->
+                                    existingLocalPaths[row.telegramChatId to row.telegramMessageId] = row.localPath
+                                }
+                            }
+                        }
+                        ingestParsedStreams(collectedStreams, existingLocalPaths)
+                        mediaCatalogDao.deleteFontStreams()
+                        mediaCatalogDao.deleteImageVideoStreams()
+                    }
+                    val hydrated = hydrateMissingMetadata()
+                    VideoSyncReport(
+                        scannedChannels = channels.size,
+                        scannedMessages = totalMessages,
+                        parsedStreams = collectedStreams.size,
+                        resolvedTitles = hydrated,
+                        removedStreams = 0
+                    )
+                }
+            }
+        }
+
+    /**
+     * Directly ingests newly arrived TDLib channel messages without refetching chat history from Telegram.
+     */
+    suspend fun ingestIncomingMediaMessages(
+        messages: List<TelegramCatalogMediaMessage>
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val parsedStreams = messages.mapNotNull { msg ->
+                val parsed = MediaStreamCaptionParser.parse(msg.caption) ?: return@mapNotNull null
+                parsed to msg
+            }
+            if (parsedStreams.isEmpty()) return@runCatching 0
+            syncMutex.withLock {
+                val existingLocalPaths = HashMap<Pair<Long, Long>, String?>()
+                parsedStreams.groupBy { it.second.chatId }.forEach { (chatId, list) ->
+                    list.map { it.second.messageId }.distinct().chunked(900).forEach { chunk ->
+                        mediaCatalogDao.getStreamsByMessages(chatId, chunk).forEach { row ->
+                            existingLocalPaths[row.telegramChatId to row.telegramMessageId] = row.localPath
+                        }
+                    }
+                }
+                ingestParsedStreams(parsedStreams, existingLocalPaths)
+                mediaCatalogDao.deleteFontStreams()
+                mediaCatalogDao.deleteImageVideoStreams()
+                hydrateMissingMetadata()
+                parsedStreams.size
+            }
+        }
+    }
+
     suspend fun applyChannelMutation(mutation: TelegramChannelMutation) = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             when (mutation) {

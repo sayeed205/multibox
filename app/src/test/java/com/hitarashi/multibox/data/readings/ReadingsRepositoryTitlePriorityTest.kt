@@ -11,6 +11,7 @@ import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
@@ -21,6 +22,7 @@ import com.hitarashi.multibox.data.database.ReadingDao
 import com.hitarashi.multibox.data.database.ReadingSeriesEntity
 import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -130,5 +132,281 @@ class ReadingsRepositoryTitlePriorityTest {
         assertThat(byCh[1f]?.title).isEqualTo("API Death & Strawberry")
         assertThat(byCh[2f]?.title).isEqualTo("API Starter")
         assertThat(byCh[3f]?.title).isEqualTo("Caption Fallback Ch 3")
+        assertThat(seriesSlot.captured.single().chapterTitlesJson).contains("API Death & Strawberry")
+        assertThat(seriesSlot.captured.single().metadataFetchedAt).isGreaterThan(0L)
     }
+
+    @Test
+    fun `applies cached chapterTitlesJson to newly arrived chapters and refreshes when uncached`() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        val dao = mockk<ReadingDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val metadataClient = mockk<ReadingMetadataClient>()
+        val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
+        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
+        val readingsChannel = TelegramAssignedChannel(-100777L, TelegramChannelPurpose.READINGS, "Multibox - Readings")
+        every { tokenStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
+
+        val now = System.currentTimeMillis()
+        val cachedSeries = ReadingSeriesEntity(
+            seriesKey = "reading:anilist:87216",
+            readingType = "manga",
+            anilistId = "87216",
+            mdId = "md-dm",
+            title = "Demon Slayer: Kimetsu no Yaiba",
+            coverUrl = "https://img/cover.jpg",
+            providerRatingsJson = """[{"provider":"anilist","scoreText":"8.5","normalizedTenScale":8.5}]""",
+            chapterTitlesJson = """{"1":"Cruelty","2":"The Stranger","5":"Tomioka Giyuu's Crow"}""",
+            metadataFetchedAt = now - 5_000L,
+            updatedAt = now - 5_000L
+        )
+        coEvery { dao.getAllSeries() } returns listOf(cachedSeries)
+        coEvery { dao.getChaptersForChat(-100777L) } returns listOf(
+            ReadingChapterEntity(
+                chapterKey = "reading:anilist:87216|c1",
+                seriesKey = "reading:anilist:87216",
+                telegramChatId = -100777L,
+                telegramMessageId = 100L,
+                telegramFileId = 100,
+                fileName = "Demon Slayer - v01c001.cbz",
+                readingType = "manga",
+                volumeNumber = 1f,
+                chapterNumber = 1f,
+                title = "Cruelty"
+            ),
+            ReadingChapterEntity(
+                chapterKey = "reading:anilist:87216|c2",
+                seriesKey = "reading:anilist:87216",
+                telegramChatId = -100777L,
+                telegramMessageId = 101L,
+                telegramFileId = 101,
+                fileName = "Demon Slayer - v01c002.cbz",
+                readingType = "manga",
+                volumeNumber = 1f,
+                chapterNumber = 2f,
+                title = "The Stranger"
+            )
+        )
+
+        val seriesSlot = slot<List<ReadingSeriesEntity>>()
+        val chaptersSlot = slot<List<ReadingChapterEntity>>()
+        coEvery { dao.upsertSeries(capture(seriesSlot)) } returns Unit
+        coEvery { dao.upsertChapters(capture(chaptersSlot)) } returns Unit
+
+        // New chapter 5 arrives within cache TTL and its title is already in chapterTitlesJson: zero API calls!
+        coEvery { gateway.scanChatMediaHistory(-100777L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                reachedHistoryEnd = true,
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 100L,
+                        fileId = 100,
+                        uniqueFileId = "u100",
+                        fileName = "Demon Slayer - v01c001.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1000L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":1}"""
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 101L,
+                        fileId = 101,
+                        uniqueFileId = "u101",
+                        fileName = "Demon Slayer - v01c002.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1001L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":2}"""
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 102L,
+                        fileId = 102,
+                        uniqueFileId = "u102",
+                        fileName = "Demon Slayer - v01c005.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1002L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":5}"""
+                    )
+                )
+            )
+        )
+
+        val repo = ReadingsRepository(
+            context = context,
+            readingDao = dao,
+            tokenStore = tokenStore,
+            telegramGateway = gateway,
+            readingMetadataClient = metadataClient,
+            scrobbleCoordinator = scrobbler,
+            json = json
+        )
+
+        repo.syncAssignedReadingChannels().getOrThrow()
+        coVerify(exactly = 0) { metadataClient.resolveReading(any(), any(), any()) }
+        assertThat(chaptersSlot.captured.associateBy { it.chapterNumber }[5f]?.title)
+            .isEqualTo("Tomioka Giyuu's Crow")
+
+        // Now new chapter 6 arrives that is NOT yet in cached chapterTitlesJson (and cooldown elapsed): re-resolves!
+        coEvery { dao.getAllSeries() } returns listOf(cachedSeries.copy(metadataFetchedAt = now - 60_000L, updatedAt = now - 1_000L))
+        coEvery { gateway.scanChatMediaHistory(-100777L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                reachedHistoryEnd = true,
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 100L,
+                        fileId = 100,
+                        uniqueFileId = "u100",
+                        fileName = "Demon Slayer - v01c001.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1000L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":1}"""
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 101L,
+                        fileId = 101,
+                        uniqueFileId = "u101",
+                        fileName = "Demon Slayer - v01c002.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1001L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":2}"""
+                    ),
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 103L,
+                        fileId = 103,
+                        uniqueFileId = "u103",
+                        fileName = "Demon Slayer - v01c006.cbz",
+                        mimeType = "application/vnd.comicbook+zip",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1003L,
+                        caption = """{"type":"manga","ids":{"anilist":87216,"md":"md-dm"},"vol":1,"ch":6}"""
+                    )
+                )
+            )
+        )
+        coEvery {
+            metadataClient.resolveReading(ReadingMediaType.MANGA, any(), any())
+        } returns Result.success(
+            ResolvedReadingMetadata(
+                title = "Demon Slayer: Kimetsu no Yaiba",
+                ids = MediaExternalIds(anilist = "87216", md = "md-dm"),
+                chapterTitles = mapOf("6" to "Swordsman Accompanying a Demon")
+            )
+        )
+
+        repo.syncAssignedReadingChannels().getOrThrow()
+        coVerify(exactly = 1) { metadataClient.resolveReading(ReadingMediaType.MANGA, any(), any()) }
+        assertThat(chaptersSlot.captured.associateBy { it.chapterNumber }[6f]?.title)
+            .isEqualTo("Swordsman Accompanying a Demon")
+        assertThat(seriesSlot.captured.single().chapterTitlesJson).contains("Swordsman Accompanying a Demon")
+    }
+
+    @Test
+    fun `incremental reading sync scans only newer messages and applies mutations without full refetch`() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        val dao = mockk<ReadingDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val metadataClient = mockk<ReadingMetadataClient>()
+        val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
+        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
+        val readingsChannel = TelegramAssignedChannel(-100777L, TelegramChannelPurpose.READINGS, "Multibox - Readings")
+        every { tokenStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
+
+        val now = System.currentTimeMillis()
+        val cachedSeries = ReadingSeriesEntity(
+            seriesKey = "reading:anilist:87216",
+            readingType = "manga",
+            anilistId = "87216",
+            title = "Demon Slayer: Kimetsu no Yaiba",
+            coverUrl = "https://img/cover.jpg",
+            providerRatingsJson = """[{"provider":"anilist","scoreText":"8.5","normalizedTenScale":8.5}]""",
+            chapterTitlesJson = """{"7":"Spirits of the Deceased"}""",
+            metadataFetchedAt = now - 5_000L,
+            updatedAt = now - 5_000L
+        )
+        coEvery { dao.getLatestMessageIdForChat(-100777L) } returns 101L
+        coEvery { dao.getSeriesByKeys(listOf("reading:anilist:87216")) } returns listOf(cachedSeries)
+        coEvery { dao.getChaptersForSeries(listOf("reading:anilist:87216")) } returns emptyList()
+        val chaptersSlot = slot<List<ReadingChapterEntity>>()
+        coEvery { dao.upsertChapters(capture(chaptersSlot)) } returns Unit
+
+        coEvery { gateway.scanChatMediaSince(-100777L, 101L, 2_000) } returns Result.success(
+            TelegramMediaScanResult(
+                reachedHistoryEnd = true,
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -100777L,
+                        messageId = 105L,
+                        fileId = 105,
+                        uniqueFileId = "u105",
+                        fileName = "Demon Slayer - v01c007.cbz",
+                        mimeType = "application/x-cbz",
+                        fileSizeBytes = 1000L,
+                        durationSec = 0,
+                        dateEpochSec = 1005L,
+                        caption = """{"type":"manga","ids":{"anilist":87216},"vol":1,"ch":7}"""
+                    )
+                )
+            )
+        )
+
+        val repo = ReadingsRepository(
+            context = context,
+            readingDao = dao,
+            tokenStore = tokenStore,
+            telegramGateway = gateway,
+            readingMetadataClient = metadataClient,
+            scrobbleCoordinator = scrobbler,
+            json = json
+        )
+
+        val report = repo.syncIncrementalReadingChannels().getOrThrow()
+        assertThat(report.syncedChapters).isEqualTo(1)
+        assertThat(chaptersSlot.captured.single().title).isEqualTo("Spirits of the Deceased")
+        coVerify(exactly = 1) { gateway.scanChatMediaSince(-100777L, 101L, 2_000) }
+        coVerify(exactly = 0) { gateway.scanChatMediaHistory(any(), any()) }
+        coVerify(exactly = 0) { metadataClient.resolveReading(any(), any(), any()) }
+
+        // Deletion mutation updates DB directly without any Telegram scan.
+        val existingRow = ReadingChapterEntity(
+            chapterKey = "reading:anilist:87216|c7",
+            seriesKey = "reading:anilist:87216",
+            telegramChatId = -100777L,
+            telegramMessageId = 105L,
+            telegramFileId = 105,
+            fileName = "Demon Slayer - v01c007.cbz",
+            readingType = "manga",
+            chapterNumber = 7f,
+            title = "Spirits of the Deceased"
+        )
+        coEvery { dao.getChaptersByMessages(-100777L, listOf(105L)) } returns listOf(existingRow)
+        val deletedOk = repo.applyChannelMutation(
+            TelegramChannelMutation.Deleted(chatId = -100777L, messageIds = listOf(105L))
+        )
+        assertThat(deletedOk).isTrue()
+        coVerify(exactly = 1) { dao.deleteChaptersByMessages(-100777L, listOf(105L)) }
+        coVerify(exactly = 1) { dao.deleteOrphanSeries() }
+        coVerify(exactly = 0) { gateway.scanChatMediaHistory(any(), any()) }
+    }
+
 }

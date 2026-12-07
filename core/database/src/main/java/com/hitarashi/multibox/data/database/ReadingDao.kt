@@ -24,11 +24,23 @@ interface ReadingDao {
     @Query("SELECT * FROM reading_series WHERE series_key = :seriesKey LIMIT 1")
     suspend fun getSeries(seriesKey: String): ReadingSeriesEntity?
 
+    @Query("SELECT * FROM reading_series WHERE series_key IN (:seriesKeys)")
+    suspend fun getSeriesByKeys(seriesKeys: List<String>): List<ReadingSeriesEntity>
+
     @Query("SELECT * FROM reading_chapters WHERE chapter_key = :chapterKey LIMIT 1")
     suspend fun getChapter(chapterKey: String): ReadingChapterEntity?
 
     @Query("SELECT * FROM reading_chapters WHERE telegram_chat_id = :chatId")
     suspend fun getChaptersForChat(chatId: Long): List<ReadingChapterEntity>
+
+    @Query("SELECT * FROM reading_chapters WHERE series_key IN (:seriesKeys)")
+    suspend fun getChaptersForSeries(seriesKeys: List<String>): List<ReadingChapterEntity>
+
+    @Query("SELECT * FROM reading_chapters WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
+    suspend fun getChaptersByMessages(chatId: Long, messageIds: List<Long>): List<ReadingChapterEntity>
+
+    @Query("SELECT MAX(telegram_message_id) FROM reading_chapters WHERE telegram_chat_id = :chatId")
+    suspend fun getLatestMessageIdForChat(chatId: Long): Long?
 
     @Query("SELECT * FROM reading_progress WHERE series_key = :seriesKey")
     suspend fun getProgressForSeries(seriesKey: String): List<ReadingProgressEntity>

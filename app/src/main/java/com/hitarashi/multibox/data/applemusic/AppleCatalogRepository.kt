@@ -217,6 +217,120 @@ class AppleCatalogRepository internal constructor(
         }
     }
 
+    /**
+     * Delta-only sync for background/foreground open: fetches only audio messages newer than
+     * the latest synced message ID, falling back to full sync only when the chat is empty.
+     */
+    suspend fun syncIncrementalTelegramChat(
+        chatId: Long,
+        chatTitle: String,
+        maxMessages: Int = 2_000
+    ): Result<CatalogSyncReport> = withContext(Dispatchers.IO) {
+        val latestId = appleCatalogDao.getLatestMessageIdForChat(chatId)
+        if (latestId == null || latestId <= 0L) {
+            return@withContext syncTelegramChat(chatId, chatTitle, maxMessages)
+        }
+        syncMutex.withLock {
+            runCatching {
+                tokenStore.saveSelectedMusicChat(chatId, chatTitle)
+                val scanResult = telegramCatalogGateway.scanChatAudioSince(chatId, latestId, maxMessages)
+                    .getOrThrow()
+                if (scanResult.messages.isEmpty()) {
+                    return@runCatching CatalogSyncReport(
+                        scannedMessages = 0,
+                        parsedVariants = 0,
+                        cachedHits = 0,
+                        fetchedFromApple = 0,
+                        unresolvedTrackIds = 0
+                    )
+                }
+                ingestDeltaAudioMessagesLocked(chatId, scanResult.messages)
+            }
+        }
+    }
+
+    /**
+     * Directly ingests newly received TDLib audio channel posts without refetching chat history.
+     */
+    suspend fun ingestIncomingAudioMessages(
+        chatId: Long,
+        chatTitle: String,
+        messages: List<TelegramCatalogAudioMessage>
+    ): Result<CatalogSyncReport> = withContext(Dispatchers.IO) {
+        if (messages.isEmpty()) {
+            return@withContext Result.success(CatalogSyncReport(0, 0, 0, 0, 0))
+        }
+        syncMutex.withLock {
+            runCatching {
+                tokenStore.saveSelectedMusicChat(chatId, chatTitle)
+                ingestDeltaAudioMessagesLocked(chatId, messages)
+            }
+        }
+    }
+
+    private suspend fun ingestDeltaAudioMessagesLocked(
+        chatId: Long,
+        messages: List<TelegramCatalogAudioMessage>
+    ): CatalogSyncReport {
+        val msgIds = messages.map { it.messageId }.distinct()
+        val existingByTrackCodec = msgIds.chunked(900)
+            .flatMap { chunk -> appleCatalogDao.getVariantsByMessages(chatId, chunk) }
+            .associateBy { it.appleTrackId to it.codec }
+        val variants = buildVariantsFromMessages(messages, existingByTrackCodec)
+        if (variants.isNotEmpty()) {
+            appleCatalogDao.upsertVariants(variants)
+        }
+        val distinctTrackIds = variants.map { it.appleTrackId }.distinct()
+        val (fetchedCount, unresolvedCount, cachedHits) = if (distinctTrackIds.isNotEmpty()) {
+            fetchMissingMetadata(distinctTrackIds)
+        } else {
+            Triple(0, 0, 0)
+        }
+        if (variants.isNotEmpty()) {
+            refreshMusicLibraryProjection()
+        }
+        return CatalogSyncReport(
+            scannedMessages = messages.size,
+            parsedVariants = variants.size,
+            cachedHits = cachedHits,
+            fetchedFromApple = fetchedCount,
+            unresolvedTrackIds = unresolvedCount
+        )
+    }
+
+    private fun buildVariantsFromMessages(
+        messages: List<TelegramCatalogAudioMessage>,
+        existingByTrackCodec: Map<Pair<String, String>, TelegramTrackVariantEntity>
+    ): List<TelegramTrackVariantEntity> = messages.mapNotNull { msg ->
+        val parsed = TrackCaptionParser.parse(msg.caption) ?: return@mapNotNull null
+        val existingSameVariant = existingByTrackCodec[parsed.trackId to parsed.codec]
+        val preservedLocalPath = existingSameVariant?.localPath
+            ?.takeIf { path ->
+                path.isNotBlank() &&
+                    localFileExists(path) &&
+                    (existingSameVariant.uniqueFileId.isBlank() ||
+                        existingSameVariant.uniqueFileId == msg.uniqueFileId ||
+                        existingSameVariant.fileId == msg.fileId)
+            }
+        if (existingSameVariant?.localPath != null && preservedLocalPath == null) {
+            deleteOfflineFile(existingSameVariant.localPath)
+        }
+        TelegramTrackVariantEntity(
+            appleTrackId = parsed.trackId,
+            codec = parsed.codec,
+            telegramChatId = msg.chatId,
+            telegramMessageId = msg.messageId,
+            fileId = msg.fileId,
+            uniqueFileId = msg.uniqueFileId,
+            fileName = msg.fileName,
+            mimeType = msg.mimeType,
+            fileSizeBytes = msg.fileSizeBytes,
+            durationSec = msg.durationSec,
+            localPath = preservedLocalPath,
+            addedAt = msg.dateEpochSec * 1000L
+        )
+    }
+
     suspend fun syncTelegramChat(
         chatId: Long,
         chatTitle: String,
@@ -232,36 +346,7 @@ class AppleCatalogRepository internal constructor(
                 val existingByTrackCodec = existingForChat.associateBy { it.appleTrackId to it.codec }
                 val scannedMessageIds = messages.map { it.messageId }.toSet()
 
-                val variants = messages.mapNotNull { msg ->
-                    val parsed = TrackCaptionParser.parse(msg.caption) ?: return@mapNotNull null
-                    val existingSameVariant = existingByTrackCodec[parsed.trackId to parsed.codec]
-                    val preservedLocalPath = existingSameVariant?.localPath
-                        ?.takeIf { path ->
-                            path.isNotBlank() &&
-                                localFileExists(path) &&
-                                (existingSameVariant.uniqueFileId.isBlank() ||
-                                    existingSameVariant.uniqueFileId == msg.uniqueFileId ||
-                                    existingSameVariant.fileId == msg.fileId)
-                        }
-                    if (existingSameVariant?.localPath != null && preservedLocalPath == null) {
-                        // Underlying audio file changed in the channel edit; remove stale offline file.
-                        deleteOfflineFile(existingSameVariant.localPath)
-                    }
-                    TelegramTrackVariantEntity(
-                        appleTrackId = parsed.trackId,
-                        codec = parsed.codec,
-                        telegramChatId = msg.chatId,
-                        telegramMessageId = msg.messageId,
-                        fileId = msg.fileId,
-                        uniqueFileId = msg.uniqueFileId,
-                        fileName = msg.fileName,
-                        mimeType = msg.mimeType,
-                        fileSizeBytes = msg.fileSizeBytes,
-                        durationSec = msg.durationSec,
-                        localPath = preservedLocalPath,
-                        addedAt = msg.dateEpochSec * 1000L
-                    )
-                }
+                val variants = buildVariantsFromMessages(messages, existingByTrackCodec)
 
                 // Reconcile edits/deletions within the scanned window (or entire chat when complete).
                 val newKeys = variants.mapTo(HashSet()) { it.appleTrackId to it.codec }

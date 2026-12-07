@@ -46,6 +46,9 @@ interface AppleCatalogDao {
     @Query("SELECT * FROM telegram_track_variants WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun getVariantsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramTrackVariantEntity>
 
+    @Query("SELECT MAX(telegram_message_id) FROM telegram_track_variants WHERE telegram_chat_id = :chatId")
+    suspend fun getLatestMessageIdForChat(chatId: Long): Long?
+
     @Query("DELETE FROM telegram_track_variants WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun deleteVariantsByMessages(chatId: Long, messageIds: List<Long>)
 

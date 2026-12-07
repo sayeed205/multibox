@@ -103,12 +103,11 @@ class ReadingsHubViewModel @Inject constructor(
         userPreferencesRepository.activeExperienceFlow,
         combine(
             localSyncing,
-            notificationCoordinator.isForegroundSyncing,
             isResyncingBot,
             _isRefreshingMetadata,
             _downloadingChapters
-        ) { local, fg, resyncBot, refreshMeta, dl ->
-            SyncSlice(local || fg, resyncBot, refreshMeta, dl)
+        ) { local, resyncBot, refreshMeta, dl ->
+            SyncSlice(local, resyncBot, refreshMeta, dl)
         },
         _statusMessage
     ) { seriesList, binding, exp, meta, msg ->

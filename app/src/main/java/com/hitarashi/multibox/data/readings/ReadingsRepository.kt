@@ -17,6 +17,7 @@ import com.hitarashi.multibox.core.model.media.canonicalReadingKey
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
@@ -199,6 +200,10 @@ class ReadingsRepository @Inject constructor(
             val merged = mergeIds(existing.toExternalIds(), resolved.ids)
             val ratings = resolved.providerRatings.takeIf { it.isNotEmpty() }
             val artworks = resolved.artworkOptions.takeIf { it.isNotEmpty() }
+            val mergedChapterTitles = mergeChapterTitles(
+                cached = decodeChapterTitles(existing.chapterTitlesJson),
+                fresh = resolved.chapterTitles
+            )
             val updated = existing.copy(
                 anilistId = merged.anilist,
                 malId = merged.mal,
@@ -230,15 +235,17 @@ class ReadingsRepository @Inject constructor(
                 rating = resolved.rating ?: existing.rating,
                 providerRatingsJson = ratings?.let { json.encodeToString(it) } ?: existing.providerRatingsJson,
                 artworkOptionsJson = artworks?.let { json.encodeToString(it) } ?: existing.artworkOptionsJson,
+                chapterTitlesJson = if (mergedChapterTitles.isNotEmpty()) json.encodeToString(mergedChapterTitles) else existing.chapterTitlesJson,
                 recommendedDirection = (resolved.recommendedDirection ?: ReadingDirection.fromWire(existing.recommendedDirection) ?: type.defaultDirection).wireValue,
+                metadataFetchedAt = System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis()
             )
             readingDao.upsertSingleSeries(updated)
-            if (resolved.chapterTitles.isNotEmpty()) {
+            if (mergedChapterTitles.isNotEmpty()) {
                 val existingChapters = readingDao.observeSeriesWithDetails(seriesKey).first()?.chapters.orEmpty()
                 val updatedChapters = existingChapters.mapNotNull { ch ->
                     val chKey = normalizeChapterKey(ch.chapterNumber) ?: return@mapNotNull null
-                    val apiTitle = resolved.chapterTitles[chKey] ?: return@mapNotNull null
+                    val apiTitle = mergedChapterTitles[chKey] ?: return@mapNotNull null
                     if (apiTitle == ch.title) null else ch.copy(title = apiTitle)
                 }
                 if (updatedChapters.isNotEmpty()) {
@@ -248,35 +255,40 @@ class ReadingsRepository @Inject constructor(
         }
     }
 
+    private suspend fun resolveAssignedReadingChannels(): List<TelegramAssignedChannel> {
+        var binding = tokenStore.observeBotBinding().first()
+        var channels = binding?.channels.orEmpty()
+            .filter { it.purpose == TelegramChannelPurpose.READINGS }
+        if (channels.isEmpty() && binding != null) {
+            val refreshed = runCatching { telegramGateway.connectBot(binding.bot).getOrNull() }.getOrNull()
+            if (refreshed is BotHandshakeOutcome.Connected) {
+                binding = TelegramBotBinding(bot = refreshed.bot, channels = refreshed.channels)
+                tokenStore.saveBotBinding(binding)
+                channels = refreshed.channels.filter { it.purpose == TelegramChannelPurpose.READINGS }
+            }
+        }
+        if (channels.isEmpty()) {
+            val discovered = telegramGateway.listChats(100).getOrDefault(emptyList())
+                .filter { it.title.contains("readings", ignoreCase = true) }
+                .map { chat ->
+                    TelegramAssignedChannel(
+                        chatId = chat.chatId,
+                        purpose = TelegramChannelPurpose.READINGS,
+                        title = chat.title
+                    )
+                }
+            if (discovered.isNotEmpty()) {
+                channels = discovered
+            }
+        }
+        return channels
+    }
+
     suspend fun syncAssignedReadingChannels(maxMessagesPerChannel: Int = 2_000): Result<ReadingSyncReport> =
         withContext(Dispatchers.IO) {
             runCatching {
                 syncMutex.withLock {
-                    var binding = tokenStore.observeBotBinding().first()
-                    var channels = binding?.channels.orEmpty()
-                        .filter { it.purpose == TelegramChannelPurpose.READINGS }
-                    if (channels.isEmpty() && binding != null) {
-                        val refreshed = runCatching { telegramGateway.connectBot(binding.bot).getOrNull() }.getOrNull()
-                        if (refreshed is BotHandshakeOutcome.Connected) {
-                            binding = TelegramBotBinding(bot = refreshed.bot, channels = refreshed.channels)
-                            tokenStore.saveBotBinding(binding)
-                            channels = refreshed.channels.filter { it.purpose == TelegramChannelPurpose.READINGS }
-                        }
-                    }
-                    if (channels.isEmpty()) {
-                        val discovered = telegramGateway.listChats(100).getOrDefault(emptyList())
-                            .filter { it.title.contains("readings", ignoreCase = true) }
-                            .map { chat ->
-                                TelegramAssignedChannel(
-                                    chatId = chat.chatId,
-                                    purpose = TelegramChannelPurpose.READINGS,
-                                    title = chat.title
-                                )
-                            }
-                        if (discovered.isNotEmpty()) {
-                            channels = discovered
-                        }
-                    }
+                    val channels = resolveAssignedReadingChannels()
                     if (channels.isEmpty()) {
                         return@withLock ReadingSyncReport(0, 0, 0)
                     }
@@ -319,83 +331,259 @@ class ReadingsRepository @Inject constructor(
                         }
                     }
 
-                    val grouped = linkedMapOf<String, MutableList<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>>()
-                    for (pair in parsedItems) {
-                        val seriesKey = pair.first.ids.canonicalReadingKey(pair.first.type)
-                        grouped.getOrPut(seriesKey) { mutableListOf() }.add(pair)
-                    }
-
-                    val builtResults = coroutineScope {
-                        grouped.entries.map { (seriesKey, items) ->
-                            async {
-                                buildSeriesEntity(
-                                    seriesKey = seriesKey,
-                                    items = items,
-                                    existing = existingSeriesMap[seriesKey]
-                                )
-                            }
-                        }.awaitAll()
-                    }
-                    val seriesEntities = builtResults.map { it.entity }
-                    val chapterTitlesBySeries = builtResults.associate { it.entity.seriesKey to it.chapterTitles }
-
-                    val chapterEntities = grouped.flatMap { (seriesKey, items) ->
-                        val now = System.currentTimeMillis()
-                        val seenKeys = HashSet<String>()
-                        val apiTitles = chapterTitlesBySeries[seriesKey].orEmpty()
-                        items.mapNotNull { (parsed, msg) ->
-                            var chapterKey = parsed.chapterKey(seriesKey)
-                            if (!seenKeys.add(chapterKey)) {
-                                chapterKey = "$chapterKey#${msg.messageId}"
-                            }
-                            val msgPair = msg.chatId to msg.messageId
-                            val apiTitle = parsed.chapter?.let(::normalizeChapterKey)?.let { apiTitles[it] }
-                            ReadingChapterEntity(
-                                chapterKey = chapterKey,
-                                seriesKey = seriesKey,
-                                telegramChatId = msg.chatId,
-                                telegramMessageId = msg.messageId,
-                                telegramFileId = msg.fileId,
-                                telegramUniqueFileId = msg.uniqueFileId,
-                                fileName = msg.fileName,
-                                mimeType = msg.mimeType,
-                                fileSizeBytes = msg.fileSizeBytes,
-                                readingType = parsed.type.wireValue,
-                                volumeNumber = parsed.volume,
-                                chapterNumber = parsed.chapter,
-                                chapterRangeStart = parsed.chapterRangeStart,
-                                chapterRangeEnd = parsed.chapterRangeEnd,
-                                title = apiTitle ?: parsed.title ?: existingChapterTitles[msgPair],
-                                colorMode = parsed.colorMode?.wireValue,
-                                lang = parsed.lang,
-                                releaseGroup = parsed.group,
-                                edition = parsed.edition,
-                                direction = parsed.direction.wireValue,
-                                pageLayout = parsed.pageLayout.wireValue,
-                                pageCount = parsed.pages ?: existingPageCounts[msgPair],
-                                extraCategory = parsed.extraCategory,
-                                extraName = parsed.extraName,
-                                extraId = parsed.extraId,
-                                localPath = existingLocalPaths[msgPair],
-                                dateEpochSec = msg.dateEpochSec,
-                                updatedAt = now
-                            )
-                        }
-                    }
-
-                    if (seriesEntities.isNotEmpty()) readingDao.upsertSeries(seriesEntities)
-                    if (chapterEntities.isNotEmpty()) readingDao.upsertChapters(chapterEntities)
+                    val report = ingestParsedItemsLocked(
+                        parsedItems = parsedItems,
+                        existingSeriesMap = existingSeriesMap,
+                        existingLocalPaths = existingLocalPaths,
+                        existingPageCounts = existingPageCounts,
+                        existingChapterTitles = existingChapterTitles
+                    )
                     readingDao.deleteChaptersNotInChats(channels.map { it.chatId })
                     readingDao.deleteOrphanSeries()
-
-                    ReadingSyncReport(
-                        syncedSeries = seriesEntities.size,
-                        syncedChapters = chapterEntities.size,
-                        removedChapters = removedCount
-                    )
+                    report.copy(removedChapters = removedCount)
                 }
             }
         }
+
+    /**
+     * Delta-only sync for background/foreground open: fetches only messages newer than the
+     * latest synced message ID per channel, falling back to full history only for empty channels.
+     */
+    suspend fun syncIncrementalReadingChannels(maxMessagesPerChannel: Int = 2_000): Result<ReadingSyncReport> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                syncMutex.withLock {
+                    val channels = resolveAssignedReadingChannels()
+                    if (channels.isEmpty()) {
+                        return@withLock ReadingSyncReport(0, 0, 0)
+                    }
+
+                    val parsedItems = mutableListOf<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>()
+                    for (channel in channels) {
+                        val latestId = readingDao.getLatestMessageIdForChat(channel.chatId)
+                        val scan = if (latestId != null && latestId > 0L) {
+                            telegramGateway.scanChatMediaSince(channel.chatId, latestId, maxMessagesPerChannel)
+                        } else {
+                            telegramGateway.scanChatMediaHistory(channel.chatId, maxMessagesPerChannel)
+                        }.getOrElse { err ->
+                            Timber.w(err, "Skipping incremental readings scan for chat=%d", channel.chatId)
+                            continue
+                        }
+                        scan.messages.forEach { msg ->
+                            val parsed = ReadingCaptionParser.parse(msg.caption)
+                            if (parsed != null) {
+                                parsedItems += parsed to msg
+                            }
+                        }
+                    }
+                    if (parsedItems.isEmpty()) {
+                        return@withLock ReadingSyncReport(0, 0, 0)
+                    }
+                    ingestDeltaParsedItemsLocked(parsedItems)
+                }
+            }
+        }
+
+    /**
+     * Directly ingests newly received TDLib channel posts without refetching chat history from Telegram.
+     */
+    suspend fun ingestIncomingReadingMessages(
+        messages: List<TelegramCatalogMediaMessage>
+    ): Result<ReadingSyncReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val parsedItems = messages.mapNotNull { msg ->
+                val parsed = ReadingCaptionParser.parse(msg.caption) ?: return@mapNotNull null
+                parsed to msg
+            }
+            if (parsedItems.isEmpty()) return@runCatching ReadingSyncReport(0, 0, 0)
+            syncMutex.withLock {
+                ingestDeltaParsedItemsLocked(parsedItems)
+            }
+        }
+    }
+
+    /**
+     * Reconciles a live TDLib deletion or edit mutation in Room without rescanning Telegram history.
+     */
+    suspend fun applyChannelMutation(mutation: TelegramChannelMutation): Boolean =
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                when (mutation) {
+                    is TelegramChannelMutation.Deleted -> {
+                        val ids = mutation.messageIds.distinct()
+                        if (ids.isEmpty()) return@withLock false
+                        val existing = ids.chunked(900).flatMap { chunk ->
+                            readingDao.getChaptersByMessages(mutation.chatId, chunk)
+                        }
+                        if (existing.isEmpty()) return@withLock false
+                        ids.chunked(900).forEach { chunk ->
+                            readingDao.deleteChaptersByMessages(mutation.chatId, chunk)
+                        }
+                        readingDao.deleteOrphanSeries()
+                        true
+                    }
+
+                    is TelegramChannelMutation.Edited -> {
+                        val existing = readingDao.getChaptersByMessages(
+                            mutation.chatId,
+                            listOf(mutation.messageId)
+                        )
+                        val media = mutation.mediaMessage
+                        val parsed = media?.let { ReadingCaptionParser.parse(it.caption) }
+                        if (media == null || parsed == null) {
+                            if (existing.isEmpty()) return@withLock false
+                            readingDao.deleteChaptersByMessages(mutation.chatId, listOf(mutation.messageId))
+                            readingDao.deleteOrphanSeries()
+                            return@withLock true
+                        }
+                        val nextSeriesKey = parsed.ids.canonicalReadingKey(parsed.type)
+                        val nextChapterKey = parsed.chapterKey(nextSeriesKey)
+                        if (existing.any { it.chapterKey != nextChapterKey }) {
+                            readingDao.deleteChaptersByMessages(mutation.chatId, listOf(mutation.messageId))
+                        }
+                        val preserved = existing.firstOrNull { it.chapterKey == nextChapterKey }
+                            ?: existing.firstOrNull()
+                        val msgPair = media.chatId to media.messageId
+                        val localPaths = if (preserved?.localPath != null) mapOf(msgPair to preserved.localPath) else emptyMap()
+                        val pageCounts = if (preserved?.pageCount != null) mapOf(msgPair to preserved.pageCount) else emptyMap()
+                        val titles = if (preserved?.title != null) mapOf(msgPair to preserved.title) else emptyMap()
+                        ingestDeltaParsedItemsLocked(
+                            parsedItems = listOf(parsed to media),
+                            extraLocalPaths = localPaths,
+                            extraPageCounts = pageCounts,
+                            extraChapterTitles = titles
+                        )
+                        if (existing.isNotEmpty() && existing.any { it.seriesKey != nextSeriesKey }) {
+                            readingDao.deleteOrphanSeries()
+                        }
+                        true
+                    }
+                }
+            }
+        }
+
+    private suspend fun ingestDeltaParsedItemsLocked(
+        parsedItems: List<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>,
+        extraLocalPaths: Map<Pair<Long, Long>, String?> = emptyMap(),
+        extraPageCounts: Map<Pair<Long, Long>, Int?> = emptyMap(),
+        extraChapterTitles: Map<Pair<Long, Long>, String?> = emptyMap()
+    ): ReadingSyncReport {
+        val seriesKeys = parsedItems.map { (p, _) -> p.ids.canonicalReadingKey(p.type) }.distinct()
+        val existingSeriesMap = seriesKeys.chunked(500)
+            .flatMap { chunk -> readingDao.getSeriesByKeys(chunk) }
+            .associateBy { it.seriesKey }
+        val existingSeriesChapters = seriesKeys.chunked(500)
+            .flatMap { chunk -> readingDao.getChaptersForSeries(chunk) }
+        val localPaths = HashMap<Pair<Long, Long>, String?>(existingSeriesChapters.size + extraLocalPaths.size)
+        val pageCounts = HashMap<Pair<Long, Long>, Int?>(existingSeriesChapters.size + extraPageCounts.size)
+        val chapterTitles = HashMap<Pair<Long, Long>, String?>(existingSeriesChapters.size + extraChapterTitles.size)
+        val existingKeysBySeries = HashMap<String, MutableMap<String, Pair<Long, Long>>>()
+        existingSeriesChapters.forEach { row ->
+            val key = row.telegramChatId to row.telegramMessageId
+            localPaths[key] = row.localPath
+            pageCounts[key] = row.pageCount
+            chapterTitles[key] = row.title
+            existingKeysBySeries.getOrPut(row.seriesKey) { HashMap() }[row.chapterKey] = key
+        }
+        extraLocalPaths.forEach { (k, v) -> if (v != null) localPaths[k] = v }
+        extraPageCounts.forEach { (k, v) -> if (v != null) pageCounts[k] = v }
+        extraChapterTitles.forEach { (k, v) -> if (v != null) chapterTitles[k] = v }
+
+        return ingestParsedItemsLocked(
+            parsedItems = parsedItems,
+            existingSeriesMap = existingSeriesMap,
+            existingLocalPaths = localPaths,
+            existingPageCounts = pageCounts,
+            existingChapterTitles = chapterTitles,
+            existingKeysBySeries = existingKeysBySeries
+        )
+    }
+
+    private suspend fun ingestParsedItemsLocked(
+        parsedItems: List<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>,
+        existingSeriesMap: Map<String, ReadingSeriesEntity>,
+        existingLocalPaths: Map<Pair<Long, Long>, String?>,
+        existingPageCounts: Map<Pair<Long, Long>, Int?>,
+        existingChapterTitles: Map<Pair<Long, Long>, String?>,
+        existingKeysBySeries: Map<String, Map<String, Pair<Long, Long>>> = emptyMap()
+    ): ReadingSyncReport {
+        val grouped = linkedMapOf<String, MutableList<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>>()
+        for (pair in parsedItems) {
+            val seriesKey = pair.first.ids.canonicalReadingKey(pair.first.type)
+            grouped.getOrPut(seriesKey) { mutableListOf() }.add(pair)
+        }
+
+        val builtResults = coroutineScope {
+            grouped.entries.map { (seriesKey, items) ->
+                async {
+                    buildSeriesEntity(
+                        seriesKey = seriesKey,
+                        items = items,
+                        existing = existingSeriesMap[seriesKey],
+                        existingChapterTitles = existingChapterTitles
+                    )
+                }
+            }.awaitAll()
+        }
+        val seriesEntities = builtResults.map { it.entity }
+        val chapterTitlesBySeries = builtResults.associate { it.entity.seriesKey to it.chapterTitles }
+
+        val chapterEntities = grouped.flatMap { (seriesKey, items) ->
+            val now = System.currentTimeMillis()
+            val seenKeys = HashSet<String>()
+            val existingSeriesKeys = existingKeysBySeries[seriesKey].orEmpty()
+            val apiTitles = chapterTitlesBySeries[seriesKey].orEmpty()
+            items.mapNotNull { (parsed, msg) ->
+                val msgPair = msg.chatId to msg.messageId
+                var chapterKey = parsed.chapterKey(seriesKey)
+                val ownerInDb = existingSeriesKeys[chapterKey]
+                if (!seenKeys.add(chapterKey) || (ownerInDb != null && ownerInDb != msgPair)) {
+                    chapterKey = "$chapterKey#${msg.messageId}"
+                    seenKeys.add(chapterKey)
+                }
+                val apiTitle = parsed.chapter?.let(::normalizeChapterKey)?.let { apiTitles[it] }
+                ReadingChapterEntity(
+                    chapterKey = chapterKey,
+                    seriesKey = seriesKey,
+                    telegramChatId = msg.chatId,
+                    telegramMessageId = msg.messageId,
+                    telegramFileId = msg.fileId,
+                    telegramUniqueFileId = msg.uniqueFileId,
+                    fileName = msg.fileName,
+                    mimeType = msg.mimeType,
+                    fileSizeBytes = msg.fileSizeBytes,
+                    readingType = parsed.type.wireValue,
+                    volumeNumber = parsed.volume,
+                    chapterNumber = parsed.chapter,
+                    chapterRangeStart = parsed.chapterRangeStart,
+                    chapterRangeEnd = parsed.chapterRangeEnd,
+                    title = apiTitle ?: parsed.title ?: existingChapterTitles[msgPair],
+                    colorMode = parsed.colorMode?.wireValue,
+                    lang = parsed.lang,
+                    releaseGroup = parsed.group,
+                    edition = parsed.edition,
+                    direction = parsed.direction.wireValue,
+                    pageLayout = parsed.pageLayout.wireValue,
+                    pageCount = parsed.pages ?: existingPageCounts[msgPair],
+                    extraCategory = parsed.extraCategory,
+                    extraName = parsed.extraName,
+                    extraId = parsed.extraId,
+                    localPath = existingLocalPaths[msgPair],
+                    dateEpochSec = msg.dateEpochSec,
+                    updatedAt = now
+                )
+            }
+        }
+
+        if (seriesEntities.isNotEmpty()) readingDao.upsertSeries(seriesEntities)
+        if (chapterEntities.isNotEmpty()) readingDao.upsertChapters(chapterEntities)
+
+        return ReadingSyncReport(
+            syncedSeries = seriesEntities.size,
+            syncedChapters = chapterEntities.size,
+            removedChapters = 0
+        )
+    }
 
     suspend fun ensureChapterReady(chapterKey: String): Result<ExtractedChapterPages> =
         withContext(Dispatchers.IO) {
@@ -578,26 +766,47 @@ class ReadingsRepository @Inject constructor(
         seriesKey: String,
         items: List<Pair<ParsedReadingCaption, TelegramCatalogMediaMessage>>,
         existing: ReadingSeriesEntity?,
+        existingChapterTitles: Map<Pair<Long, Long>, String?> = emptyMap(),
         forceMetadataRefresh: Boolean = false
     ): BuiltSeriesResult {
         val firstParsed = items.first().first
-        var mergedIds = firstParsed.ids
+        var mergedIds = mergeIds(firstParsed.ids, existing?.toExternalIds())
         items.drop(1).forEach { (p, _) -> mergedIds = mergeIds(mergedIds, p.ids) }
         val inferredName = inferTitleFromFileName(items.first().second.fileName)
         val fallbackTitle = inferredName.ifBlank { firstParsed.title ?: items.first().second.fileName }
         val now = System.currentTimeMillis()
-        val hasRecentMetadata = !forceMetadataRefresh &&
-            existing != null &&
+        val cachedChapterTitles = decodeChapterTitles(existing?.chapterTitlesJson)
+        val hasUntitledChapter = items.any { (parsed, msg) ->
+            val chKey = parsed.chapter?.let(::normalizeChapterKey) ?: return@any false
+            parsed.title.isNullOrBlank() &&
+                existingChapterTitles[msg.chatId to msg.messageId].isNullOrBlank() &&
+                cachedChapterTitles[chKey].isNullOrBlank()
+        }
+        val lastMetaFetchAt = existing?.metadataFetchedAt ?: 0L
+        val hasCoreMetadata = existing != null &&
             !existing.coverUrl.isNullOrBlank() &&
             existing.providerRatingsJson.isNotBlank() &&
-            (now - existing.updatedAt) < 6 * 3_600_000L
-        val resolved: ResolvedReadingMetadata? = if (hasRecentMetadata) {
+            lastMetaFetchAt > 0L
+        val cacheExpired = (now - lastMetaFetchAt) >= 6 * 3_600_000L
+        val shouldRetryForNewChapters = hasUntitledChapter && (now - lastMetaFetchAt) >= 30_000L
+        val shouldResolveMetadata = forceMetadataRefresh ||
+            !hasCoreMetadata ||
+            cacheExpired ||
+            shouldRetryForNewChapters
+
+        val resolved: ResolvedReadingMetadata? = if (!shouldResolveMetadata) {
             null
         } else {
             runCatching {
                 readingMetadataClient.resolveReading(firstParsed.type, mergedIds, fallbackTitle).getOrNull()
             }.getOrNull()
         }
+
+        val mergedChapterTitles = mergeChapterTitles(
+            cached = cachedChapterTitles,
+            fresh = resolved?.chapterTitles.orEmpty()
+        )
+        val nextMetadataFetchedAt = if (resolved != null) now else lastMetaFetchAt
 
         val finalIds = mergeIds(mergedIds, resolved?.ids)
         val existingRatings = decodeRatings(existing?.providerRatingsJson)
@@ -641,16 +850,22 @@ class ReadingsRepository @Inject constructor(
             rating = resolved?.rating ?: existing?.rating,
             providerRatingsJson = if (ratings.isNotEmpty()) json.encodeToString(ratings) else existing?.providerRatingsJson.orEmpty(),
             artworkOptionsJson = if (artworks.isNotEmpty()) json.encodeToString(artworks) else existing?.artworkOptionsJson.orEmpty(),
+            chapterTitlesJson = if (mergedChapterTitles.isNotEmpty()) {
+                json.encodeToString(mergedChapterTitles)
+            } else {
+                existing?.chapterTitlesJson.orEmpty().ifBlank { "{}" }
+            },
             recommendedDirection = (resolved?.recommendedDirection ?: firstParsed.direction).wireValue,
             userDirectionOverride = existing?.userDirectionOverride,
             isInLibrary = existing?.isInLibrary ?: false,
             isFavorite = existing?.isFavorite ?: false,
             userRating = existing?.userRating,
+            metadataFetchedAt = nextMetadataFetchedAt,
             updatedAt = now
         )
         return BuiltSeriesResult(
             entity = entity,
-            chapterTitles = resolved?.chapterTitles.orEmpty()
+            chapterTitles = mergedChapterTitles
         )
     }
 
@@ -797,4 +1012,25 @@ class ReadingsRepository @Inject constructor(
     private fun decodeArtworks(raw: String?): List<MediaArtworkOption> =
         if (raw.isNullOrBlank()) emptyList()
         else runCatching { json.decodeFromString<List<MediaArtworkOption>>(raw) }.getOrDefault(emptyList())
+
+    private fun decodeChapterTitles(raw: String?): Map<String, String> =
+        if (raw.isNullOrBlank()) emptyMap()
+        else runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+
+    private fun mergeChapterTitles(
+        cached: Map<String, String>,
+        fresh: Map<String, String>
+    ): Map<String, String> {
+        if (cached.isEmpty() && fresh.isEmpty()) return emptyMap()
+        val merged = LinkedHashMap<String, String>(cached.size + fresh.size)
+        cached.forEach { (k, v) ->
+            val clean = v.trim()
+            if (clean.isNotEmpty()) merged[k] = clean
+        }
+        fresh.forEach { (k, v) ->
+            val clean = v.trim()
+            if (clean.isNotEmpty()) merged[k] = clean
+        }
+        return merged
+    }
 }

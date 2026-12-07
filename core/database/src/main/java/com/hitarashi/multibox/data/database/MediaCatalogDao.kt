@@ -61,6 +61,9 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun getStreamsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramMediaStreamEntity>
 
+    @Query("SELECT MAX(telegram_message_id) FROM telegram_media_streams WHERE telegram_chat_id = :chatId")
+    suspend fun getLatestMessageIdForChat(chatId: Long): Long?
+
     @Query("DELETE FROM telegram_media_streams WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun deleteStreamsByMessages(chatId: Long, messageIds: List<Long>)
 

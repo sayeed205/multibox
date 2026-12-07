@@ -119,10 +119,7 @@ class VideoHubViewModel @Inject constructor(
         searchQuery,
         userPreferencesRepository.activeExperienceFlow,
         combine(
-            combine(
-                isSyncing,
-                telegramChannelNotificationCoordinator.isForegroundSyncing
-            ) { manual, foreground -> manual || foreground },
+            isSyncing,
             statusMessage,
             tokenStore.observeBotBinding(),
             traktAuthCoordinator.authState,

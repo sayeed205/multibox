@@ -114,7 +114,7 @@ class VideoHubViewModelTest {
             every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
         }
         val coordinator = mockk<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator> {
-            every { isForegroundSyncing } returns MutableStateFlow(false)
+            every { isForegroundSyncing } returns MutableStateFlow(true)
         }
 
         val vm = VideoHubViewModel(
@@ -128,6 +128,8 @@ class VideoHubViewModelTest {
         )
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 
+        // Background/foreground auto-sync must not show the manual refresh loading indicator.
+        assertThat(vm.uiState.value.isSyncing).isFalse()
         assertThat(vm.uiState.value.shows).containsExactly(showTitle)
         assertThat(vm.uiState.value.movies).containsExactly(movieTitle)
         assertThat(vm.uiState.value.continueWatching).hasSize(1)
