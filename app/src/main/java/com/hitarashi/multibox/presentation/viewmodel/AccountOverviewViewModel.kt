@@ -6,9 +6,9 @@ import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -33,7 +33,7 @@ data class AccountOverviewUiState(
 @HiltViewModel
 class AccountOverviewViewModel @Inject constructor(
     private val telegramAuthGateway: TelegramAuthGateway,
-    private val tokenStore: AppleMusicTokenStore,
+    private val botBindingStore: TelegramBotBindingStore,
     private val traktAuthCoordinator: TraktAuthCoordinator,
     private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository
@@ -44,7 +44,7 @@ class AccountOverviewViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             combine(
-                tokenStore.observeBotBinding(),
+                botBindingStore.observeBotBinding(),
                 telegramAuthGateway.authState
             ) { binding, auth ->
                 if (auth is TelegramAuthState.Ready) binding?.bot?.botUserId else null
@@ -76,7 +76,7 @@ class AccountOverviewViewModel @Inject constructor(
 
     val uiState: StateFlow<AccountOverviewUiState> = combine(
         telegramAuthGateway.currentUser,
-        tokenStore.observeBotBinding(),
+        botBindingStore.observeBotBinding(),
         botAvatarPath,
         trackerLabelsFlow
     ) { user, binding, botPhoto, trackers ->

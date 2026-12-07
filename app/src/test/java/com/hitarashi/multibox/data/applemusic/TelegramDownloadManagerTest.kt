@@ -3,7 +3,7 @@ package com.hitarashi.multibox.data.applemusic
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.AppleTrackEntity
 import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
@@ -51,7 +51,7 @@ class TelegramDownloadManagerTest {
             albumName = "Album B"
         )
 
-        val gateway = mockk<TelegramMediaCatalogGateway> {
+        val gateway = mockk<TelegramFileStreamGateway> {
             every { fileStreamUpdates } returns emptyFlow()
             coEvery { resolvePlayableFileId(10, -1001L, 55L) } returns Result.success(10)
             coEvery { requestFileStream(10, 0L) } returns Result.success(
@@ -116,7 +116,7 @@ class TelegramDownloadManagerTest {
             fileName = "offline.m4a",
             localPath = localAudio.absolutePath
         )
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val gateway = mockk<TelegramFileStreamGateway>(relaxed = true)
         val dao = mockk<AppleCatalogDao>(relaxUnitFun = true) {
             coEvery { getAllVariants() } returns listOf(variant)
         }

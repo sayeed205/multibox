@@ -6,8 +6,8 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -29,7 +29,7 @@ class TdlibAudioDataSourceTest {
             deleteOnExit()
         }
 
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramFileStreamGateway>()
         coEvery { gateway.resolvePlayableFileId(77, -1001L, 10L) } returns Result.success(77)
         coEvery { gateway.awaitFileBytes(77, 0L) } returns Result.success(
             TelegramFileStreamState(

@@ -6,13 +6,9 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.applemusic.TrackCaptionParser
-import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
-import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
-import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.ArtistEntity
@@ -24,6 +20,7 @@ import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
 import com.hitarashi.multibox.data.database.toDomainModel
 import com.hitarashi.multibox.data.database.toEntity
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramPageScanOutcome
 import com.hitarashi.multibox.utils.MultiboxDirectories
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -58,7 +55,7 @@ data class MusicPostNotificationSummary(
 
 @Singleton
 class AppleCatalogRepository internal constructor(
-    private val telegramCatalogGateway: TelegramMediaCatalogGateway,
+    private val telegramChannelFeedGateway: TelegramChannelFeedGateway,
     private val appleMusicScraper: AppleMusicCatalogClient,
     private val appleCatalogDao: AppleCatalogDao,
     private val musicDao: MusicDao,
@@ -70,7 +67,7 @@ class AppleCatalogRepository internal constructor(
 ) {
     @Inject
     constructor(
-        telegramCatalogGateway: TelegramMediaCatalogGateway,
+        telegramChannelFeedGateway: TelegramChannelFeedGateway,
         appleMusicScraper: AppleMusicCatalogClient,
         appleCatalogDao: AppleCatalogDao,
         musicDao: MusicDao,
@@ -78,7 +75,7 @@ class AppleCatalogRepository internal constructor(
         codecSupport: PlatformAudioCodecSupport,
         userPreferencesRepository: UserPreferencesRepository
     ) : this(
-        telegramCatalogGateway = telegramCatalogGateway,
+        telegramChannelFeedGateway = telegramChannelFeedGateway,
         appleMusicScraper = appleMusicScraper,
         appleCatalogDao = appleCatalogDao,
         musicDao = musicDao,
@@ -135,45 +132,14 @@ class AppleCatalogRepository internal constructor(
 
     fun observeVariantCount(): Flow<Int> = appleCatalogDao.observeVariantCount()
 
-    fun observeBotBinding(): Flow<TelegramBotBinding?> = tokenStore.observeBotBinding()
-
     suspend fun getSelectedChat(): Pair<Long, String>? = tokenStore.getSelectedMusicChat()
 
-    suspend fun listAccessibleChats(limit: Int = 60): Result<List<TelegramChatSummary>> =
-        telegramCatalogGateway.listChats(limit)
-
-    suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> =
-        telegramCatalogGateway.listKnownBots(limit)
-
-    suspend fun searchBotByUsername(username: String): Result<TelegramBotSummary> =
-        telegramCatalogGateway.searchBotByUsername(username)
-
-    suspend fun connectAndConfigureBot(bot: TelegramBotSummary): Result<BotHandshakeOutcome> {
-        val outcomeResult = telegramCatalogGateway.connectBot(bot)
-        val outcome = outcomeResult.getOrNull()
-        if (outcome is BotHandshakeOutcome.Connected) {
-            tokenStore.saveBotBinding(
-                TelegramBotBinding(
-                    bot = outcome.bot,
-                    channels = outcome.channels
-                )
-            )
-            val musicChannels = outcome.channels.filter {
-                it.purpose == TelegramChannelPurpose.MUSIC
-            }
-            if (musicChannels.isEmpty()) {
-                refreshMusicLibraryProjection()
-            } else {
-                musicChannels.forEach { musicChannel ->
-                    syncTelegramChat(musicChannel.chatId, musicChannel.title)
-                }
-            }
+    suspend fun clearRemoteIndex() = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            appleCatalogDao.clearRemoteIndex()
+            tokenStore.clearSelectedMusicChat()
+            refreshMusicLibraryProjection()
         }
-        return outcomeResult
-    }
-
-    suspend fun clearBotBinding() {
-        tokenStore.clearBotBinding()
     }
 
     suspend fun resolveNotificationSummary(
@@ -223,8 +189,11 @@ class AppleCatalogRepository internal constructor(
         syncMutex.withLock {
             runCatching {
                 tokenStore.saveSelectedMusicChat(chatId, chatTitle)
-                val scanResult = telegramCatalogGateway.scanChatAudioSince(chatId, latestId, maxMessages)
-                    .getOrThrow()
+                val scanResult = telegramChannelFeedGateway.scanChatAudio(
+                    chatId = chatId,
+                    afterMessageId = latestId,
+                    maxMessages = maxMessages
+                ).getOrThrow()
                 if (scanResult.messages.isEmpty()) {
                     return@runCatching CatalogSyncReport(
                         scannedMessages = 0,
@@ -235,6 +204,58 @@ class AppleCatalogRepository internal constructor(
                     )
                 }
                 ingestDeltaAudioMessagesLocked(chatId, scanResult.messages)
+            }
+        }
+    }
+
+    suspend fun syncMusicChannelPage(
+        chatId: Long,
+        chatTitle: String,
+        beforeMessageId: Long? = null,
+        afterMessageId: Long? = null,
+        pageSize: Int = 400
+    ): Result<TelegramPageScanOutcome> = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            runCatching {
+                tokenStore.saveSelectedMusicChat(chatId, chatTitle)
+                val scanResult = if (beforeMessageId == null) {
+                    telegramChannelFeedGateway.scanChatAudio(
+                        chatId = chatId,
+                        afterMessageId = afterMessageId,
+                        maxMessages = pageSize
+                    )
+                } else {
+                    telegramChannelFeedGateway.scanChatAudioPage(
+                        chatId = chatId,
+                        beforeMessageId = beforeMessageId,
+                        afterMessageId = afterMessageId,
+                        maxMessages = pageSize
+                    )
+                }.getOrThrow()
+
+                val msgIds = scanResult.messages.map { it.messageId }.distinct()
+                val existingByTrackCodec = if (msgIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    msgIds.chunked(900)
+                        .flatMap { chunk -> appleCatalogDao.getVariantsByMessages(chatId, chunk) }
+                        .associateBy { it.appleTrackId to it.codec }
+                }
+                val variants = buildVariantsFromMessages(scanResult.messages, existingByTrackCodec)
+                if (variants.isNotEmpty()) {
+                    appleCatalogDao.upsertVariants(variants)
+                    val trackIds = variants.map { it.appleTrackId }.distinct()
+                    fetchMissingMetadata(trackIds)
+                } else if (scanResult.reachedHistoryEnd) {
+                    refreshMusicLibraryProjection()
+                }
+                TelegramPageScanOutcome(
+                    scannedMessages = scanResult.messages.size,
+                    parsedItems = variants.size,
+                    oldestScannedMessageId = scanResult.oldestScannedMessageId,
+                    newestScannedMessageId = scanResult.messages.maxOfOrNull { it.messageId },
+                    reachedHistoryEnd = scanResult.reachedHistoryEnd
+                )
             }
         }
     }
@@ -326,8 +347,11 @@ class AppleCatalogRepository internal constructor(
         syncMutex.withLock {
             runCatching {
                 tokenStore.saveSelectedMusicChat(chatId, chatTitle)
-                val scanResult = telegramCatalogGateway.scanChatAudioHistory(chatId, maxMessages)
-                    .getOrThrow()
+                val scanResult = telegramChannelFeedGateway.scanChatAudio(
+                    chatId = chatId,
+                    afterMessageId = null,
+                    maxMessages = maxMessages
+                ).getOrThrow()
                 val messages = scanResult.messages
                 val existingForChat = appleCatalogDao.getVariantsForChat(chatId)
                 val existingByTrackCodec = existingForChat.associateBy { it.appleTrackId to it.codec }

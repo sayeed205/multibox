@@ -157,7 +157,7 @@ constructor(
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
         val LAUNCH_TAB = stringPreferencesKey("launch_tab")
         val ACTIVE_EXPERIENCE = stringPreferencesKey("active_experience")
-        val ENRICHED_V2_TITLES = stringSetPreferencesKey("enriched_v6_title_keys")
+        val ENRICHED_TITLE_KEYS = stringSetPreferencesKey("enriched_title_keys")
         val VIDEO_AUTOPLAY_NEXT = booleanPreferencesKey("video_autoplay_next")
         val VIDEO_DEFAULT_QUALITY = stringPreferencesKey("video_default_quality")
         val VIDEO_PREFERRED_AUDIO_LANG = stringPreferencesKey("video_preferred_audio_lang")
@@ -255,6 +255,7 @@ constructor(
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
         val TELEGRAM_PREFERRED_CODEC = stringPreferencesKey("telegram_preferred_codec")
         val TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED = booleanPreferencesKey("telegram_live_profile_music_enabled")
+        val TELEGRAM_BACKFILL_PAUSED = booleanPreferencesKey("telegram_backfill_paused")
         val OFFLINE_MODE_ENABLED = booleanPreferencesKey("offline_mode_enabled")
         val STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
         val AUTO_DOWNLOAD_LIKED_ENABLED = booleanPreferencesKey("auto_download_liked_enabled")
@@ -821,6 +822,17 @@ constructor(
     suspend fun setTelegramLiveProfileMusicEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.TELEGRAM_LIVE_PROFILE_MUSIC_ENABLED] = enabled
+        }
+    }
+
+    val telegramBackfillPausedFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_BACKFILL_PAUSED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setTelegramBackfillPaused(paused: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TELEGRAM_BACKFILL_PAUSED] = paused
         }
     }
 
@@ -2511,13 +2523,13 @@ constructor(
     }
 
     suspend fun isTitleEnrichedAtLatest(titleKey: String): Boolean =
-        titleKey in (dataStore.data.first()[PreferencesKeys.ENRICHED_V2_TITLES] ?: emptySet())
+        titleKey in (dataStore.data.first()[PreferencesKeys.ENRICHED_TITLE_KEYS] ?: emptySet())
 
     suspend fun markTitleEnrichedAtLatest(titleKey: String) {
         dataStore.edit { prefs ->
-            val current = prefs[PreferencesKeys.ENRICHED_V2_TITLES] ?: emptySet()
+            val current = prefs[PreferencesKeys.ENRICHED_TITLE_KEYS] ?: emptySet()
             if (titleKey !in current) {
-                prefs[PreferencesKeys.ENRICHED_V2_TITLES] = current + titleKey
+                prefs[PreferencesKeys.ENRICHED_TITLE_KEYS] = current + titleKey
             }
         }
     }

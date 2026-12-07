@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 
 @Immutable
 sealed class Screen(val route: String) {
+    open val rootRoute: String get() = route
     object Home : Screen("home")
     object Search : Screen("search")
     object Library : Screen("library")
@@ -18,7 +19,11 @@ sealed class Screen(val route: String) {
     }
     object MoviesHome : Screen("movies_home")
     object ReadingsHome : Screen("readings_home")
-    object ReadingsSearch : Screen("readings_search")
+    object ReadingsSearch : Screen("readings_search?tag={tag}") {
+        override val rootRoute: String = "readings_search"
+        fun createRoute(tag: String? = null): String =
+            if (tag.isNullOrBlank()) rootRoute else "$rootRoute?tag=${Uri.encode(tag.trim())}"
+    }
     object ReadingsLibrary : Screen("readings_library")
     object ReadingDetail : Screen("reading_detail/{seriesKey}") {
         fun createRoute(seriesKey: String) = "reading_detail/${Uri.encode(seriesKey)}"

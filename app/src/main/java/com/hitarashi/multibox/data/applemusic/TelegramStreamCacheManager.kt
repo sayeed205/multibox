@@ -15,7 +15,7 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.SimpleCache
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.service.player.TdlibAudioDataSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -47,7 +47,7 @@ import javax.inject.Singleton
 @Singleton
 class TelegramStreamCacheManager internal constructor(
     private val context: Context,
-    private val telegramGateway: TelegramMediaCatalogGateway,
+    private val telegramGateway: TelegramFileStreamGateway,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val prebufferDelayMs: Long = PREBUFFER_DELAY_MS
@@ -55,7 +55,7 @@ class TelegramStreamCacheManager internal constructor(
     @Inject
     constructor(
         @ApplicationContext context: Context,
-        telegramGateway: TelegramMediaCatalogGateway,
+        telegramGateway: TelegramFileStreamGateway,
         userPreferencesRepository: UserPreferencesRepository
     ) : this(
         context = context.applicationContext,

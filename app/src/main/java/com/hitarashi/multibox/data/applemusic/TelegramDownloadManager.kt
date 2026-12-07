@@ -3,7 +3,7 @@ package com.hitarashi.multibox.data.applemusic
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.toDomainModel
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
@@ -63,7 +63,7 @@ sealed interface TelegramDownloadState {
  */
 @Singleton
 class TelegramDownloadManager internal constructor(
-    private val telegramGateway: TelegramMediaCatalogGateway,
+    private val telegramGateway: TelegramFileStreamGateway,
     private val appleCatalogDao: AppleCatalogDao,
     private val appleCatalogRepository: AppleCatalogRepository,
     private val codecSupport: PlatformAudioCodecSupport,
@@ -74,7 +74,7 @@ class TelegramDownloadManager internal constructor(
 ) {
     @Inject
     constructor(
-        telegramGateway: TelegramMediaCatalogGateway,
+        telegramGateway: TelegramFileStreamGateway,
         appleCatalogDao: AppleCatalogDao,
         appleCatalogRepository: AppleCatalogRepository,
         codecSupport: PlatformAudioCodecSupport,

@@ -1,22 +1,22 @@
 package com.hitarashi.multibox.presentation.navigation
 
-internal fun isMainRootRoute(route: String?): Boolean = when (route) {
-    Screen.Home.route,
-    Screen.Search.route,
-    Screen.Library.route,
-    Screen.WatchHome.route,
-    Screen.WatchSearch.route,
-    Screen.WatchLibrary.route,
-    Screen.MoviesHome.route,
-    Screen.ReadingsHome.route,
-    Screen.ReadingsSearch.route,
-    Screen.ReadingsLibrary.route -> true
+internal fun isMainRootRoute(route: String?): Boolean = when (route?.substringBefore('?')) {
+    Screen.Home.rootRoute,
+    Screen.Search.rootRoute,
+    Screen.Library.rootRoute,
+    Screen.WatchHome.rootRoute,
+    Screen.WatchSearch.rootRoute,
+    Screen.WatchLibrary.rootRoute,
+    Screen.MoviesHome.rootRoute,
+    Screen.ReadingsHome.rootRoute,
+    Screen.ReadingsSearch.rootRoute,
+    Screen.ReadingsLibrary.rootRoute -> true
     else -> false
 }
 
-internal fun mainRootRouteIndex(route: String?): Int? = when (route) {
-    Screen.Home.route, Screen.WatchHome.route, Screen.ReadingsHome.route -> 0
-    Screen.Search.route, Screen.WatchSearch.route, Screen.ReadingsSearch.route -> 1
-    Screen.Library.route, Screen.WatchLibrary.route, Screen.ReadingsLibrary.route -> 2
+internal fun mainRootRouteIndex(route: String?): Int? = when (route?.substringBefore('?')) {
+    Screen.Home.rootRoute, Screen.WatchHome.rootRoute, Screen.ReadingsHome.rootRoute -> 0
+    Screen.Search.rootRoute, Screen.WatchSearch.rootRoute, Screen.ReadingsSearch.rootRoute -> 1
+    Screen.Library.rootRoute, Screen.WatchLibrary.rootRoute, Screen.ReadingsLibrary.rootRoute -> 2
     else -> null
 }

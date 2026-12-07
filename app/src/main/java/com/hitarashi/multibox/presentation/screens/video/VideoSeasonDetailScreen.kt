@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
@@ -126,14 +125,7 @@ fun VideoSeasonDetailScreen(
                         seasonEpisodes.map { VideoEpisodeListEntry.Available(it) }
                     }
                     val primaryEp = uiState.primaryEpisode
-                    val primaryProg = primaryEp?.progress
-                    val durationMs = primaryProg?.durationMs?.takeIf { it > 0L }
-                        ?: ((primaryEp?.episode?.runtimeMinutes ?: 0) * 60_000L)
-                    val resumePosMs = primaryProg?.positionMs ?: 0L
-                    val minutesLeft = if (durationMs > resumePosMs && resumePosMs > 0L) {
-                        (durationMs - resumePosMs) / 60_000L
-                    } else null
-                    val hasResume = resumePosMs > 60_000L && primaryProg?.isWatched != true
+                    val primaryCta = uiState.primaryPlaybackCta
                     val seasonAllWatched = season?.allWatched ?: false
                     val seasonDownloaded = seasonEpisodes.any { VideoDownloadManager.isEpisodeDownloaded(it) }
                     val listState = rememberLazyListState()
@@ -303,27 +295,9 @@ fun VideoSeasonDetailScreen(
                                                 )
                                             )
 
-                                            val primaryEpLabel = primaryEp?.let {
-                                                val ep = it.episode
-                                                if (hasResume) {
-                                                    "Resume S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
-                                                } else {
-                                                    "Watch S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
-                                                }
-                                            } ?: "No stream linked"
-
-                                            val primarySubLabel = uiState.primaryBundle?.let { bundle ->
-                                                VideoCatalogRepository.formatWatchCtaSubtitle(
-                                                    bundle = bundle,
-                                                    runtimeMinutes = primaryEp?.episode?.runtimeMinutes,
-                                                    remainingMinutes = minutesLeft,
-                                                    hasResume = hasResume
-                                                )
-                                            }
-
                                             ReefinPillCtaButton(
-                                                label = primaryEpLabel,
-                                                subtitle = primarySubLabel,
+                                                label = primaryCta.actionLabel,
+                                                subtitle = primaryCta.subtitle,
                                                 enabled = uiState.primaryBundle != null,
                                                 onClick = {
                                                     primaryEp?.let { onPlayEpisode(media.title.titleKey, it.episode.episodeKey) }

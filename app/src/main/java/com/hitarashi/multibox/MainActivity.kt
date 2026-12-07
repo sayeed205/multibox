@@ -101,6 +101,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import com.hitarashi.multibox.presentation.components.TelegramUploadSnackbarHost
+import com.hitarashi.multibox.presentation.navigation.MainIntentCommand
+import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
 import com.hitarashi.multibox.presentation.viewmodel.PlayerSheetState
 
 import androidx.compose.ui.unit.Dp
@@ -238,10 +241,7 @@ class MainActivity : ComponentActivity() {
     lateinit var externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
     @Inject
     lateinit var telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
-    private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private val _pendingDeepLinkRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val intentRouter = MainIntentRouter()
 
     private val systemSplashGone = mutableStateOf(false)
 
@@ -506,117 +506,53 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent == null) return
-
-        when {
-            intent.action == MainActivityIntentContract.ACTION_SHUFFLE_ALL -> {
+        val command = intentRouter.routeIntent(intent) ?: return
+        when (command) {
+            MainIntentCommand.ShuffleAll -> {
                 Timber.tag("TileDebug").d("handleIntent: ACTION_SHUFFLE_ALL received")
                 playerViewModel.triggerShuffleAllFromTile()
-                intent.action = null
+                intent?.action = null
             }
-            
-            intent.action == MainActivityIntentContract.ACTION_OPEN_PLAYLIST -> {
-                intent.getStringExtra(MainActivityIntentContract.EXTRA_PLAYLIST_ID)?.let { playlistId ->
-                    _pendingPlaylistNavigation.value = playlistId
-                }
-                intent.action = null
-            }
-
-            intent.action == MainActivityIntentContract.ACTION_OPEN_UPDATES -> {
-                _pendingUpdatesNavigation.value = true
-                intent.action = null
-            }
-
-            intent.action == MainActivityIntentContract.ACTION_OPEN_VIDEO_DETAIL -> {
-                val titleKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_TITLE_KEY)
-                val episodeKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY)
-                if (!titleKey.isNullOrBlank()) {
-                    _pendingDeepLinkRoute.value = Screen.VideoDetail.createRoute(titleKey, episodeKey)
-                }
-                intent.action = null
-            }
-
-            intent.action == MainActivityIntentContract.ACTION_PLAY_VIDEO -> {
-                val titleKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_TITLE_KEY)
-                val episodeKey = intent.getStringExtra(MainActivityIntentContract.EXTRA_EPISODE_KEY)
-                if (!titleKey.isNullOrBlank() && !episodeKey.isNullOrBlank()) {
-                    _pendingDeepLinkRoute.value = Screen.VideoPlayer.createRoute(titleKey, episodeKey)
-                }
-                intent.action = null
-            }
-
-            intent.action == MainActivityIntentContract.ACTION_OPEN_ALBUM -> {
-                val albumId = intent.getLongExtra(MainActivityIntentContract.EXTRA_ALBUM_ID, 0L)
-                if (albumId != 0L) {
-                    _pendingDeepLinkRoute.value = Screen.AlbumDetail.createRoute(albumId)
-                }
-                intent.action = null
-            }
-
-            intent.getBooleanExtra("ACTION_SHOW_PLAYER", false) -> {
-                playerViewModel.showPlayer()
-            }
-
-            intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
-                intent.data?.let { uri ->
-                    val uriStr = uri.toString()
-                    val trackerProvider = externalTrackerCoordinator.providerForRedirectUri(uriStr)
-                    if (traktAuthCoordinator.isTraktRedirectUri(uriStr)) {
+            is MainIntentCommand.OpenPlaylist,
+            MainIntentCommand.OpenUpdates,
+            is MainIntentCommand.OpenDeepLink -> intent?.action = null
+            MainIntentCommand.ShowPlayer -> playerViewModel.showPlayer()
+            is MainIntentCommand.HandleViewUri -> {
+                val uri = command.uri
+                val uriStr = uri.toString()
+                val trackerProvider = externalTrackerCoordinator.providerForRedirectUri(uriStr)
+                when {
+                    traktAuthCoordinator.isTraktRedirectUri(uriStr) ->
                         traktAuthCoordinator.handleOAuthCallback(uriStr)
-                    } else if (trackerProvider != null) {
+                    trackerProvider != null ->
                         externalTrackerCoordinator.handleOAuthCallback(trackerProvider, uriStr)
-                    } else {
-                        persistUriPermissionIfNeeded(intent, uri)
+                    else -> {
+                        if (intent != null) persistUriPermissionIfNeeded(intent, uri)
                         playerViewModel.playExternalUri(uri)
                     }
                 }
-                clearExternalIntentPayload(intent)
+                if (intent != null) clearExternalIntentPayload(intent)
             }
-
-            intent.action == android.content.Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
-                resolveStreamUri(intent)?.let { uri ->
-                    persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
-                }
-                clearExternalIntentPayload(intent)
+            is MainIntentCommand.PlaySharedAudio -> {
+                if (intent != null) persistUriPermissionIfNeeded(intent, command.uri)
+                playerViewModel.playExternalUri(command.uri)
+                if (intent != null) clearExternalIntentPayload(intent)
             }
-            
-            intent.action == "com.hitarashi.multibox.ACTION_PLAY_SONG" -> {
-                val shouldOpenPlayer = intent.getBooleanExtra("ACTION_SHOW_PLAYER", false)
-                intent.getStringExtra("song_id")?.let { songId ->
-                    lifecycleScope.launch {
-                        val song = playerViewModel.observeSongs(listOf(songId))
-                            .firstOrNull()
-                            ?.firstOrNull()
-                        if (song != null) {
-                            playerViewModel.playSong(song)
-                            if (shouldOpenPlayer) {
-                                playerViewModel.showPlayer()
-                            }
+            is MainIntentCommand.PlaySongFromWidget -> {
+                lifecycleScope.launch {
+                    val song = playerViewModel.observeSongs(listOf(command.songId))
+                        .firstOrNull()
+                        ?.firstOrNull()
+                    if (song != null) {
+                        playerViewModel.playSong(song)
+                        if (command.showPlayer) {
+                            playerViewModel.showPlayer()
                         }
                     }
                 }
-                intent.action = null
+                intent?.action = null
             }
         }
-    }
-    
-    private fun resolveStreamUri(intent: Intent): android.net.Uri? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)?.let { return it }
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyUri = intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)
-            if (legacyUri != null) return legacyUri
-        }
-
-        intent.clipData?.let { clipData ->
-            if (clipData.itemCount > 0) {
-                return clipData.getItemAt(0).uri
-            }
-        }
-
-        return intent.data
     }
 
     private fun persistUriPermissionIfNeeded(intent: Intent, uri: android.net.Uri) {
@@ -690,7 +626,7 @@ class MainActivity : ComponentActivity() {
 
         val isMediaControllerReady by playerViewModel.isMediaControllerReady.collectAsStateWithLifecycle()
         
-        val pendingPlaylistNav by _pendingPlaylistNavigation.collectAsStateWithLifecycle()
+        val pendingPlaylistNav by intentRouter.pendingPlaylistNavigation.collectAsStateWithLifecycle()
         var processedPlaylistId by remember { mutableStateOf<String?>(null) }
         
         LaunchedEffect(pendingPlaylistNav, isMediaControllerReady) {
@@ -703,7 +639,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         success = navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlistId))
                         if (success) {
-                            _pendingPlaylistNavigation.value = null
+                            intentRouter.consumePlaylistNavigation()
                         } else {
                             delay(100)
                             attempts++
@@ -718,31 +654,31 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val pendingUpdatesNav by _pendingUpdatesNavigation.collectAsStateWithLifecycle()
+        val pendingUpdatesNav by intentRouter.pendingUpdatesNavigation.collectAsStateWithLifecycle()
         LaunchedEffect(pendingUpdatesNav) {
             if (!pendingUpdatesNav) return@LaunchedEffect
             // The NavHost may not be attached yet when the activity is cold-started from the notification.
             repeat(50) {
                 if (navController.navigateSafely(Screen.Updates.route)) {
-                    _pendingUpdatesNavigation.value = false
+                    intentRouter.consumeUpdatesNavigation()
                     return@LaunchedEffect
                 }
                 delay(100)
             }
-            _pendingUpdatesNavigation.value = false
+            intentRouter.consumeUpdatesNavigation()
         }
 
-        val pendingDeepLink by _pendingDeepLinkRoute.collectAsStateWithLifecycle()
+        val pendingDeepLink by intentRouter.pendingDeepLinkRoute.collectAsStateWithLifecycle()
         LaunchedEffect(pendingDeepLink) {
             val route = pendingDeepLink ?: return@LaunchedEffect
             repeat(50) {
                 if (navController.navigateSafely(route)) {
-                    _pendingDeepLinkRoute.value = null
+                    intentRouter.consumeDeepLinkRoute()
                     return@LaunchedEffect
                 }
                 delay(100)
             }
-            _pendingDeepLinkRoute.value = null
+            intentRouter.consumeDeepLinkRoute()
         }
 
         var canShowLoadingIndicator by remember { mutableStateOf(false) }
@@ -827,7 +763,6 @@ class MainActivity : ComponentActivity() {
                 Screen.SettingsCategory.route,
                 Screen.DelimiterConfig.route,
                 Screen.PaletteStyle.route,
-                Screen.RecentlyPlayed.route,
                 Screen.DeviceCapabilities.route,
                 Screen.EasterEgg.route,
                 Screen.WordDelimiterConfig.route,
@@ -1503,50 +1438,4 @@ private class DynamicSmoothCornerShape(
             cachedOutline = it
         }
     }
-}
-
-@Composable
-private fun TelegramUploadSnackbarHost(
-    coordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator,
-    currentRoute: String?,
-    navController: NavHostController,
-    modifier: Modifier = Modifier
-) {
-    val snackbarHostState = remember { SnackbarHostState() }
-    val latestRoute by androidx.compose.runtime.rememberUpdatedState(currentRoute)
-
-    LaunchedEffect(coordinator) {
-        coordinator.uploadUiEvents.collect { event ->
-            if (latestRoute?.startsWith(Screen.VideoPlayer.route.substringBefore("{")) == true) {
-                return@collect
-            }
-            val message = if (event.body.isNotBlank()) {
-                "${event.title} · ${event.body}"
-            } else {
-                event.title
-            }
-            val targetRoute = when {
-                event.seriesKey != null -> Screen.ReadingDetail.createRoute(event.seriesKey)
-                event.titleKey != null -> Screen.VideoDetail.createRoute(event.titleKey, event.episodeKey)
-                event.albumId != null -> Screen.AlbumDetail.createRoute(event.albumId)
-                else -> null
-            }
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = if (targetRoute != null) "View" else null,
-                withDismissAction = true,
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed && targetRoute != null) {
-                navController.navigateSafely(targetRoute)
-            }
-        }
-    }
-
-    com.hitarashi.multibox.presentation.components.MultiboxSnackbarHost(
-        hostState = snackbarHostState,
-        modifier = modifier,
-        applyBottomOverlayPadding = false
-    )
 }

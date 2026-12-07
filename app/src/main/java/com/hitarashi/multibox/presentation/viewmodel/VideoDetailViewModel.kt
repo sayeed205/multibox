@@ -11,12 +11,14 @@ import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.data.video.PersonCreditsRepository
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.TelegramVideoStreamKey
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.data.video.VideoDownloadState
 import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import com.hitarashi.multibox.data.video.buildVideoSeasonEpisodeDisplayList
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +55,7 @@ data class VideoDetailUiState(
     val primaryEpisode: MediaEpisodeGroup? = null,
     val missingEpisode: VideoEpisodeListEntry.Missing? = null,
     val primaryBundle: ResolvedPlaybackBundle? = null,
+    val primaryPlaybackCta: VideoPlaybackCtaSummary = VideoPlaybackCtaSummary(),
     val credits: MediaCreditsBundle? = null,
     val isLoadingCredits: Boolean = false,
     val isRefreshingMetadata: Boolean = false,
@@ -65,6 +68,7 @@ data class VideoDetailUiState(
 class VideoDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val videoCatalogRepository: VideoCatalogRepository,
+    private val personCreditsRepository: PersonCreditsRepository,
     private val videoDownloadManager: VideoDownloadManager,
     private val themeStateHolder: ThemeStateHolder
 ) : ViewModel() {
@@ -97,7 +101,7 @@ class VideoDetailViewModel @Inject constructor(
             if (titleKey.isBlank() || scopeKey.isNullOrBlank()) {
                 flowOf(null)
             } else {
-                videoCatalogRepository.observeCredits(titleKey, scopeKey)
+                personCreditsRepository.observeCredits(titleKey, scopeKey)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -211,7 +215,7 @@ class VideoDetailViewModel @Inject constructor(
     private suspend fun loadCreditsForScope(scopeKey: String, forceRefresh: Boolean) {
         isLoadingCreditsFlow.value = true
         try {
-            runCatching { videoCatalogRepository.ensureCreditsLoaded(titleKey, scopeKey, forceRefresh) }
+            runCatching { personCreditsRepository.ensureCreditsLoaded(titleKey, scopeKey, forceRefresh) }
         } finally {
             isLoadingCreditsFlow.value = false
         }
@@ -302,7 +306,7 @@ class VideoDetailViewModel @Inject constructor(
             fixedSeasonNumber != null -> selectedSummary?.primaryEpisode ?: seasonEpisodes.firstOrNull()
             else -> nextUp ?: seasonEpisodes.firstOrNull()
         }
-        val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
+        val bundle = focused?.let { VideoStreamPresenter.resolvePlaybackBundleSync(it, media) }
         val seasonMeta = activeSeason?.let { sNum ->
             media.seasonsMetadata.firstOrNull { it.seasonNumber == sNum }
         }
@@ -324,6 +328,13 @@ class VideoDetailViewModel @Inject constructor(
             0
         }
 
+        val primaryPlaybackCta = VideoDetailStateProjector.projectPlaybackCta(
+            episode = focused,
+            bundle = bundle,
+            isMovie = isMovie,
+            totalEpisodesCount = media.episodes.size
+        )
+
         VideoDetailUiState(
             titleKey = titleKey,
             media = media,
@@ -342,6 +353,7 @@ class VideoDetailViewModel @Inject constructor(
             primaryEpisode = focused,
             missingEpisode = missingEpisode,
             primaryBundle = bundle,
+            primaryPlaybackCta = primaryPlaybackCta,
             credits = credits,
             isLoadingCredits = loadingCredits,
             isRefreshingMetadata = isRefreshing,

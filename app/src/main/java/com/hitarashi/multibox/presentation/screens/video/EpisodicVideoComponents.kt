@@ -112,7 +112,7 @@ import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
 import com.hitarashi.multibox.presentation.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
@@ -1221,7 +1221,7 @@ fun EpisodicEpisodeRow(
                 formattedDate?.let(::add)
                 ep.runtimeMinutes?.takeIf { it > 0 }?.let { add("${it}min") }
                 bestVideo?.let { vid ->
-                    val sz = VideoCatalogRepository.formatStreamFileSize(vid.fileSizeBytes)
+                    val sz = VideoStreamPresenter.formatStreamFileSize(vid.fileSizeBytes)
                     val verSuffix = if (episode.videoStreams.size > 1) " (${episode.videoStreams.size})" else ""
                     if (sz != null) add("$sz$verSuffix")
                 }
@@ -1560,7 +1560,7 @@ fun EpisodicExtraRow(
     val specsText = remember(primaryVideo, extra.audioStreams, extra.subtitleStreams) {
         buildList {
             primaryVideo?.qualityLabel?.takeIf { it.isNotBlank() }?.let(::add)
-            primaryVideo?.let { VideoCatalogRepository.formatStreamFileSize(it.fileSizeBytes) }?.let(::add)
+            primaryVideo?.let { VideoStreamPresenter.formatStreamFileSize(it.fileSizeBytes) }?.let(::add)
             if (extra.audioStreams.isNotEmpty()) {
                 val langs = extra.audioStreams.mapNotNull { it.lang?.uppercase() }.distinct()
                 if (langs.isNotEmpty()) add(langs.joinToString("/"))

@@ -4,19 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.clients.ReadingMetadataClient
 import com.hitarashi.multibox.core.clients.ReadingSearchHit
-import com.hitarashi.multibox.core.model.media.MediaArtworkKind
-import com.hitarashi.multibox.core.model.media.ReadingDirection
 import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.readings.ReadingChapterItem
 import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
 import com.hitarashi.multibox.data.readings.ReadingsRepository
-import com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
+import com.hitarashi.multibox.data.telegram.TelegramBotCoordinator
+import com.hitarashi.multibox.data.telegram.TelegramCatalogBackfillCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,9 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -58,8 +55,6 @@ data class ReadingsHubUiState(
     val hasReadingChannels: Boolean = false,
     val isSyncing: Boolean = false,
     val isResyncingBot: Boolean = false,
-    val isRefreshingMetadata: Boolean = false,
-    val downloadingChapters: Set<String> = emptySet(),
     val statusMessage: String? = null
 )
 
@@ -67,19 +62,15 @@ data class ReadingsHubUiState(
 class ReadingsHubViewModel @Inject constructor(
     private val readingsRepository: ReadingsRepository,
     private val readingMetadataClient: ReadingMetadataClient,
-    private val tokenStore: AppleMusicTokenStore,
+    private val botBindingStore: TelegramBotBindingStore,
+    private val telegramBotCoordinator: TelegramBotCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val notificationCoordinator: TelegramChannelNotificationCoordinator
+    private val backfillCoordinator: TelegramCatalogBackfillCoordinator? = null
 ) : ViewModel() {
 
     private val localSyncing = MutableStateFlow(false)
     private val isResyncingBot = MutableStateFlow(false)
-    private val _isRefreshingMetadata = MutableStateFlow(false)
-    val isRefreshingMetadataState: StateFlow<Boolean> = _isRefreshingMetadata.asStateFlow()
-    private val _downloadingChapters = MutableStateFlow<Set<String>>(emptySet())
-    val downloadingChaptersState: StateFlow<Set<String>> = _downloadingChapters.asStateFlow()
     private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessageState: StateFlow<String?> = _statusMessage.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -93,24 +84,17 @@ class ReadingsHubViewModel @Inject constructor(
     private val _isSearchingOnline = MutableStateFlow(false)
     val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
 
-    val pendingSearchTag: StateFlow<String?> = readingsRepository.pendingSearchTag
-
     private var onlineSearchJob: Job? = null
 
     val uiState: StateFlow<ReadingsHubUiState> = combine(
         readingsRepository.observeCatalogSeries(),
-        tokenStore.observeBotBinding(),
+        botBindingStore.observeBotBinding(),
         userPreferencesRepository.activeExperienceFlow,
-        combine(
-            localSyncing,
-            isResyncingBot,
-            _isRefreshingMetadata,
-            _downloadingChapters
-        ) { local, resyncBot, refreshMeta, dl ->
-            SyncSlice(local, resyncBot, refreshMeta, dl)
+        combine(localSyncing, isResyncingBot) { local, resyncBot ->
+            local to resyncBot
         },
         _statusMessage
-    ) { seriesList, binding, exp, meta, msg ->
+    ) { seriesList, binding, exp, (isSyncingNow, resyncingBot), msg ->
         val assigned = binding?.channels.orEmpty()
         val readings = assigned.filter { it.purpose == TelegramChannelPurpose.READINGS }
         val hasChannels = readings.isNotEmpty()
@@ -149,17 +133,11 @@ class ReadingsHubViewModel @Inject constructor(
             assignedChannels = assigned,
             readingChannels = readings,
             hasReadingChannels = hasChannels,
-            isSyncing = meta.isSyncing,
-            isResyncingBot = meta.isResyncingBot,
-            isRefreshingMetadata = meta.isRefreshingMetadata,
-            downloadingChapters = meta.downloading,
+            isSyncing = isSyncingNow,
+            isResyncingBot = resyncingBot,
             statusMessage = msg
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingsHubUiState())
-
-    fun observeSeries(seriesKey: String) = readingsRepository.observeSeries(seriesKey)
-
-    fun observeSeriesDetail(seriesKey: String) = readingsRepository.observeSeriesOrPreview(seriesKey)
 
     fun openOnlineSearchHit(hit: ReadingSearchHit): String = readingsRepository.cacheOnlinePreviewHit(hit)
 
@@ -174,7 +152,20 @@ class ReadingsHubViewModel @Inject constructor(
         viewModelScope.launch {
             localSyncing.value = true
             try {
-                readingsRepository.syncAssignedReadingChannels()
+                val coordinator = backfillCoordinator
+                val incompleteBackfill = coordinator?.progress?.value?.let {
+                    it.totalChannels > 0 && it.completedChannels < it.totalChannels
+                } == true
+                if (coordinator != null && incompleteBackfill) {
+                    coordinator.resume()
+                    _statusMessage.value = "Catalog sync resumed"
+                    return@launch
+                }
+                val channels = telegramBotCoordinator.resolveAssignedChannels(
+                    purpose = TelegramChannelPurpose.READINGS,
+                    titleFallbackKeyword = "readings"
+                )
+                readingsRepository.syncAssignedReadingChannels(channelsOverride = channels)
                     .onSuccess { rep ->
                         _statusMessage.value = if (rep.syncedChapters == 0) {
                             "Catalog is up to date"
@@ -194,16 +185,6 @@ class ReadingsHubViewModel @Inject constructor(
     fun onSearchQueryChange(query: String) {
         _searchQuery.value = query
         triggerOnlineSearch(query, _searchFilterType.value)
-    }
-
-    fun requestSearchTag(tag: String) {
-        readingsRepository.requestSearchTag(tag)
-        _searchQuery.value = tag
-        triggerOnlineSearch(tag, _searchFilterType.value)
-    }
-
-    fun consumePendingSearchTag() {
-        readingsRepository.consumePendingSearchTag()
     }
 
     fun onSearchTypeFilterChange(type: ReadingMediaType?) {
@@ -230,53 +211,12 @@ class ReadingsHubViewModel @Inject constructor(
         }
     }
 
-    fun toggleLibrary(seriesKey: String) {
-        viewModelScope.launch {
-            val wasInLib = readingsRepository.observeSeries(seriesKey).first()?.entity?.isInLibrary == true
-            readingsRepository.toggleLibrary(seriesKey)
-            _statusMessage.value = if (wasInLib) "Removed from Reading List" else "Added to Reading List"
-        }
-    }
-
-    fun toggleFavorite(seriesKey: String) {
-        viewModelScope.launch { readingsRepository.toggleFavorite(seriesKey) }
-    }
-
-    fun setUserRating(seriesKey: String, ratingOutOfTen: Int?) {
-        viewModelScope.launch {
-            readingsRepository.setUserRating(seriesKey, ratingOutOfTen)
-            _statusMessage.value = ratingOutOfTen?.let { "Saved score $it/10 to trackers" } ?: "Cleared rating"
-        }
-    }
-
-    fun updateSeriesArtwork(seriesKey: String, kind: MediaArtworkKind, url: String?) {
-        viewModelScope.launch {
-            readingsRepository.updateSeriesArtwork(seriesKey, kind, url)
-            _statusMessage.value = if (url.isNullOrBlank()) {
-                "Cleared ${kind.displayLabel.lowercase()}"
-            } else {
-                "Updated ${kind.displayLabel.lowercase()}"
-            }
-        }
-    }
-
-    fun setDirectionOverride(seriesKey: String, direction: ReadingDirection) {
-        viewModelScope.launch {
-            readingsRepository.setDirectionOverride(seriesKey, direction)
-            _statusMessage.value = "Reading mode: ${direction.displayLabel}"
-        }
-    }
-
-    fun markChapterRead(seriesKey: String, chapterKey: String, read: Boolean) {
-        viewModelScope.launch { readingsRepository.markChapterReadState(seriesKey, chapterKey, read) }
-    }
-
     fun resyncBotAndFolder() {
         if (isResyncingBot.value) return
         viewModelScope.launch {
             isResyncingBot.value = true
             try {
-                readingsRepository.resyncBotAndFolder()
+                telegramBotCoordinator.resyncActiveBot()
                     .onSuccess { outcome ->
                         when (outcome) {
                             is BotHandshakeOutcome.Connected -> {
@@ -302,101 +242,7 @@ class ReadingsHubViewModel @Inject constructor(
         }
     }
 
-    fun refreshSeriesMetadata(seriesKey: String) {
-        if (_isRefreshingMetadata.value) return
-        viewModelScope.launch {
-            _isRefreshingMetadata.value = true
-            try {
-                val isLocal = readingsRepository.observeSeries(seriesKey).first() != null
-                if (isLocal) {
-                    readingsRepository.refreshSeriesMetadata(seriesKey)
-                        .onSuccess { _statusMessage.value = "Metadata refreshed" }
-                        .onFailure { err -> _statusMessage.value = err.message ?: "Unable to refresh metadata" }
-                } else {
-                    readingsRepository.syncAssignedReadingChannels()
-                    val nowLocal = readingsRepository.observeSeries(seriesKey).first() != null
-                    if (!nowLocal) {
-                        readingsRepository.refreshOnlinePreview(seriesKey, force = true)
-                    }
-                    _statusMessage.value = if (nowLocal) {
-                        "Found uploaded chapters in library"
-                    } else {
-                        "Metadata refreshed · Not uploaded yet"
-                    }
-                }
-            } finally {
-                _isRefreshingMetadata.value = false
-            }
-        }
-    }
-
-    fun downloadChapter(chapterKey: String) {
-        if (chapterKey in _downloadingChapters.value) return
-        viewModelScope.launch {
-            _downloadingChapters.update { it + chapterKey }
-            try {
-                readingsRepository.downloadChapterOffline(chapterKey)
-                    .onSuccess { _statusMessage.value = "Saved chapter for offline reading" }
-                    .onFailure { _statusMessage.value = it.message ?: "Chapter download failed" }
-            } finally {
-                _downloadingChapters.update { it - chapterKey }
-            }
-        }
-    }
-
-    fun downloadUnreadBatch(seriesKey: String, limit: Int = 5) {
-        viewModelScope.launch {
-            val targets = readingsRepository.observeSeries(seriesKey).first()
-                ?.chapters
-                ?.filter { !it.isDownloaded && it.progress?.isRead != true }
-                ?.take(limit)
-                .orEmpty()
-            if (targets.isEmpty()) {
-                _statusMessage.value = "No unread chapters left to download"
-                return@launch
-            }
-            _statusMessage.value = "Downloading ${targets.size} chapter${if (targets.size == 1) "" else "s"}…"
-            var okCount = 0
-            targets.forEach { ch ->
-                _downloadingChapters.update { it + ch.entity.chapterKey }
-                try {
-                    if (readingsRepository.downloadChapterOffline(ch.entity.chapterKey).isSuccess) {
-                        okCount++
-                    }
-                } finally {
-                    _downloadingChapters.update { it - ch.entity.chapterKey }
-                }
-            }
-            _statusMessage.value = "Downloaded $okCount/${targets.size} chapters offline"
-        }
-    }
-
-    fun removeDownload(chapterKey: String) {
-        viewModelScope.launch {
-            readingsRepository.removeOfflineDownload(chapterKey)
-            _statusMessage.value = "Removed offline chapter"
-        }
-    }
-
-    fun removeSeriesDownloads(seriesKey: String) {
-        viewModelScope.launch {
-            val count = readingsRepository.removeSeriesDownloads(seriesKey)
-            _statusMessage.value = if (count > 0) {
-                "Removed $count offline chapter${if (count == 1) "" else "s"}"
-            } else {
-                "No offline chapters to remove"
-            }
-        }
-    }
-
     fun dismissStatusMessage() {
         _statusMessage.value = null
     }
-
-    private data class SyncSlice(
-        val isSyncing: Boolean,
-        val isResyncingBot: Boolean,
-        val isRefreshingMetadata: Boolean,
-        val downloading: Set<String>
-    )
 }

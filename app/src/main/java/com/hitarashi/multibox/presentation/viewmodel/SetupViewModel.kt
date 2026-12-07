@@ -14,7 +14,7 @@ import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
-import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotCoordinator
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupStateHolder
 import com.hitarashi.multibox.presentation.components.TelegramBotSetupUiState
 import com.hitarashi.multibox.data.backup.BackupManager
@@ -100,12 +100,12 @@ class SetupViewModel @Inject constructor(
     private val backupManager: BackupManager,
     private val musicRepository: MusicRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
-    private val appleCatalogRepository: AppleCatalogRepository,
+    private val telegramBotCoordinator: TelegramBotCoordinator,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val botSetupStateHolder = TelegramBotSetupStateHolder(
-        appleCatalogRepository = appleCatalogRepository,
+        botCoordinator = telegramBotCoordinator,
         scope = viewModelScope
     )
 
@@ -627,7 +627,7 @@ class SetupViewModel @Inject constructor(
 
     fun logoutTelegram() {
         runTelegramAction {
-            appleCatalogRepository.clearBotBinding()
+            telegramBotCoordinator.disconnectBot()
             telegramAuthGateway.logout()
         }
     }

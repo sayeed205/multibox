@@ -3,9 +3,9 @@ package com.hitarashi.multibox.presentation.viewmodel
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.media.VideoMediaType
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.MediaWatchProgressEntity
@@ -89,7 +89,7 @@ class VideoHubViewModelTest {
             every { observeVideoLists() } returns flowOf(emptyList())
             coEvery { searchOnlineTitles(any(), any()) } returns emptyList()
         }
-        val tokenStore = mockk<AppleMusicTokenStore> {
+        val bindingStore = mockk<TelegramBotBindingStore> {
             every { observeBotBinding() } returns flowOf(null)
         }
         val telegramAuthGateway = mockk<com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway> {
@@ -115,18 +115,13 @@ class VideoHubViewModelTest {
         val prefs = mockk<UserPreferencesRepository> {
             every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
         }
-        val coordinator = mockk<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator> {
-            every { isForegroundSyncing } returns MutableStateFlow(true)
-        }
-
         val vm = VideoHubViewModel(
             repo,
-            tokenStore,
+            bindingStore,
             telegramAuthGateway,
             traktCoordinator,
             externalTrackerCoordinator,
-            prefs,
-            coordinator
+            prefs
         )
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 

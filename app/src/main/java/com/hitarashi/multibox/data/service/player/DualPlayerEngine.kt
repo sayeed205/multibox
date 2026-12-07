@@ -32,7 +32,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.flac.FlacExtractor
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.equalizer.EqualizerAudioSink
 import com.hitarashi.multibox.data.equalizer.EqualizerManager
 import com.hitarashi.multibox.data.model.AudioOutputMode
@@ -252,7 +252,7 @@ class DualPlayerEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val equalizerManager: EqualizerManager,
     private val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager,
-    private val telegramMediaCatalogGateway: TelegramMediaCatalogGateway,
+    private val telegramMediaCatalogGateway: TelegramFileStreamGateway,
     private val telegramStreamCacheManager: com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
 ) {
     private companion object {

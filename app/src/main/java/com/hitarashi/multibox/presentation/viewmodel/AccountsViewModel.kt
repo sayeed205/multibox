@@ -16,6 +16,7 @@ import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.preferences.ListenBrainzPreferencesRepository
 import com.hitarashi.multibox.data.preferences.TrackerPreferencesRepository
 import com.hitarashi.multibox.data.preferences.TrackerProviderPreferences
+import com.hitarashi.multibox.data.telegram.TelegramBotCoordinator
 import com.hitarashi.multibox.data.video.ActiveDeviceAuthSession
 import com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
 import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
@@ -150,13 +151,14 @@ class AccountsViewModel @Inject constructor(
     private val userPreferencesRepository: com.hitarashi.multibox.data.preferences.UserPreferencesRepository,
     private val telegramAuthGateway: TelegramAuthGateway,
     private val appleCatalogRepository: AppleCatalogRepository,
+    private val telegramBotCoordinator: TelegramBotCoordinator,
     private val traktAuthCoordinator: TraktAuthCoordinator,
     private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val scrobbleCoordinator: MediaScrobbleCoordinator
 ) : ViewModel() {
 
     private val botSetupStateHolder = TelegramBotSetupStateHolder(
-        appleCatalogRepository = appleCatalogRepository,
+        botCoordinator = telegramBotCoordinator,
         scope = viewModelScope
     )
     val botSetupState: StateFlow<TelegramBotSetupUiState> = botSetupStateHolder.state

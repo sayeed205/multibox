@@ -12,15 +12,15 @@ import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
-import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
 import com.hitarashi.multibox.data.database.ReadingChapterEntity
 import com.hitarashi.multibox.data.database.ReadingDao
 import com.hitarashi.multibox.data.database.ReadingSeriesEntity
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -30,7 +30,6 @@ import io.mockk.slot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
 
 class ReadingsRepositoryTitlePriorityTest {
@@ -39,15 +38,14 @@ class ReadingsRepositoryTitlePriorityTest {
     fun `prioritizes API series and chapter titles while keeping caption title optional`() = runTest {
         val context = mockk<Context>(relaxed = true)
         val dao = mockk<ReadingDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val metadataClient = mockk<ReadingMetadataClient>()
         val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
-        val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
         val readingsChannel = TelegramAssignedChannel(-100777L, TelegramChannelPurpose.READINGS, "Multibox - Readings")
-        every { tokenStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
+        every { bindingStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
 
         coEvery { dao.getAllSeries() } returns emptyList()
         coEvery { dao.getChaptersForChat(-100777L) } returns emptyList()
@@ -56,7 +54,7 @@ class ReadingsRepositoryTitlePriorityTest {
         coEvery { dao.upsertSeries(capture(seriesSlot)) } returns Unit
         coEvery { dao.upsertChapters(capture(chaptersSlot)) } returns Unit
 
-        coEvery { gateway.scanChatMediaHistory(-100777L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-100777L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 reachedHistoryEnd = true,
                 messages = listOf(
@@ -118,11 +116,11 @@ class ReadingsRepositoryTitlePriorityTest {
         val repo = ReadingsRepository(
             context = context,
             readingDao = dao,
-            tokenStore = tokenStore,
-            telegramGateway = gateway,
+            botBindingStore = bindingStore,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
             readingMetadataClient = metadataClient,
-            scrobbleCoordinator = scrobbler,
-            json = json
+            scrobbleCoordinator = scrobbler
         )
 
         val report = repo.syncAssignedReadingChannels().getOrThrow()
@@ -142,15 +140,14 @@ class ReadingsRepositoryTitlePriorityTest {
     fun `applies cached chapterTitlesJson to newly arrived chapters and refreshes when uncached`() = runTest {
         val context = mockk<Context>(relaxed = true)
         val dao = mockk<ReadingDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val metadataClient = mockk<ReadingMetadataClient>()
         val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
-        val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
         val readingsChannel = TelegramAssignedChannel(-100777L, TelegramChannelPurpose.READINGS, "Multibox - Readings")
-        every { tokenStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
+        every { bindingStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
 
         val now = System.currentTimeMillis()
         val cachedSeries = ReadingSeriesEntity(
@@ -199,7 +196,7 @@ class ReadingsRepositoryTitlePriorityTest {
         coEvery { dao.upsertChapters(capture(chaptersSlot)) } returns Unit
 
         // New chapter 5 arrives within cache TTL and its title is already in chapterTitlesJson: zero API calls!
-        coEvery { gateway.scanChatMediaHistory(-100777L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-100777L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 reachedHistoryEnd = true,
                 messages = listOf(
@@ -246,11 +243,11 @@ class ReadingsRepositoryTitlePriorityTest {
         val repo = ReadingsRepository(
             context = context,
             readingDao = dao,
-            tokenStore = tokenStore,
-            telegramGateway = gateway,
+            botBindingStore = bindingStore,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
             readingMetadataClient = metadataClient,
-            scrobbleCoordinator = scrobbler,
-            json = json
+            scrobbleCoordinator = scrobbler
         )
 
         repo.syncAssignedReadingChannels().getOrThrow()
@@ -260,7 +257,7 @@ class ReadingsRepositoryTitlePriorityTest {
 
         // Now new chapter 6 arrives that is NOT yet in cached chapterTitlesJson (and cooldown elapsed): re-resolves!
         coEvery { dao.getAllSeries() } returns listOf(cachedSeries.copy(metadataFetchedAt = now - 60_000L, updatedAt = now - 1_000L))
-        coEvery { gateway.scanChatMediaHistory(-100777L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-100777L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 reachedHistoryEnd = true,
                 messages = listOf(
@@ -324,15 +321,14 @@ class ReadingsRepositoryTitlePriorityTest {
     fun `incremental reading sync scans only newer messages and applies mutations without full refetch`() = runTest {
         val context = mockk<Context>(relaxed = true)
         val dao = mockk<ReadingDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val metadataClient = mockk<ReadingMetadataClient>()
         val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
-        val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
         val readingsChannel = TelegramAssignedChannel(-100777L, TelegramChannelPurpose.READINGS, "Multibox - Readings")
-        every { tokenStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
+        every { bindingStore.observeBotBinding() } returns flowOf(TelegramBotBinding(bot, listOf(readingsChannel)))
 
         val now = System.currentTimeMillis()
         val cachedSeries = ReadingSeriesEntity(
@@ -352,7 +348,7 @@ class ReadingsRepositoryTitlePriorityTest {
         val chaptersSlot = slot<List<ReadingChapterEntity>>()
         coEvery { dao.upsertChapters(capture(chaptersSlot)) } returns Unit
 
-        coEvery { gateway.scanChatMediaSince(-100777L, 101L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-100777L, afterMessageId = 101L, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 reachedHistoryEnd = true,
                 messages = listOf(
@@ -375,18 +371,18 @@ class ReadingsRepositoryTitlePriorityTest {
         val repo = ReadingsRepository(
             context = context,
             readingDao = dao,
-            tokenStore = tokenStore,
-            telegramGateway = gateway,
+            botBindingStore = bindingStore,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
             readingMetadataClient = metadataClient,
-            scrobbleCoordinator = scrobbler,
-            json = json
+            scrobbleCoordinator = scrobbler
         )
 
         val report = repo.syncIncrementalReadingChannels().getOrThrow()
         assertThat(report.syncedChapters).isEqualTo(1)
         assertThat(chaptersSlot.captured.single().title).isEqualTo("Spirits of the Deceased")
-        coVerify(exactly = 1) { gateway.scanChatMediaSince(-100777L, 101L, 2_000) }
-        coVerify(exactly = 0) { gateway.scanChatMediaHistory(any(), any()) }
+        coVerify(exactly = 1) { gateway.scanChatMedia(-100777L, afterMessageId = 101L, maxMessages = 2_000) }
+        coVerify(exactly = 0) { gateway.scanChatMedia(-100777L, afterMessageId = null, maxMessages = 2_000) }
         coVerify(exactly = 0) { metadataClient.resolveReading(any(), any(), any()) }
 
         // Deletion mutation updates DB directly without any Telegram scan.
@@ -406,9 +402,8 @@ class ReadingsRepositoryTitlePriorityTest {
             TelegramChannelMutation.Deleted(chatId = -100777L, messageIds = listOf(105L))
         )
         assertThat(deletedOk).isTrue()
-        coVerify(exactly = 1) { dao.deleteChaptersByMessages(-100777L, listOf(105L)) }
-        coVerify(exactly = 1) { dao.deleteOrphanSeries() }
-        coVerify(exactly = 0) { gateway.scanChatMediaHistory(any(), any()) }
+        coVerify(exactly = 1) { dao.deleteChaptersByMessagesAndPrune(-100777L, listOf(105L)) }
+        coVerify(exactly = 0) { gateway.scanChatMedia(any(), afterMessageId = null, maxMessages = any()) }
     }
 
     @Test
@@ -520,11 +515,10 @@ class ReadingsRepositoryTitlePriorityTest {
     fun `cacheOnlinePreviewHit and observeSeriesOrPreview expose full non-library metadata without chapters`() = runTest {
         val context = mockk<Context>(relaxed = true)
         val dao = mockk<ReadingDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val metadataClient = mockk<ReadingMetadataClient>()
         val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
-        val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         val targetKey = "reading:anilist:999"
         every { dao.observeSeriesWithDetails(targetKey) } returns flowOf(null)
@@ -544,7 +538,15 @@ class ReadingsRepositoryTitlePriorityTest {
             )
         )
 
-        val repo = ReadingsRepository(context, dao, tokenStore, gateway, metadataClient, scrobbler, json)
+        val repo = ReadingsRepository(
+            context = context,
+            readingDao = dao,
+            botBindingStore = bindingStore,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
+            readingMetadataClient = metadataClient,
+            scrobbleCoordinator = scrobbler
+        )
         val hit = ReadingSearchHit(
             type = ReadingMediaType.MANGA,
             title = "Vagabond",

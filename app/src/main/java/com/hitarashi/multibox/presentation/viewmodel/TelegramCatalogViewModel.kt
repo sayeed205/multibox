@@ -16,6 +16,7 @@ import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
 import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.utils.MultiboxDirectories
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,10 +76,10 @@ private data class CatalogControlState(
 class TelegramCatalogViewModel @Inject constructor(
     private val telegramAuthGateway: TelegramAuthGateway,
     private val catalogRepository: AppleCatalogRepository,
+    private val botBindingStore: TelegramBotBindingStore,
     codecSupport: PlatformAudioCodecSupport,
     private val downloadManager: TelegramDownloadManager,
-    private val userPreferencesRepository: UserPreferencesRepository,
-    telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
+    private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val dolbySupported = codecSupport.supportsDolbyEac3()
@@ -87,7 +88,7 @@ class TelegramCatalogViewModel @Inject constructor(
     val uiState: StateFlow<TelegramCatalogUiState> = combine(
         combine(
             telegramAuthGateway.authState,
-            catalogRepository.observeBotBinding(),
+            botBindingStore.observeBotBinding(),
             catalogRepository.observeCatalogTracks()
         ) { authState, binding, tracks -> Triple(authState, binding, tracks) },
         combine(

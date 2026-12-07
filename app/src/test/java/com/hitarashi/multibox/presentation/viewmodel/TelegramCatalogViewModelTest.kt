@@ -15,11 +15,12 @@ import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.CatalogSyncReport
 import com.hitarashi.multibox.data.applemusic.PlatformAudioCodecSupport
-import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
 import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -50,10 +51,12 @@ class TelegramCatalogViewModelTest {
         every { authState } returns this@TelegramCatalogViewModelTest.authState
     }
     private val catalogRepository = mockk<AppleCatalogRepository>(relaxUnitFun = true) {
-        every { observeBotBinding() } returns bindingFlow
         every { observeCatalogTracks() } returns tracksFlow
         every { observeCachedTrackCount() } returns cachedCountFlow
         every { observeVariantCount() } returns variantCountFlow
+    }
+    private val botBindingStore = mockk<TelegramBotBindingStore> {
+        every { observeBotBinding() } returns bindingFlow
     }
     private val codecSupport = mockk<PlatformAudioCodecSupport> {
         every { supportsDolbyEac3() } returns true
@@ -66,17 +69,13 @@ class TelegramCatalogViewModelTest {
         every { telegramPreferredCodecFlow } returns flowOf(TelegramPreferredCodec.AUTO)
         every { telegramLiveProfileMusicEnabledFlow } returns flowOf(false)
     }
-    private val notificationCoordinator = mockk<com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator> {
-        every { isForegroundSyncing } returns MutableStateFlow(false)
-    }
-
     private fun createViewModel(): TelegramCatalogViewModel = TelegramCatalogViewModel(
         telegramAuthGateway = telegramAuthGateway,
         catalogRepository = catalogRepository,
+        botBindingStore = botBindingStore,
         codecSupport = codecSupport,
         downloadManager = downloadManager,
-        userPreferencesRepository = userPreferencesRepository,
-        telegramChannelNotificationCoordinator = notificationCoordinator
+        userPreferencesRepository = userPreferencesRepository
     )
 
     @BeforeEach

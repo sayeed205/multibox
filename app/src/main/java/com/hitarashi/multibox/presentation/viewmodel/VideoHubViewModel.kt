@@ -8,9 +8,11 @@ import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
 import com.hitarashi.multibox.core.model.telegram.TelegramSessionUser
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
+import com.hitarashi.multibox.data.telegram.TelegramCatalogBackfillCoordinator
 import com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
@@ -75,12 +77,12 @@ data class VideoHubUiState(
 @HiltViewModel
 class VideoHubViewModel @Inject constructor(
     private val videoCatalogRepository: VideoCatalogRepository,
-    private val tokenStore: AppleMusicTokenStore,
+    private val botBindingStore: TelegramBotBindingStore,
     private val telegramAuthGateway: TelegramAuthGateway,
     private val traktAuthCoordinator: TraktAuthCoordinator,
     private val externalTrackerCoordinator: ExternalTrackerCoordinator,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
+    private val backfillCoordinator: TelegramCatalogBackfillCoordinator? = null
 ) : ViewModel() {
 
     private val filterType = MutableStateFlow<VideoMediaType?>(null)
@@ -125,7 +127,7 @@ class VideoHubViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(
-                tokenStore.observeBotBinding(),
+                botBindingStore.observeBotBinding(),
                 telegramAuthGateway.authState
             ) { binding, auth ->
                 if (auth is TelegramAuthState.Ready) binding?.bot?.botUserId else null
@@ -157,7 +159,7 @@ class VideoHubViewModel @Inject constructor(
         combine(
             isSyncing,
             statusMessage,
-            tokenStore.observeBotBinding(),
+            botBindingStore.observeBotBinding(),
             traktAuthCoordinator.authState,
             accountMetaSliceFlow
         ) { syncing, msg, binding, trakt, accountMeta ->
@@ -325,6 +327,15 @@ class VideoHubViewModel @Inject constructor(
             isSyncing.value = true
             statusMessage.value = null
             try {
+                val coordinator = backfillCoordinator
+                val incompleteBackfill = coordinator?.progress?.value?.let {
+                    it.totalChannels > 0 && it.completedChannels < it.totalChannels
+                } == true
+                if (coordinator != null && incompleteBackfill) {
+                    coordinator.resume()
+                    statusMessage.value = "Catalog sync resumed"
+                    return@launch
+                }
                 val reportResult = videoCatalogRepository.syncAssignedVideoChannels()
                 if (reportResult.isSuccess) {
                     val report = reportResult.getOrThrow()
@@ -380,7 +391,7 @@ class VideoHubViewModel @Inject constructor(
     private data class HubMetaSlice(
         val isSyncing: Boolean,
         val statusMessage: String?,
-        val binding: com.hitarashi.multibox.data.applemusic.TelegramBotBinding?,
+        val binding: TelegramBotBinding?,
         val trakt: TrackerAuthState,
         val accountMeta: AccountMetaSlice
     )

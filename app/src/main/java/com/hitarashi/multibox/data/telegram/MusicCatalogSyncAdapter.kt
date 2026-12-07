@@ -1,0 +1,131 @@
+package com.hitarashi.multibox.data.telegram
+
+import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
+import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import kotlinx.coroutines.flow.first
+import timber.log.Timber
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class MusicCatalogSyncAdapter @Inject constructor(
+    private val appleCatalogRepository: AppleCatalogRepository
+) : CatalogSyncAdapter {
+    override val id: String = "music"
+
+    override fun handles(purpose: TelegramChannelPurpose): Boolean = purpose.isMusicCatalog
+
+    override fun syncScope(channel: TelegramAssignedChannel): CatalogSyncScope =
+        CatalogSyncScope.PerChannel(chatId = channel.chatId, title = channel.title)
+
+    override suspend fun syncInitialOrEmpty(channels: List<TelegramAssignedChannel>) {
+        if (channels.isEmpty()) {
+            appleCatalogRepository.refreshMusicLibraryProjection()
+        } else {
+            channels.distinctBy { it.chatId }.forEach { channel ->
+                appleCatalogRepository.syncTelegramChat(channel.chatId, channel.title)
+            }
+        }
+    }
+
+    override suspend fun syncIncremental(
+        channels: List<TelegramAssignedChannel>,
+        scope: CatalogSyncScope
+    ) {
+        val target = scope as? CatalogSyncScope.PerChannel ?: return
+        runCatching {
+            appleCatalogRepository.syncIncrementalTelegramChat(target.chatId, target.title)
+        }.onFailure { err ->
+            Timber.d(err, "Foreground music catalog sync failed for chatId=${target.chatId}")
+        }
+    }
+
+    override suspend fun ingestIncoming(
+        scope: CatalogSyncScope,
+        messages: List<TelegramIncomingChannelMessage>
+    ): Boolean {
+        val target = scope as? CatalogSyncScope.PerChannel ?: return false
+        val direct = messages.mapNotNull { it.audioMessage }
+        if (direct.isNotEmpty()) {
+            runCatching {
+                appleCatalogRepository.ingestIncomingAudioMessages(target.chatId, target.title, direct)
+            }.onFailure { err ->
+                Timber.d(err, "Direct incoming audio ingest failed for chatId=${target.chatId}")
+            }
+        }
+        return direct.size < messages.size
+    }
+
+    override suspend fun applyMutation(mutation: TelegramChannelMutation) {
+        appleCatalogRepository.applyChannelMutation(mutation)
+    }
+
+    override suspend fun snapshotItemKeys(): Set<String>? {
+        val tracks = runCatching { appleCatalogRepository.observeCatalogTracks().first() }.getOrNull()
+            ?: return null
+        return tracks
+            .filter { it.variants.isNotEmpty() }
+            .mapTo(HashSet()) { it.appleTrackId }
+    }
+
+    override suspend fun buildOpenSyncSummary(beforeKeys: Set<String>): TelegramUploadUiEvent? {
+        val afterTracks = runCatching { appleCatalogRepository.observeCatalogTracks().first() }.getOrNull()
+            ?: return null
+        val newTracks = afterTracks.filter {
+            it.appleTrackId !in beforeKeys && it.variants.isNotEmpty()
+        }
+        return when {
+            newTracks.isEmpty() -> null
+            newTracks.size == 1 -> {
+                val track = newTracks.first()
+                val title = track.metadata?.title
+                    ?: track.preferredVariant?.fileName
+                    ?: "New track"
+                val artist = track.metadata?.artistName?.takeIf { it.isNotBlank() }
+                TelegramUploadUiEvent(
+                    id = 0L,
+                    title = title,
+                    body = artist?.let { "New music · $it" } ?: "New music synced",
+                    songId = track.appleTrackId,
+                    albumId = null
+                )
+            }
+            else -> TelegramUploadUiEvent(
+                id = 0L,
+                title = "${newTracks.size} new tracks",
+                body = "New music synced"
+            )
+        }
+    }
+
+    override suspend fun resolveLivePostSpec(
+        channel: TelegramAssignedChannel,
+        message: TelegramIncomingChannelMessage
+    ): CatalogUploadSummarySpec? {
+        val summary = runCatching {
+            appleCatalogRepository.resolveNotificationSummary(
+                chatId = channel.chatId,
+                messageId = message.messageId,
+                rawCaption = message.rawCaption,
+                fallbackPreview = message.previewText
+            )
+        }.getOrNull() ?: return null
+        if (summary.songId == null && message.fileName.isNullOrBlank() && message.rawCaption.isNullOrBlank()) {
+            return null
+        }
+        return CatalogUploadSummarySpec(
+            title = summary.title,
+            body = summary.body,
+            dedupeKey = summary.songId ?: "${channel.chatId}:${message.messageId}",
+            songId = summary.songId,
+            albumId = summary.albumId
+        )
+    }
+
+    override suspend fun clearRemoteIndex() {
+        appleCatalogRepository.clearRemoteIndex()
+    }
+}

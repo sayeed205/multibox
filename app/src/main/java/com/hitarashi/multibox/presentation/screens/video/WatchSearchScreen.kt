@@ -81,6 +81,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import com.hitarashi.multibox.data.database.lookupTokens
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
@@ -544,9 +545,7 @@ private fun findLocalVideoMatch(
     val hitTokens = hit.ids.lookupTokens(hit.type).toSet()
     if (hitTokens.isNotEmpty()) {
         library.firstOrNull { item ->
-            item.title.lookupTokensCsv
-                .split("|")
-                .any { token -> token.isNotBlank() && token in hitTokens }
+            item.title.lookupTokens().any { token -> token in hitTokens }
         }?.let { return it }
     }
     return library.firstOrNull { item ->

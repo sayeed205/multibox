@@ -2,7 +2,8 @@ package com.hitarashi.multibox.data.applemusic
 
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramProfileAudioGateway
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -28,16 +29,18 @@ class TelegramProfileMusicCoordinatorTest {
 
     @Test
     fun `pins track while playing, swaps on next track, and removes on stop or local track`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
-        coEvery { gateway.resolvePlayableFileId(10, -100L, 1L) } returns Result.success(101)
-        coEvery { gateway.resolvePlayableFileId(20, -100L, 2L) } returns Result.success(202)
-        coEvery { gateway.addProfileAudio(any()) } returns Result.success(Unit)
-        coEvery { gateway.removeProfileAudio(any()) } returns Result.success(Unit)
+        val fileStreamGateway = mockk<TelegramFileStreamGateway>(relaxed = true)
+        val profileAudioGateway = mockk<TelegramProfileAudioGateway>(relaxed = true)
+        coEvery { fileStreamGateway.resolvePlayableFileId(10, -100L, 1L) } returns Result.success(101)
+        coEvery { fileStreamGateway.resolvePlayableFileId(20, -100L, 2L) } returns Result.success(202)
+        coEvery { profileAudioGateway.addProfileAudio(any()) } returns Result.success(Unit)
+        coEvery { profileAudioGateway.removeProfileAudio(any()) } returns Result.success(Unit)
 
         val authFlow = MutableStateFlow<TelegramAuthState>(readyAuth)
         val enabledFlow = MutableStateFlow(true)
         val coordinator = TelegramProfileMusicCoordinator(
-            telegramGateway = gateway,
+            fileStreamGateway = fileStreamGateway,
+            profileAudioGateway = profileAudioGateway,
             authStateFlow = authFlow,
             liveSyncEnabledFlow = enabledFlow,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -55,24 +58,26 @@ class TelegramProfileMusicCoordinatorTest {
         coordinator.reconcileNow()
 
         coVerifyOrder {
-            gateway.addProfileAudio(101)
-            gateway.removeProfileAudio(101)
-            gateway.addProfileAudio(202)
-            gateway.removeProfileAudio(202)
+            profileAudioGateway.addProfileAudio(101)
+            profileAudioGateway.removeProfileAudio(101)
+            profileAudioGateway.addProfileAudio(202)
+            profileAudioGateway.removeProfileAudio(202)
         }
     }
 
     @Test
     fun `does not pin when disabled and unpins when turned off`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
-        coEvery { gateway.resolvePlayableFileId(10, -100L, 1L) } returns Result.success(101)
-        coEvery { gateway.addProfileAudio(101) } returns Result.success(Unit)
-        coEvery { gateway.removeProfileAudio(101) } returns Result.success(Unit)
+        val fileStreamGateway = mockk<TelegramFileStreamGateway>(relaxed = true)
+        val profileAudioGateway = mockk<TelegramProfileAudioGateway>(relaxed = true)
+        coEvery { fileStreamGateway.resolvePlayableFileId(10, -100L, 1L) } returns Result.success(101)
+        coEvery { profileAudioGateway.addProfileAudio(101) } returns Result.success(Unit)
+        coEvery { profileAudioGateway.removeProfileAudio(101) } returns Result.success(Unit)
 
         val authFlow = MutableStateFlow<TelegramAuthState>(readyAuth)
         val enabledFlow = MutableStateFlow(false)
         val coordinator = TelegramProfileMusicCoordinator(
-            telegramGateway = gateway,
+            fileStreamGateway = fileStreamGateway,
+            profileAudioGateway = profileAudioGateway,
             authStateFlow = authFlow,
             liveSyncEnabledFlow = enabledFlow,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -82,14 +87,14 @@ class TelegramProfileMusicCoordinatorTest {
 
         coordinator.onPlaybackChanged(TelegramAudioTrackRef(-100L, 1L, 10), isPlaying = true)
         coordinator.reconcileNow()
-        coVerify(exactly = 0) { gateway.addProfileAudio(any()) }
+        coVerify(exactly = 0) { profileAudioGateway.addProfileAudio(any()) }
 
         enabledFlow.value = true
         coordinator.reconcileNow()
-        coVerify(exactly = 1) { gateway.addProfileAudio(101) }
+        coVerify(exactly = 1) { profileAudioGateway.addProfileAudio(101) }
 
         enabledFlow.value = false
         coordinator.reconcileNow()
-        coVerify(exactly = 1) { gateway.removeProfileAudio(101) }
+        coVerify(exactly = 1) { profileAudioGateway.removeProfileAudio(101) }
     }
 }

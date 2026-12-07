@@ -19,13 +19,14 @@ import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.ts.Ac3Extractor
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import com.hitarashi.multibox.data.service.player.MultiboxMediaDataSourceFactory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.peerless2012.ass.media.AssHandler
@@ -59,7 +60,7 @@ class VideoPlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
     private val videoCatalogRepository: VideoCatalogRepository,
-    telegramGateway: TelegramMediaCatalogGateway
+    telegramGateway: TelegramFileStreamGateway
 ) : ViewModel() {
 
     private val titleKey: String = Uri.decode(savedStateHandle.get<String>("titleKey").orEmpty())
@@ -180,7 +181,7 @@ class VideoPlayerViewModel @Inject constructor(
                 episodeNumber = ep.episode.episodeNumber,
                 positionMs = positionMs.coerceAtLeast(0L),
                 durationMs = durationMs.coerceAtLeast(0L),
-                preferredSubLang = VideoCatalogRepository.SUB_OFF_SENTINEL
+                preferredSubLang = VideoStreamPresenter.SUB_OFF_SENTINEL
             )
         }
     }

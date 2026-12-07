@@ -1,7 +1,7 @@
 package com.hitarashi.multibox.data.video
 
 import com.hitarashi.multibox.core.model.media.MediaStreamKind
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
 import com.hitarashi.multibox.utils.MultiboxDirectories
@@ -56,7 +56,7 @@ sealed interface VideoDownloadState {
  */
 @Singleton
 class VideoDownloadManager internal constructor(
-    private val telegramGateway: TelegramMediaCatalogGateway,
+    private val telegramGateway: TelegramFileStreamGateway,
     private val mediaCatalogDao: MediaCatalogDao,
     private val ioDispatcher: CoroutineDispatcher,
     private val destinationResolver: (title: String, stream: TelegramMediaStreamEntity) -> File,
@@ -64,7 +64,7 @@ class VideoDownloadManager internal constructor(
 ) {
     @Inject
     constructor(
-        telegramGateway: TelegramMediaCatalogGateway,
+        telegramGateway: TelegramFileStreamGateway,
         mediaCatalogDao: MediaCatalogDao
     ) : this(
         telegramGateway = telegramGateway,

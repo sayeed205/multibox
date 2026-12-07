@@ -6,39 +6,23 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
-import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
-import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Serializable
-data class TelegramBotBinding(
-    val bot: TelegramBotSummary,
-    val channels: List<TelegramAssignedChannel>
-)
-
 /**
- * Persists the scraped Apple Music MusicKit developer JWT, active Telegram catalog channel ID,
- * and configured bot-to-channel mapping in DataStore Preferences.
+ * Persists the scraped Apple Music MusicKit developer JWT and selected Telegram music catalog chat.
  */
 @Singleton
 class AppleMusicTokenStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) : AppleMusicDeveloperTokenStore {
-    private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
         val DEVELOPER_TOKEN = stringPreferencesKey("apple_music_dev_token")
         val DEVELOPER_TOKEN_EXPIRES_AT = longPreferencesKey("apple_music_dev_token_expires_at")
         val TELEGRAM_MUSIC_CHAT_ID = longPreferencesKey("telegram_music_catalog_chat_id")
         val TELEGRAM_MUSIC_CHAT_TITLE = stringPreferencesKey("telegram_music_catalog_chat_title")
-        val TELEGRAM_BOT_BINDING_JSON = stringPreferencesKey("telegram_bot_binding_json")
     }
 
     override suspend fun getValidToken(nowMs: Long): String? {
@@ -79,23 +63,10 @@ class AppleMusicTokenStore @Inject constructor(
         }
     }
 
-    fun observeBotBinding(): Flow<TelegramBotBinding?> =
-        dataStore.data.map { prefs ->
-            val raw = prefs[Keys.TELEGRAM_BOT_BINDING_JSON]?.takeIf { it.isNotBlank() }
-                ?: return@map null
-            runCatching { json.decodeFromString<TelegramBotBinding>(raw) }.getOrNull()
-        }
-
-    suspend fun saveBotBinding(binding: TelegramBotBinding) {
-        val encoded = json.encodeToString(binding)
+    suspend fun clearSelectedMusicChat() {
         dataStore.edit { prefs ->
-            prefs[Keys.TELEGRAM_BOT_BINDING_JSON] = encoded
-        }
-    }
-
-    suspend fun clearBotBinding() {
-        dataStore.edit { prefs ->
-            prefs.remove(Keys.TELEGRAM_BOT_BINDING_JSON)
+            prefs.remove(Keys.TELEGRAM_MUSIC_CHAT_ID)
+            prefs.remove(Keys.TELEGRAM_MUSIC_CHAT_TITLE)
         }
     }
 }

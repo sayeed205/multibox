@@ -105,7 +105,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaSegment
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import com.hitarashi.multibox.presentation.components.LocalMaterialTheme
 import com.hitarashi.multibox.presentation.components.WavySliderExpressive
 import com.hitarashi.multibox.presentation.components.player.AnimatedPlaybackControls
@@ -1121,7 +1121,7 @@ fun VideoPlayerScreen(
                 activeMessageId = activeBundle.audioStream?.telegramMessageId,
                 onSelectAudio = { stream ->
                     viewModel.selectAudioLang(
-                        VideoCatalogRepository.trackPreferenceKey(stream),
+                        VideoStreamPresenter.trackPreferenceKey(stream),
                         exoPlayer.currentPosition,
                         exoPlayer.duration
                     )
@@ -1144,7 +1144,7 @@ fun VideoPlayerScreen(
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
                     viewModel.selectSubtitleLang(
-                        VideoCatalogRepository.trackPreferenceKey(stream),
+                        VideoStreamPresenter.trackPreferenceKey(stream),
                         exoPlayer.currentPosition,
                         exoPlayer.duration
                     )
@@ -1162,7 +1162,7 @@ fun VideoPlayerScreen(
                         )
                     } else {
                         viewModel.selectSubtitleLang(
-                            VideoCatalogRepository.SUB_OFF_SENTINEL,
+                            VideoStreamPresenter.SUB_OFF_SENTINEL,
                             exoPlayer.currentPosition,
                             exoPlayer.duration
                         )

@@ -319,6 +319,7 @@ fun ReadingsLibraryScreen(
 @Composable
 fun ReadingsSearchScreen(
     paddingValuesParent: PaddingValues,
+    initialTag: String? = null,
     onSwitchExperience: (AppExperience) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSeriesDetail: (seriesKey: String) -> Unit,
@@ -329,18 +330,16 @@ fun ReadingsSearchScreen(
     val filterType by viewModel.searchFilterType.collectAsStateWithLifecycle()
     val onlineHits by viewModel.onlineSearchResults.collectAsStateWithLifecycle()
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
-    val pendingTag by viewModel.pendingSearchTag.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val searchBarState = rememberContainedSearchBarState()
     val textFieldState = rememberTextFieldState(initialText = query)
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(pendingTag) {
-        val tag = pendingTag?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    LaunchedEffect(initialTag) {
+        val tag = initialTag?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         textFieldState.setTextAndPlaceCursorAtEnd(tag)
         viewModel.onSearchQueryChange(tag)
-        viewModel.consumePendingSearchTag()
     }
 
     LaunchedEffect(uiState.statusMessage) {

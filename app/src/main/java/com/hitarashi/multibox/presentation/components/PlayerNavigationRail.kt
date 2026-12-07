@@ -103,7 +103,7 @@ fun PlayerNavigationRail(
         contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         navItems.forEach { item ->
-            val isSelected = currentRoute != null && currentRoute == item.screen.route
+            val isSelected = currentRoute != null && currentRoute.substringBefore('?') == item.screen.rootRoute
             val label = stringResource(item.labelResId)
             val iconPainterResId = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
                 item.selectedIconResId
@@ -111,16 +111,16 @@ fun PlayerNavigationRail(
                 item.iconResId
             }
 
-            val onClickLambda: () -> Unit = remember(item.screen.route, navController, scope) {
+            val onClickLambda: () -> Unit = remember(item.screen.route, item.screen.rootRoute, navController, scope) {
                 click@{
                     if (!latestNavigationEnabled) {
                         lastSearchTapTimestamp = 0L
                         return@click
                     }
 
-                    val itemRoute = item.screen.route
-                    val isSearchTab = itemRoute == Screen.Search.route
-                    val isAlreadySelected = latestCurrentRoute == itemRoute
+                    val itemRoute = item.screen.rootRoute
+                    val isSearchTab = itemRoute == Screen.Search.rootRoute
+                    val isAlreadySelected = latestCurrentRoute?.substringBefore('?') == itemRoute
 
                     if (isSearchTab) {
                         val now = SystemClock.elapsedRealtime()

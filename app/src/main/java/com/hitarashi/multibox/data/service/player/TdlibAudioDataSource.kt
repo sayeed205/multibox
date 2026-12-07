@@ -9,8 +9,8 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @OptIn(UnstableApi::class)
 internal class MultiboxMediaDataSourceFactory(
     context: Context,
-    private val telegramGateway: TelegramMediaCatalogGateway,
+    private val telegramGateway: TelegramFileStreamGateway,
     streamCacheManager: TelegramStreamCacheManager? = null
 ) : DataSource.Factory {
     private val defaultFactory = DefaultDataSource.Factory(context)
@@ -85,7 +85,7 @@ internal class MultiboxMediaDataSourceFactory(
  */
 @OptIn(UnstableApi::class)
 internal class TdlibAudioDataSource(
-    private val telegramGateway: TelegramMediaCatalogGateway
+    private val telegramGateway: TelegramFileStreamGateway
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private val closed = AtomicBoolean(false)

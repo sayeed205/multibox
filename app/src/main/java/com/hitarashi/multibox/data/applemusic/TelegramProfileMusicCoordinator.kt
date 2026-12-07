@@ -2,7 +2,8 @@ package com.hitarashi.multibox.data.applemusic
 
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthState
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramProfileAudioGateway
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,8 @@ data class TelegramAudioTrackRef(
  */
 @Singleton
 class TelegramProfileMusicCoordinator internal constructor(
-    private val telegramGateway: TelegramMediaCatalogGateway,
+    private val fileStreamGateway: TelegramFileStreamGateway,
+    private val profileAudioGateway: TelegramProfileAudioGateway,
     private val authStateFlow: Flow<TelegramAuthState>,
     private val liveSyncEnabledFlow: Flow<Boolean>,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -41,11 +43,13 @@ class TelegramProfileMusicCoordinator internal constructor(
 ) {
     @Inject
     constructor(
-        telegramGateway: TelegramMediaCatalogGateway,
+        fileStreamGateway: TelegramFileStreamGateway,
+        profileAudioGateway: TelegramProfileAudioGateway,
         telegramAuthGateway: TelegramAuthGateway,
         userPreferencesRepository: UserPreferencesRepository
     ) : this(
-        telegramGateway = telegramGateway,
+        fileStreamGateway = fileStreamGateway,
+        profileAudioGateway = profileAudioGateway,
         authStateFlow = telegramAuthGateway.authState,
         liveSyncEnabledFlow = userPreferencesRepository.telegramLiveProfileMusicEnabledFlow
     )
@@ -132,7 +136,7 @@ class TelegramProfileMusicCoordinator internal constructor(
         }
 
         val resolvedFileId = runCatching {
-            telegramGateway.resolvePlayableFileId(
+            fileStreamGateway.resolvePlayableFileId(
                 fileId = track.fileId,
                 chatId = track.chatId,
                 messageId = track.messageId
@@ -146,7 +150,7 @@ class TelegramProfileMusicCoordinator internal constructor(
         if (pinnedFileId == resolvedFileId) return
         unpinCurrentLocked()
 
-        telegramGateway.addProfileAudio(resolvedFileId)
+        profileAudioGateway.addProfileAudio(resolvedFileId)
             .onSuccess {
                 pinnedFileId = resolvedFileId
                 Timber.tag(TAG).d("Pinned Telegram profile audio fileId=%d", resolvedFileId)
@@ -159,7 +163,7 @@ class TelegramProfileMusicCoordinator internal constructor(
     private suspend fun unpinCurrentLocked() {
         val activeId = pinnedFileId ?: return
         pinnedFileId = null
-        telegramGateway.removeProfileAudio(activeId)
+        profileAudioGateway.removeProfileAudio(activeId)
             .onSuccess {
                 Timber.tag(TAG).d("Removed Telegram profile audio fileId=%d", activeId)
             }

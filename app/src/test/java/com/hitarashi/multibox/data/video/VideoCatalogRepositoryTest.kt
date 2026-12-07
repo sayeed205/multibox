@@ -25,12 +25,13 @@ import com.hitarashi.multibox.presentation.screens.video.formatEpisodicDate
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
-import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
-import com.hitarashi.multibox.data.applemusic.AppleMusicTokenStore
 import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.MediaEpisodeEntity
 import com.hitarashi.multibox.data.database.MediaTitleEntity
@@ -52,16 +53,16 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `syncAssignedVideoChannels merges split video, audio, and mks subtitle streams across IDs`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramChannelFeedGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>()
+        val bindingStore = mockk<TelegramBotBindingStore>()
         val resolver = mockk<MediaMetadataClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
         }
 
         val bot = TelegramBotSummary(1L, 10L, "Bot", "bot")
-        every { tokenStore.observeBotBinding() } returns flowOf(
+        every { bindingStore.observeBotBinding() } returns flowOf(
             TelegramBotBinding(
                 bot = bot,
                 channels = listOf(
@@ -72,7 +73,7 @@ class VideoCatalogRepositoryTest {
             )
         )
 
-        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1001L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -86,7 +87,7 @@ class VideoCatalogRepositoryTest {
                 reachedHistoryEnd = true
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1002L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1002L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -100,7 +101,7 @@ class VideoCatalogRepositoryTest {
                 reachedHistoryEnd = true
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1003L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -118,7 +119,7 @@ class VideoCatalogRepositoryTest {
         val titlesSlot = slot<List<MediaTitleEntity>>()
         val streamsSlot = slot<List<TelegramMediaStreamEntity>>()
         coEvery { dao.getAllTitles() } returns emptyList()
-        coEvery { dao.upsertTitles(capture(titlesSlot)) } returns Unit
+        coEvery { dao.upsertTitlesWithTokens(capture(titlesSlot)) } returns Unit
         coEvery { dao.upsertStreams(capture(streamsSlot)) } returns Unit
         coEvery { dao.getTitlesPendingMetadata() } returnsMany listOf(
             listOf(
@@ -143,7 +144,7 @@ class VideoCatalogRepositoryTest {
             )
         )
 
-        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
+        val repo = VideoCatalogRepository(gateway, mockk(relaxed = true), dao, bindingStore, resolver, prefs, mockk(relaxed = true))
         val report = repo.syncAssignedVideoChannels().getOrThrow()
 
         assertThat(report.scannedChannels).isEqualTo(3)
@@ -158,14 +159,14 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `deriveQualityLabel renders rich video, audio channel layout, and mks subtitle details`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramChannelFeedGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>()
+        val bindingStore = mockk<TelegramBotBindingStore>()
         val resolver = mockk<MediaMetadataClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
         }
-        every { tokenStore.observeBotBinding() } returns flowOf(
+        every { bindingStore.observeBotBinding() } returns flowOf(
             TelegramBotBinding(
                 bot = TelegramBotSummary(1L, 10L, "Bot", "bot"),
                 channels = listOf(
@@ -175,7 +176,7 @@ class VideoCatalogRepositoryTest {
                 )
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1001L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -189,7 +190,7 @@ class VideoCatalogRepositoryTest {
                 reachedHistoryEnd = true
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1002L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1002L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -203,7 +204,7 @@ class VideoCatalogRepositoryTest {
                 reachedHistoryEnd = true
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1003L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -223,7 +224,7 @@ class VideoCatalogRepositoryTest {
         coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
         coEvery { dao.getEpisodesForTitle(any()) } returns emptyList()
 
-        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
+        val repo = VideoCatalogRepository(gateway, mockk(relaxed = true), dao, bindingStore, resolver, prefs, mockk(relaxed = true))
         repo.syncAssignedVideoChannels().getOrThrow()
 
         assertThat(streamsSlot.captured.first { it.kind == "video" }.qualityLabel).isEqualTo("1080p · HEVC 10-bit · Judas")
@@ -263,7 +264,7 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `resolveNotificationSummary formats human-readable track info and artwork URLs`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramChannelFeedGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true) {
             coEvery { getStreamsByMessages(-100L, listOf(55L)) } returns listOf(
                 TelegramMediaStreamEntity(
@@ -292,6 +293,7 @@ class VideoCatalogRepositoryTest {
         }
         val repo = VideoCatalogRepository(
             gateway,
+            mockk(relaxed = true),
             dao,
             mockk(relaxed = true),
             mockk(relaxed = true),
@@ -331,22 +333,23 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `extras persist with season scoping and never enqueue external scrobbles`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramChannelFeedGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>()
+        val bindingStore = mockk<TelegramBotBindingStore>()
         val resolver = mockk<MediaMetadataClient>()
         val scrobbleCoordinator = mockk<MediaScrobbleCoordinator>(relaxed = true)
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
         }
-        every { tokenStore.observeBotBinding() } returns flowOf(
+        every { bindingStore.observeBotBinding() } returns flowOf(
             TelegramBotBinding(
                 bot = TelegramBotSummary(1L, 10L, "Bot", "bot"),
                 channels = listOf(TelegramAssignedChannel(-1001L, TelegramChannelPurpose.VIDEO, "Video"))
             )
         )
-        coEvery { gateway.downloadMessageThumbnail(-1001L, 501L, 77) } returns "/cache/extra_frame.jpg"
-        coEvery { gateway.scanChatMediaHistory(-1001L, 2_000) } returns Result.success(
+        val fileGateway = mockk<TelegramFileStreamGateway>()
+        coEvery { fileGateway.downloadMessageThumbnail(-1001L, 501L, 77) } returns "/cache/extra_frame.jpg"
+        coEvery { gateway.scanChatMedia(-1001L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(
                 messages = listOf(
                     TelegramCatalogMediaMessage(
@@ -375,7 +378,7 @@ class VideoCatalogRepositoryTest {
         coEvery { dao.upsertEpisodes(capture(episodesSlot)) } returns Unit
         coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
 
-        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, scrobbleCoordinator)
+        val repo = VideoCatalogRepository(gateway, fileGateway, dao, bindingStore, resolver, prefs, scrobbleCoordinator)
         repo.syncAssignedVideoChannels().getOrThrow()
 
         val savedExtra = episodesSlot.captured.first { it.episodeKey == "tmdb:tv:1396|s1|extra|5d659277" }
@@ -507,11 +510,11 @@ class VideoCatalogRepositoryTest {
             episodes = listOf(epGroup),
             latestProgress = null
         )
-        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(epGroup, baseTitle)?.audioStream?.telegramMessageId)
+        assertThat(VideoStreamPresenter.resolvePlaybackBundleSync(epGroup, baseTitle)?.audioStream?.telegramMessageId)
             .isEqualTo(21L)
 
         // Sticky track preference selects exact track even when sharing lang="eng"
-        val aacKey = VideoCatalogRepository.trackPreferenceKey(aac)
+        val aacKey = VideoStreamPresenter.trackPreferenceKey(aac)
         val epWithAacPref = epGroup.copy(
             progress = MediaWatchProgressEntity(
                 episodeKey = ep.episodeKey,
@@ -521,7 +524,7 @@ class VideoCatalogRepositoryTest {
                 preferredAudioLang = aacKey
             )
         )
-        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(epWithAacPref, baseTitle)?.audioStream?.telegramMessageId)
+        assertThat(VideoStreamPresenter.resolvePlaybackBundleSync(epWithAacPref, baseTitle)?.audioStream?.telegramMessageId)
             .isEqualTo(22L)
 
         // Sticky commentary preference from previous episode matches commentary on next episode instead of DTS
@@ -545,12 +548,12 @@ class VideoCatalogRepositoryTest {
                 titleKey = ep.titleKey,
                 seasonNumber = 1,
                 episodeNumber = 2,
-                preferredAudioLang = VideoCatalogRepository.trackPreferenceKey(commentary)
+                preferredAudioLang = VideoStreamPresenter.trackPreferenceKey(commentary)
             )
         )
-        assertThat(VideoCatalogRepository.resolvePlaybackBundleSync(ep3Group, titleWithCommentarySticky)?.audioStream?.telegramMessageId)
+        assertThat(VideoStreamPresenter.resolvePlaybackBundleSync(ep3Group, titleWithCommentarySticky)?.audioStream?.telegramMessageId)
             .isEqualTo(30L)
-        assertThat(VideoCatalogRepository.formatAudioChipLabel(commentary))
+        assertThat(VideoStreamPresenter.formatAudioChipLabel(commentary))
             .isEqualTo("ENG · AC3 2.0 Commentary by Vince Gilligan")
     }
 
@@ -679,9 +682,10 @@ class VideoCatalogRepositoryTest {
             every { observeTitleWithDetails(show.titleKey) } returns flowOf(relation)
         }
         val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
+            telegramChannelFeedGateway = mockk(relaxed = true),
+            telegramFileStreamGateway = mockk(relaxed = true),
             mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
+            botBindingStore = mockk(relaxed = true),
             metadataClient = mockk(relaxed = true),
             userPreferencesRepository = mockk(relaxed = true),
             scrobbleCoordinator = mockk(relaxed = true)
@@ -691,27 +695,27 @@ class VideoCatalogRepositoryTest {
         val subs = built.episodes.single().subtitleStreams
         assertThat(subs.map { it.telegramMessageId }).containsExactly(23L, 21L, 22L, 20L).inOrder()
 
-        val bundle = VideoCatalogRepository.resolvePlaybackBundleSync(built.episodes.single(), built)
+        val bundle = VideoStreamPresenter.resolvePlaybackBundleSync(built.episodes.single(), built)
         assertThat(bundle?.subtitleStream?.telegramMessageId).isEqualTo(23L)
     }
 
     @Test
     fun `syncAssignedVideoChannels prunes streams deleted from Telegram channel`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>()
+        val gateway = mockk<TelegramChannelFeedGateway>()
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>()
+        val bindingStore = mockk<TelegramBotBindingStore>()
         val resolver = mockk<MediaMetadataClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
         }
         val bot = TelegramBotSummary(1L, 10L, "Bot", "bot")
-        every { tokenStore.observeBotBinding() } returns flowOf(
+        every { bindingStore.observeBotBinding() } returns flowOf(
             TelegramBotBinding(
                 bot = bot,
                 channels = listOf(TelegramAssignedChannel(-1003L, TelegramChannelPurpose.SUBTITLE, "Subs"))
             )
         )
-        coEvery { gateway.scanChatMediaHistory(-1003L, 2_000) } returns Result.success(
+        coEvery { gateway.scanChatMedia(-1003L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true)
         )
         coEvery { dao.getStreamsForChat(-1003L) } returns listOf(
@@ -733,214 +737,12 @@ class VideoCatalogRepositoryTest {
         )
         coEvery { dao.getTitlesPendingMetadata() } returns emptyList()
 
-        val repo = VideoCatalogRepository(gateway, dao, tokenStore, resolver, prefs, mockk(relaxed = true))
+        val repo = VideoCatalogRepository(gateway, mockk(relaxed = true), dao, bindingStore, resolver, prefs, mockk(relaxed = true))
         val report = repo.syncAssignedVideoChannels().getOrThrow()
 
         assertThat(report.removedStreams).isEqualTo(1)
         coVerify { dao.deleteStreamsByMessages(-1003L, listOf(999L)) }
-        coVerify { dao.deleteOrphanEpisodes() }
-        coVerify { dao.deleteOrphanTitles() }
-    }
-
-    @Test
-    fun `ensureCreditsLoaded caches series, season, and episode scopes independently`() = runTest {
-        val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val creditsClient = mockk<MediaCreditsClient>()
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { offlineModeEnabledFlow } returns flowOf(false)
-        }
-        val titleEntity = MediaTitleEntity(
-            titleKey = "tmdb:tv:1396",
-            mediaType = "show",
-            title = "Breaking Bad",
-            tmdbId = "1396",
-            imdbId = "tt0903747"
-        )
-        coEvery { dao.getCreditsCache(any(), any()) } returns null
-        coEvery { dao.getTitleByKey("tmdb:tv:1396") } returns titleEntity
-
-        val epBundle = MediaCreditsBundle(
-            cast = listOf(
-                MediaCreditPerson(
-                    personKey = "trakt:297737",
-                    ids = MediaPersonIds(trakt = "297737"),
-                    name = "Bryan Cranston",
-                    roleOrJob = "Walter White"
-                )
-            ),
-            source = "trakt"
-        )
-        coEvery {
-            creditsClient.getEpisodeCredits(match { it.tmdb == "1396" }, 2, 7)
-        } returns Result.success(epBundle)
-
-        val cacheSlot = slot<MediaCreditsCacheEntity>()
-        coEvery { dao.upsertCreditsCache(capture(cacheSlot)) } returns Unit
-
-        val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
-            mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
-            metadataClient = mockk(relaxed = true),
-            userPreferencesRepository = prefs,
-            scrobbleCoordinator = mockk(relaxed = true),
-            creditsClient = creditsClient
-        )
-
-        val resolved = repo.ensureCreditsLoaded("tmdb:tv:1396", MediaCreditScopes.forEpisode(2, 7))
-        assertThat(resolved).isEqualTo(epBundle)
-        assertThat(cacheSlot.captured.scopeKey).isEqualTo("episode:s2e7")
-    }
-
-    @Test
-    fun `loadPersonProfile matches library shows and movies without tmdb namespace collisions`() = runTest {
-        val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val creditsClient = mockk<MediaCreditsClient>()
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { offlineModeEnabledFlow } returns flowOf(false)
-        }
-        coEvery { dao.getPersonProfileCache("trakt:297737") } returns null
-        coEvery { dao.getAllTitles() } returns listOf(
-            MediaTitleEntity(
-                titleKey = "tmdb:tv:1396",
-                mediaType = "show",
-                title = "Breaking Bad",
-                tmdbId = "1396",
-                imdbId = "tt0903747"
-            )
-        )
-        coEvery { creditsClient.getPersonProfile("trakt:297737", null) } returns Result.success(
-            PersonProfile(
-                personKey = "trakt:297737",
-                ids = MediaPersonIds(trakt = "297737"),
-                name = "Bryan Cranston",
-                credits = listOf(
-                    PersonCreditEntry(
-                        title = "Breaking Bad",
-                        mediaType = VideoMediaType.SHOW,
-                        ids = MediaExternalIds(tmdb = "1396"),
-                        roleOrJob = "Walter White",
-                        isCrew = false
-                    ),
-                    PersonCreditEntry(
-                        title = "Some Unrelated Film With Same Numeric TMDB ID",
-                        mediaType = VideoMediaType.MOVIE,
-                        ids = MediaExternalIds(tmdb = "1396"),
-                        roleOrJob = "Cameo",
-                        isCrew = false
-                    )
-                )
-            )
-        )
-
-        val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
-            mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
-            metadataClient = mockk(relaxed = true),
-            userPreferencesRepository = prefs,
-            scrobbleCoordinator = mockk(relaxed = true),
-            creditsClient = creditsClient
-        )
-
-        val profile = repo.loadPersonProfile("trakt:297737")!!
-        assertThat(profile.credits[0].matchedLibraryTitleKey).isEqualTo("tmdb:tv:1396")
-        assertThat(profile.credits[1].matchedLibraryTitleKey).isNull()
-    }
-
-    @Test
-    fun `ensurePersonProfileLoaded serves fresh Room and memory cache without network refetch`() = runTest {
-        val now = System.currentTimeMillis()
-        val cachedProfile = PersonProfile(
-            personKey = "trakt:297737",
-            ids = MediaPersonIds(trakt = "297737"),
-            name = "Bryan Cranston",
-            credits = listOf(
-                PersonCreditEntry(
-                    title = "Breaking Bad",
-                    mediaType = VideoMediaType.SHOW,
-                    ids = MediaExternalIds(tmdb = "1396"),
-                    roleOrJob = "Walter White",
-                    isCrew = false
-                )
-            )
-        )
-        val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val creditsClient = mockk<MediaCreditsClient>(relaxed = true)
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { offlineModeEnabledFlow } returns flowOf(false)
-        }
-        coEvery { dao.getPersonProfileCache("trakt:297737") } returns PersonProfileCacheEntity(
-            personKey = "trakt:297737",
-            profileJson = PersonProfile.encode(cachedProfile),
-            fetchedAt = now - 60_000L
-        )
-        coEvery { dao.getLatestTitleUpdatedAt() } returns (now - 120_000L)
-
-        val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
-            mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
-            metadataClient = mockk(relaxed = true),
-            userPreferencesRepository = prefs,
-            scrobbleCoordinator = mockk(relaxed = true),
-            creditsClient = creditsClient
-        )
-
-        val first = repo.ensurePersonProfileLoaded("trakt:297737")!!
-        val second = repo.ensurePersonProfileLoaded("trakt:297737")!!
-        val snapshot = repo.getCachedPersonProfileSnapshot("trakt:297737")
-
-        assertThat(first.name).isEqualTo("Bryan Cranston")
-        assertThat(second).isEqualTo(first)
-        assertThat(snapshot).isEqualTo(cachedProfile)
-        coVerify(exactly = 1) { dao.getPersonProfileCache("trakt:297737") }
-        coVerify(exactly = 0) { creditsClient.getPersonProfile(any(), any()) }
-    }
-
-    @Test
-    fun `ensurePersonProfileLoaded revalidates when library item is newer than cache and keeps fallback on failure`() = runTest {
-        val now = System.currentTimeMillis()
-        val oldProfile = PersonProfile(
-            personKey = "trakt:297737",
-            ids = MediaPersonIds(trakt = "297737"),
-            name = "Bryan Cranston"
-        )
-        val freshProfile = oldProfile.copy(biography = "Updated bio after new release")
-        val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val creditsClient = mockk<MediaCreditsClient>()
-        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
-            every { offlineModeEnabledFlow } returns flowOf(false)
-        }
-        coEvery { dao.getPersonProfileCache("trakt:297737") } returns PersonProfileCacheEntity(
-            personKey = "trakt:297737",
-            profileJson = PersonProfile.encode(oldProfile),
-            fetchedAt = now - 60_000L
-        )
-        coEvery { dao.getLatestTitleUpdatedAt() } returns now
-        coEvery { creditsClient.getPersonProfile("trakt:297737", null) } returnsMany listOf(
-            Result.failure(IllegalStateException("network timeout")),
-            Result.success(freshProfile)
-        )
-
-        val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
-            mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
-            metadataClient = mockk(relaxed = true),
-            userPreferencesRepository = prefs,
-            scrobbleCoordinator = mockk(relaxed = true),
-            creditsClient = creditsClient
-        )
-
-        val fallback = repo.ensurePersonProfileLoaded("trakt:297737")!!
-        assertThat(fallback).isEqualTo(oldProfile)
-
-        val revalidated = repo.ensurePersonProfileLoaded("trakt:297737")!!
-        assertThat(revalidated.biography).isEqualTo("Updated bio after new release")
-        assertThat(repo.getCachedPersonProfileSnapshot("trakt:297737")?.biography)
-            .isEqualTo("Updated bio after new release")
-        coVerify(exactly = 1) { dao.upsertPersonProfileCache(any()) }
+        coVerify { dao.pruneInvalidAndOrphanRecords(listOf(-1003L)) }
     }
 
     @Test
@@ -1040,9 +842,10 @@ class VideoCatalogRepositoryTest {
         coEvery { dao.upsertEpisodes(capture(upsertedEpisodes)) } returns Unit
 
         val repo = VideoCatalogRepository(
-            telegramGateway = mockk(relaxed = true),
+            telegramChannelFeedGateway = mockk(relaxed = true),
+            telegramFileStreamGateway = mockk(relaxed = true),
             mediaCatalogDao = dao,
-            tokenStore = mockk(relaxed = true),
+            botBindingStore = mockk(relaxed = true),
             metadataClient = metadataClient,
             userPreferencesRepository = prefs,
             scrobbleCoordinator = mockk(relaxed = true)
@@ -1062,11 +865,11 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `stream presentation formats binary sizes, video specs, commentary badges, and watch CTA subtitle`() {
-        assertThat(VideoCatalogRepository.formatStreamFileSize(0L)).isNull()
-        assertThat(VideoCatalogRepository.formatStreamFileSize(95_000L)).isEqualTo("93 KB")
-        assertThat(VideoCatalogRepository.formatStreamFileSize(25L * 1024 * 1024)).isEqualTo("25.0 MB")
-        assertThat(VideoCatalogRepository.formatStreamFileSize(394L * 1024 * 1024)).isEqualTo("394 MB")
-        assertThat(VideoCatalogRepository.formatStreamFileSize(2_814_311_644L)).isEqualTo("2.62 GB")
+        assertThat(VideoStreamPresenter.formatStreamFileSize(0L)).isNull()
+        assertThat(VideoStreamPresenter.formatStreamFileSize(95_000L)).isEqualTo("93 KB")
+        assertThat(VideoStreamPresenter.formatStreamFileSize(25L * 1024 * 1024)).isEqualTo("25.0 MB")
+        assertThat(VideoStreamPresenter.formatStreamFileSize(394L * 1024 * 1024)).isEqualTo("394 MB")
+        assertThat(VideoStreamPresenter.formatStreamFileSize(2_814_311_644L)).isEqualTo("2.62 GB")
 
         val video = TelegramMediaStreamEntity(
             episodeKey = "tmdb:movie:559969|movie",
@@ -1121,26 +924,26 @@ class VideoCatalogRepositoryTest {
             qualityLabel = "ENG · Commentary"
         )
 
-        val videoSpec = VideoCatalogRepository.presentVideoStream(video)
+        val videoSpec = VideoStreamPresenter.presentVideoStream(video)
         assertThat(videoSpec.primaryLabel).isEqualTo("1080p · AV1 10-bit")
         assertThat(videoSpec.sizeLabel).isEqualTo("2.62 GB")
         assertThat(videoSpec.supportingText).contains("nAV1gator")
         assertThat(videoSpec.supportingText).contains("1920×1080")
         assertThat(videoSpec.supportingText).contains("Mbps")
 
-        val audioSpec = VideoCatalogRepository.presentAudioStream(audio)
+        val audioSpec = VideoStreamPresenter.presentAudioStream(audio)
         assertThat(audioSpec.primaryLabel).isEqualTo("ENG · Opus 5.1 · nAV1gator")
         assertThat(audioSpec.sizeLabel).isEqualTo("145 MB")
         assertThat(audioSpec.supportingText).contains("kbps")
         assertThat(audioSpec.isSecondary).isFalse()
 
-        val subSpec = VideoCatalogRepository.presentSubtitleStream(commentarySub)
+        val subSpec = VideoStreamPresenter.presentSubtitleStream(commentarySub)
         assertThat(subSpec.primaryLabel).isEqualTo("nAV1gator · ENG · Commentary")
         assertThat(subSpec.sizeLabel).isEqualTo("24.9 MB")
         assertThat(subSpec.supportingText).contains("Commentary")
         assertThat(subSpec.isSecondary).isTrue()
 
-        val ctaSubtitle = VideoCatalogRepository.formatWatchCtaSubtitle(
+        val ctaSubtitle = VideoStreamPresenter.formatWatchCtaSubtitle(
             bundle = ResolvedPlaybackBundle(
                 episodeKey = video.episodeKey,
                 videoStream = video,
@@ -1235,9 +1038,9 @@ class VideoCatalogRepositoryTest {
 
     @Test
     fun `cacheOnlinePreviewHit and observeTitleOrPreview resolve full unavailable video metadata and credits without seasons`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
         val resolver = mockk<MediaMetadataClient>()
         val creditsClient = mockk<MediaCreditsClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
@@ -1275,14 +1078,22 @@ class VideoCatalogRepositoryTest {
             )
         )
 
+        val previewStore = VideoPreviewStateStore()
         val repo = VideoCatalogRepository(
-            telegramGateway = gateway,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
             mediaCatalogDao = dao,
-            tokenStore = tokenStore,
+            botBindingStore = bindingStore,
             metadataClient = resolver,
             userPreferencesRepository = prefs,
             scrobbleCoordinator = mockk(relaxed = true),
-            creditsClient = creditsClient
+            previewStateStore = previewStore
+        )
+        val creditsRepo = PersonCreditsRepository(
+            mediaCatalogDao = dao,
+            userPreferencesRepository = prefs,
+            creditsClient = creditsClient,
+            previewStateStore = previewStore
         )
 
         val hit = MediaSearchHit(
@@ -1304,17 +1115,17 @@ class VideoCatalogRepositoryTest {
         assertThat(detail.episodes).isEmpty()
         assertThat(detail.buildSeasonSummaries()).isEmpty()
 
-        val loadedCredits = repo.ensureCreditsLoaded(targetKey, MediaCreditScopes.SERIES_SCOPE)
+        val loadedCredits = creditsRepo.ensureCreditsLoaded(targetKey, MediaCreditScopes.SERIES_SCOPE)
         assertThat(loadedCredits?.cast?.map { it.name }).containsExactly("Keanu Reeves")
-        val observedCredits = repo.observeCredits(targetKey, MediaCreditScopes.SERIES_SCOPE).first()
+        val observedCredits = creditsRepo.observeCredits(targetKey, MediaCreditScopes.SERIES_SCOPE).first()
         assertThat(observedCredits?.cast?.map { it.name }).containsExactly("Keanu Reeves")
     }
 
     @Test
     fun `non-library show preview exposes seasons and ensureSeasonMetadataLoaded populates missing episode info`() = runTest {
-        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
         val dao = mockk<MediaCatalogDao>(relaxed = true)
-        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
         val resolver = mockk<MediaMetadataClient>()
         val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
             every { offlineModeEnabledFlow } returns flowOf(false)
@@ -1360,9 +1171,10 @@ class VideoCatalogRepositoryTest {
         )
 
         val repo = VideoCatalogRepository(
-            telegramGateway = gateway,
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
             mediaCatalogDao = dao,
-            tokenStore = tokenStore,
+            botBindingStore = bindingStore,
             metadataClient = resolver,
             userPreferencesRepository = prefs,
             scrobbleCoordinator = mockk(relaxed = true)
@@ -1399,5 +1211,58 @@ class VideoCatalogRepositoryTest {
         assertThat(firstEp.overview).isEqualTo("Gojo and Geto's past.")
         assertThat(firstEp.rating).isEqualTo(8.4f)
         assertThat(s2Display.missingCount).isEqualTo(23)
+    }
+
+    @Test
+    fun `syncVideoChannelPage cleans fallback title before hydration and resumes via beforeMessageId`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true)
+        val gateway = mockk<TelegramChannelFeedGateway>(relaxed = true)
+        val resolver = mockk<MediaMetadataClient>(relaxed = true)
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true)
+        every { prefs.offlineModeEnabledFlow } returns flowOf(false)
+        every { bindingStore.observeBotBinding() } returns flowOf(null)
+        coEvery { dao.findTitlesByTokens(any()) } returns emptyList()
+        coEvery { dao.getEpisodesForTitles(any()) } returns emptyList()
+        coEvery { dao.getStreamsByMessages(any(), any()) } returns emptyList()
+
+        val titlesSlot = slot<List<MediaTitleEntity>>()
+        coEvery { dao.upsertTitlesWithTokens(capture(titlesSlot)) } returns Unit
+
+        coEvery { gateway.scanChatMedia(-1001L, afterMessageId = null, maxMessages = 300) } returns Result.success(
+            TelegramMediaScanResult(
+                reachedHistoryEnd = false,
+                oldestScannedMessageId = 900L,
+                messages = listOf(
+                    TelegramCatalogMediaMessage(
+                        chatId = -1001L,
+                        messageId = 950L,
+                        fileId = 95,
+                        uniqueFileId = "u95",
+                        fileName = "Breaking_Bad_2008_S05E16_1080p_Blu_ray.mkv",
+                        mimeType = "video/x-matroska",
+                        fileSizeBytes = 1_000L,
+                        durationSec = 3_000,
+                        dateEpochSec = 2_000L,
+                        caption = """{"type":"show","ids":{"tmdb":1396},"s":5,"e":16,"kind":"video"}"""
+                    )
+                )
+            )
+        )
+
+        val repo = VideoCatalogRepository(
+            telegramChannelFeedGateway = gateway,
+            telegramFileStreamGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            botBindingStore = bindingStore,
+            metadataClient = resolver,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        val page = repo.syncVideoChannelPage(chatId = -1001L, beforeMessageId = null, pageSize = 300).getOrThrow()
+        assertThat(page.oldestScannedMessageId).isEqualTo(900L)
+        assertThat(page.reachedHistoryEnd).isFalse()
+        assertThat(titlesSlot.captured.single().title).isEqualTo("Breaking Bad")
     }
 }

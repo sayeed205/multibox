@@ -66,7 +66,7 @@ import androidx.compose.material3.Text
 import com.hitarashi.multibox.core.model.media.MediaSegment
 import com.hitarashi.multibox.core.model.media.MediaSegmentKind
 import com.hitarashi.multibox.data.database.TelegramMediaStreamEntity
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import com.hitarashi.multibox.presentation.components.rememberModalSheetState
 import java.util.Date
 import androidx.compose.runtime.Composable
@@ -396,7 +396,7 @@ fun VideoQualityPickerSheet(
             ) {
                 itemsIndexed(streams, key = { idx, s -> "${s.telegramMessageId}_$idx" }) { index, stream ->
                     val selected = stream.telegramMessageId == activeMessageId
-                    val spec = VideoCatalogRepository.presentVideoStream(stream)
+                    val spec = VideoStreamPresenter.presentVideoStream(stream)
                     SegmentedSheetOptionRow(
                         label = spec.primaryLabel,
                         supportingText = spec.supportingText,
@@ -497,10 +497,10 @@ fun VideoAudioPickerSheet(
                 )
             } else {
                 val primaryTracks = remember(streams) {
-                    streams.filterNot { VideoCatalogRepository.isCommentaryStream(it) }
+                    streams.filterNot { VideoStreamPresenter.isCommentaryStream(it) }
                 }
                 val commentaryTracks = remember(streams) {
-                    streams.filter { VideoCatalogRepository.isCommentaryStream(it) }
+                    streams.filter { VideoStreamPresenter.isCommentaryStream(it) }
                 }
                 val hasSplitGroups = primaryTracks.isNotEmpty() && commentaryTracks.isNotEmpty()
                 LazyColumn(
@@ -511,7 +511,7 @@ fun VideoAudioPickerSheet(
                 ) {
                     if (hasSplitGroups) {
                         itemsIndexed(primaryTracks, key = { idx, s -> "p_${s.telegramMessageId}_$idx" }) { index, stream ->
-                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            val spec = VideoStreamPresenter.presentAudioStream(stream)
                             SegmentedSheetOptionRow(
                                 label = spec.primaryLabel,
                                 supportingText = spec.supportingText,
@@ -532,7 +532,7 @@ fun VideoAudioPickerSheet(
                             )
                         }
                         itemsIndexed(commentaryTracks, key = { idx, s -> "c_${s.telegramMessageId}_$idx" }) { index, stream ->
-                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            val spec = VideoStreamPresenter.presentAudioStream(stream)
                             SegmentedSheetOptionRow(
                                 label = spec.primaryLabel,
                                 supportingText = spec.supportingText,
@@ -545,7 +545,7 @@ fun VideoAudioPickerSheet(
                         }
                     } else {
                         itemsIndexed(streams, key = { idx, s -> "a_${s.telegramMessageId}_$idx" }) { index, stream ->
-                            val spec = VideoCatalogRepository.presentAudioStream(stream)
+                            val spec = VideoStreamPresenter.presentAudioStream(stream)
                             SegmentedSheetOptionRow(
                                 label = spec.primaryLabel,
                                 supportingText = spec.supportingText,
@@ -644,7 +644,7 @@ fun VideoSubtitlePickerSheet(
             val activeSource = subtitleSources.firstOrNull { it.telegramMessageId == activeSourceMessageId }
                 ?: subtitleSources.firstOrNull()
             if (isMultiTrackContainer && activeSource != null && activeSource.qualityLabel.isNotBlank()) {
-                val activeSize = VideoCatalogRepository.formatStreamFileSize(activeSource.fileSizeBytes)
+                val activeSize = VideoStreamPresenter.formatStreamFileSize(activeSource.fileSizeBytes)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -697,7 +697,7 @@ fun VideoSubtitlePickerSheet(
                     }
                 } else if (subtitleSources.isNotEmpty()) {
                     itemsIndexed(subtitleSources, key = { idx, s -> "sub_${s.telegramMessageId}_$idx" }) { index, src ->
-                        val spec = VideoCatalogRepository.presentSubtitleStream(src)
+                        val spec = VideoStreamPresenter.presentSubtitleStream(src)
                         SegmentedSheetOptionRow(
                             label = spec.primaryLabel,
                             supportingText = spec.supportingText,

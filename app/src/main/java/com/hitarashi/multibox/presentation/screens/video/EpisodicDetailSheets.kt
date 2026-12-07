@@ -103,7 +103,7 @@ import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoStreamPresenter
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailUiState
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
@@ -168,7 +168,7 @@ fun EpisodicTrackSelectorsSection(
     val rows = buildList {
         if (videoStreams.size > 1 && onSelectVideoQuality != null) {
             val videoOptions = videoStreams.map { stream ->
-                val spec = VideoCatalogRepository.presentVideoStream(stream)
+                val spec = VideoStreamPresenter.presentVideoStream(stream)
                 TrackDropdownOption(
                     key = stream.qualityLabel,
                     label = spec.primaryLabel,
@@ -188,9 +188,9 @@ fun EpisodicTrackSelectorsSection(
         }
         if (audioStreams.size > 1) {
             val audioOptions = audioStreams.map { stream ->
-                val spec = VideoCatalogRepository.presentAudioStream(stream)
+                val spec = VideoStreamPresenter.presentAudioStream(stream)
                 TrackDropdownOption(
-                    key = VideoCatalogRepository.trackPreferenceKey(stream),
+                    key = VideoStreamPresenter.trackPreferenceKey(stream),
                     label = spec.primaryLabel,
                     selected = bundle?.audioStream?.telegramMessageId == stream.telegramMessageId ||
                         (bundle?.audioStream?.lang != null && audioStreams.size == 1 && bundle.audioStream.lang == stream.lang),
@@ -212,17 +212,17 @@ fun EpisodicTrackSelectorsSection(
             val subOptions = buildList {
                 add(
                     TrackDropdownOption(
-                        key = VideoCatalogRepository.SUB_OFF_SENTINEL,
+                        key = VideoStreamPresenter.SUB_OFF_SENTINEL,
                         label = "Off",
                         selected = bundle?.subtitleStream == null,
                         supportingText = "No subtitles"
                     )
                 )
                 subStreams.forEach { stream ->
-                    val spec = VideoCatalogRepository.presentSubtitleStream(stream)
+                    val spec = VideoStreamPresenter.presentSubtitleStream(stream)
                     add(
                         TrackDropdownOption(
-                            key = VideoCatalogRepository.trackPreferenceKey(stream),
+                            key = VideoStreamPresenter.trackPreferenceKey(stream),
                             label = spec.primaryLabel,
                             selected = bundle?.subtitleStream?.telegramMessageId == stream.telegramMessageId ||
                                 (bundle?.subtitleStream?.lang != null && subStreams.size == 1 && bundle.subtitleStream.lang == stream.lang),
@@ -638,13 +638,13 @@ fun EpisodicDownloadOptionsSheet(
                                 .flatMap { it.videoStreams.asSequence() }
                                 .firstOrNull { it.qualityLabel == q }
                         }
-                        val spec = sample?.let { VideoCatalogRepository.presentVideoStream(it) }
+                        val spec = sample?.let { VideoStreamPresenter.presentVideoStream(it) }
                         val qBytes = remember(targetEpisodes, q) {
                             targetEpisodes.sumOf { ep ->
                                 ep.videoStreams.firstOrNull { it.qualityLabel == q }?.fileSizeBytes ?: 0L
                             }
                         }
-                        val qSize = VideoCatalogRepository.formatStreamFileSize(qBytes)
+                        val qSize = VideoStreamPresenter.formatStreamFileSize(qBytes)
                         SegmentedListItem(
                             selected = selected,
                             onClick = { chosenQuality = q },
@@ -733,7 +733,7 @@ fun EpisodicDownloadOptionsSheet(
                                 ep.audioStreams.filter { it.lang?.lowercase() == lang }.sumOf { it.fileSizeBytes }
                             }
                         }
-                        val aSize = VideoCatalogRepository.formatStreamFileSize(aBytes)
+                        val aSize = VideoStreamPresenter.formatStreamFileSize(aBytes)
                         val labelText = if (aSize != null) "${lang.uppercase()} • $aSize" else lang.uppercase()
                         FilterChip(
                             selected = active,
@@ -764,7 +764,7 @@ fun EpisodicDownloadOptionsSheet(
                                 ep.subtitleStreams.filter { it.lang?.lowercase() == lang }.sumOf { it.fileSizeBytes }
                             }
                         }
-                        val sSize = VideoCatalogRepository.formatStreamFileSize(sBytes)
+                        val sSize = VideoStreamPresenter.formatStreamFileSize(sBytes)
                         val labelText = if (sSize != null) "${lang.uppercase()} • $sSize" else lang.uppercase()
                         FilterChip(
                             selected = active,
@@ -782,7 +782,7 @@ fun EpisodicDownloadOptionsSheet(
                 }
             }
 
-            val sizeText = VideoCatalogRepository.formatStreamFileSize(estimatedBytes)
+            val sizeText = VideoStreamPresenter.formatStreamFileSize(estimatedBytes)
                 ?.let { " • $it" }
                 .orEmpty()
             Button(

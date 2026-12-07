@@ -5,15 +5,10 @@ import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
-import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
-import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
-import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
-import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.AppleTrackEntity
@@ -36,7 +31,7 @@ import org.junit.jupiter.api.Test
 
 class AppleCatalogRepositoryTest {
 
-    private val gateway = mockk<TelegramMediaCatalogGateway>()
+    private val feedGateway = mockk<TelegramChannelFeedGateway>()
     private val scraper = mockk<AppleMusicCatalogClient>()
     private val dao = mockk<AppleCatalogDao>(relaxUnitFun = true) {
         coEvery { getAllVariants() } returns emptyList()
@@ -61,7 +56,7 @@ class AppleCatalogRepositoryTest {
         localFileExists: (String) -> Boolean = { true }
     ): AppleCatalogRepository =
         AppleCatalogRepository(
-            telegramCatalogGateway = gateway,
+            telegramChannelFeedGateway = feedGateway,
             appleMusicScraper = scraper,
             appleCatalogDao = dao,
             musicDao = musicDao,
@@ -145,7 +140,7 @@ class AppleCatalogRepositoryTest {
                 caption = "no json metadata", dateEpochSec = 8L
             )
         )
-        coEvery { gateway.scanChatAudioHistory(-1001L, 2_000) } returns Result.success(
+        coEvery { feedGateway.scanChatAudio(-1001L, afterMessageId = null, maxMessages = 2_000) } returns Result.success(
             TelegramAudioScanResult(messages = msgs, reachedHistoryEnd = true)
         )
         coEvery { dao.getCachedTrackIds(listOf("100", "200", "300")) } returns listOf("100")
@@ -186,10 +181,6 @@ class AppleCatalogRepositoryTest {
         coEvery { tokenStore.getSelectedMusicChat() } returns (-99L to "Channel")
         assertThat(repo.getSelectedChat()).isEqualTo(-99L to "Channel")
 
-        val chats = listOf(TelegramChatSummary(-99L, "Channel", true))
-        coEvery { gateway.listChats(60) } returns Result.success(chats)
-        assertThat(repo.listAccessibleChats().getOrThrow()).isEqualTo(chats)
-
         repo.markVariantLocalPath("10", "alac", "/tmp/10.m4a")
         coVerify { dao.updateVariantLocalPath("10", "alac", "/tmp/10.m4a") }
 
@@ -197,33 +188,6 @@ class AppleCatalogRepositoryTest {
         val built = repo.buildTrackFromVariant(standaloneVariant)
         assertThat(built.preferredVariant).isEqualTo(standaloneVariant)
         assertThat(built.metadata).isNull()
-    }
-
-    @Test
-    fun `connectAndConfigureBot persists bot binding and triggers initial music channel sync`() = runTest {
-        every { codecSupport.supportsDolbyEac3() } returns false
-        val bot = TelegramBotSummary(100L, 100L, "Multibox Bot", "multibox_bot")
-        val musicChannel = TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "ALAC Vault")
-        val videoChannel = TelegramAssignedChannel(-100222L, TelegramChannelPurpose.VIDEO, "Video Vault")
-        val connectedOutcome = BotHandshakeOutcome.Connected(
-            bot = bot,
-            channels = listOf(videoChannel, musicChannel),
-            joinedCount = 2,
-            folderUpdated = true,
-            mutedCount = 2
-        )
-
-        coEvery { gateway.connectBot(bot) } returns Result.success(connectedOutcome)
-        coEvery { gateway.scanChatAudioHistory(-100111L, 2_000) } returns Result.success(
-            TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true)
-        )
-
-        val repo = repository()
-        val result = repo.connectAndConfigureBot(bot).getOrThrow()
-
-        assertThat(result).isEqualTo(connectedOutcome)
-        coVerify { tokenStore.saveBotBinding(TelegramBotBinding(bot, listOf(videoChannel, musicChannel))) }
-        coVerify { gateway.scanChatAudioHistory(-100111L, 2_000) }
     }
 
     @Test

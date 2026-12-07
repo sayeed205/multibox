@@ -130,7 +130,7 @@ private fun PlayerInternalNavigationItemsRow(
         val scope = rememberCoroutineScope()
         var lastSearchTapTimestamp by remember { mutableStateOf(0L) }
         navItems.forEach { item ->
-            val isSelected = currentRoute != null && currentRoute == item.screen.route
+            val isSelected = currentRoute != null && currentRoute.substringBefore('?') == item.screen.rootRoute
             val selectedColor = MaterialTheme.colorScheme.primary
             val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
             val indicatorColorFromTheme = MaterialTheme.colorScheme.secondaryContainer
@@ -165,16 +165,16 @@ private fun PlayerInternalNavigationItemsRow(
                     { Text(label) }
                 }
             }
-            val onClickLambda: () -> Unit = remember(item.screen.route, navController, scope) {
+            val onClickLambda: () -> Unit = remember(item.screen.route, item.screen.rootRoute, navController, scope) {
                 click@{
                     if (!latestNavigationEnabled) {
                         lastSearchTapTimestamp = 0L
                         return@click
                     }
 
-                    val itemRoute = item.screen.route
-                    val isSearchTab = itemRoute == Screen.Search.route
-                    val isAlreadySelected = latestCurrentRoute == itemRoute
+                    val itemRoute = item.screen.rootRoute
+                    val isSearchTab = itemRoute == Screen.Search.rootRoute
+                    val isAlreadySelected = latestCurrentRoute?.substringBefore('?') == itemRoute
 
                     if (isSearchTab) {
                         val now = SystemClock.elapsedRealtime()

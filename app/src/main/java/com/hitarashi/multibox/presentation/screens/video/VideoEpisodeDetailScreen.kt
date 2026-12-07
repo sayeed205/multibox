@@ -128,17 +128,9 @@ fun VideoEpisodeDetailScreen(
                     val downloadProgress = episodeGroup?.let {
                         VideoDownloadManager.episodeDownloadProgress(it, uiState.downloadStates)
                     }
-                    val durationMs = episodeGroup?.progress?.durationMs?.takeIf { it > 0L }
-                        ?: ((epRuntimeMinutes ?: 0) * 60_000L)
-                    val posMs = episodeGroup?.progress?.positionMs ?: 0L
-                    val remainingMins = when {
-                        durationMs > posMs && posMs > 0L && !isWatched ->
-                            ((durationMs - posMs) / 60_000L).toInt().coerceAtLeast(1)
-                        epRuntimeMinutes != null && epRuntimeMinutes > 0 -> epRuntimeMinutes
-                        else -> null
-                    }
-                    val endsAt = remember(remainingMins) {
-                        formatEndsAtSubtitle(remainingMins, DateFormat.is24HourFormat(context))
+                    val primaryCta = uiState.primaryPlaybackCta
+                    val endsAt = remember(primaryCta.remainingClockMinutes) {
+                        formatEndsAtSubtitle(primaryCta.remainingClockMinutes, DateFormat.is24HourFormat(context))
                     }
                     val fallbackBackdrop = media.title.backdropUrl ?: media.title.thumbUrl ?: media.title.posterUrl
                     val heroArtwork = remember(epStillUrl, epIsExtra, fallbackBackdrop) {
@@ -354,9 +346,8 @@ fun VideoEpisodeDetailScreen(
                                             }
                                             ReefinQuickActionsBar(actions = episodeActions)
 
-                                            val watchLabel = if (posMs > 60_000L && !isWatched) "Resume" else "Watch Now"
                                             ReefinPillCtaButton(
-                                                label = watchLabel,
+                                                label = primaryCta.episodeActionLabel,
                                                 subtitle = endsAt,
                                                 enabled = bundle != null,
                                                 onClick = { onPlayEpisode(media.title.titleKey, ep.episodeKey) },

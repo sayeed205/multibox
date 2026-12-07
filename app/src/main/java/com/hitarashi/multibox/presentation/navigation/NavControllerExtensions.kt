@@ -56,7 +56,8 @@ fun NavController.navigateToRootSafely(
     route: String,
     saveAndRestoreState: Boolean = true
 ): Boolean {
-    if (currentDestination?.route == route &&
+    if (currentDestination?.route?.substringBefore('?') == route.substringBefore('?') &&
+        !route.contains('?') &&
         currentBackStack.value.count { entry -> entry.destination !is NavGraph } <= 1
     ) {
         return true

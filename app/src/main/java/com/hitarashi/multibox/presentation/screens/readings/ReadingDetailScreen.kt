@@ -107,7 +107,6 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.data.readings.ReadingChapterItem
 import com.hitarashi.multibox.data.readings.ReadingChapterListEntry
 import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
-import com.hitarashi.multibox.data.readings.buildReadingChapterDisplayList
 import kotlinx.coroutines.launch
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.components.MultiboxSnackbarHost
@@ -121,18 +120,13 @@ import com.hitarashi.multibox.presentation.screens.video.ReefinActionSpec
 import com.hitarashi.multibox.presentation.screens.video.ReefinQuickActionsBar
 import com.hitarashi.multibox.presentation.screens.video.episodicHeroPullRevealBrush
 import com.hitarashi.multibox.presentation.screens.video.providerVisualSpec
-import com.hitarashi.multibox.presentation.viewmodel.ReadingsHubViewModel
+import com.hitarashi.multibox.presentation.viewmodel.ReadingChapterFilter
+import com.hitarashi.multibox.presentation.viewmodel.ReadingDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
 import com.hitarashi.multibox.ui.theme.ShapeCache
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private enum class ChapterFilter(val label: String) {
-    ALL("All"),
-    UNREAD("Unread"),
-    DOWNLOADED("Offline")
-}
 
 @Composable
 fun ReadingDetailScreen(
@@ -140,18 +134,19 @@ fun ReadingDetailScreen(
     onBackClick: () -> Unit,
     onOpenChapterReader: (seriesKey: String, chapterKey: String) -> Unit,
     onSearchTag: (tag: String) -> Unit = {},
-    viewModel: ReadingsHubViewModel = hiltViewModel()
+    viewModel: ReadingDetailViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val isDark = LocalMultiboxDarkTheme.current
     val coverOutline = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
 
-    val seriesFlow = remember(seriesKey) { viewModel.observeSeriesDetail(seriesKey) }
-    val series by seriesFlow.collectAsStateWithLifecycle(initialValue = null)
-    val isRefreshingMetadata by viewModel.isRefreshingMetadataState.collectAsStateWithLifecycle()
-    val downloadingChapters by viewModel.downloadingChaptersState.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessageState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val series = uiState.series
+    val isRefreshingMetadata = uiState.isRefreshingMetadata
+    val downloadingChapters = uiState.downloadingChapters
+    val statusMessage = uiState.statusMessage
+    val chapterFilter = uiState.chapterFilter
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -176,7 +171,6 @@ fun ReadingDetailScreen(
     }
     val pullFraction = pullToRefreshState.distanceFraction.coerceAtLeast(0f)
 
-    var chapterFilter by rememberSaveable { mutableStateOf(ChapterFilter.ALL) }
     var tagsExpanded by rememberSaveable { mutableStateOf(false) }
     var showRatingDialog by remember { mutableStateOf(false) }
     var showArtworkSheet by remember { mutableStateOf(false) }
@@ -199,18 +193,8 @@ fun ReadingDetailScreen(
                     }
                     EpisodicDetailTopBar(onBackClick = onBackClick, scrimAlpha = 0f)
                 } else {
-                    val displayChapters = remember(current) { buildReadingChapterDisplayList(current) }
-                    val orderedRows = remember(displayChapters, current.chapters, chapterFilter) {
-                        when (chapterFilter) {
-                            ChapterFilter.ALL -> displayChapters.allItems
-                            ChapterFilter.UNREAD -> current.chapters
-                                .filter { !(it.progress?.isRead ?: false) }
-                                .map { ReadingChapterListEntry.Available(it) }
-                            ChapterFilter.DOWNLOADED -> current.chapters
-                                .filter { it.isDownloaded }
-                                .map { ReadingChapterListEntry.Available(it) }
-                        }
-                    }
+                    val displayChapters = uiState.displayChapters
+                    val orderedRows = uiState.filteredRows
 
                     val allTags = remember(current.publishers, current.genres, current.tags) {
                         val seen = LinkedHashSet<String>()
@@ -234,7 +218,7 @@ fun ReadingDetailScreen(
 
                     ExpressivePullToRefreshBox(
                         isRefreshing = isRefreshingMetadata,
-                        onRefresh = { viewModel.refreshSeriesMetadata(seriesKey) },
+                        onRefresh = { viewModel.refreshMetadata() },
                         respectStatusBarInset = true,
                         backdropColor = Color.Transparent,
                         backdropBrush = heroPullScrimBrush,
@@ -372,13 +356,13 @@ fun ReadingDetailScreen(
                                                     icon = if (current.entity.isInLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                                     label = "Reading List",
                                                     active = current.entity.isInLibrary,
-                                                    onClick = { viewModel.toggleLibrary(seriesKey) }
+                                                    onClick = { viewModel.toggleLibrary() }
                                                 ),
                                                 ReefinActionSpec(
                                                     icon = if (current.entity.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                                     label = "Favorite",
                                                     active = current.entity.isFavorite,
-                                                    onClick = { viewModel.toggleFavorite(seriesKey) }
+                                                    onClick = { viewModel.toggleFavorite() }
                                                 ),
                                                 ReefinActionSpec(
                                                     icon = if (current.entity.userRating != null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -455,10 +439,7 @@ fun ReadingDetailScreen(
                                         tags = allTags,
                                         expanded = tagsExpanded,
                                         onToggleExpanded = { tagsExpanded = !tagsExpanded },
-                                        onTagClick = { tag ->
-                                            viewModel.requestSearchTag(tag)
-                                            onSearchTag(tag)
-                                        },
+                                        onTagClick = onSearchTag,
                                         modifier = Modifier.padding(bottom = 16.dp)
                                     )
                                 }
@@ -510,7 +491,7 @@ fun ReadingDetailScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 FilledTonalButton(
-                                                    onClick = { viewModel.refreshSeriesMetadata(seriesKey) },
+                                                    onClick = { viewModel.refreshMetadata() },
                                                     enabled = !isRefreshingMetadata,
                                                     shape = CircleShape
                                                 ) {
@@ -553,7 +534,7 @@ fun ReadingDetailScreen(
                                             )
                                         }
 
-                                        val filters = ChapterFilter.entries
+                                        val filters = ReadingChapterFilter.entries
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
@@ -562,7 +543,7 @@ fun ReadingDetailScreen(
                                                 val selected = chapterFilter == filter
                                                 ToggleButton(
                                                     checked = selected,
-                                                    onCheckedChange = { chapterFilter = filter },
+                                                    onCheckedChange = { viewModel.selectChapterFilter(filter) },
                                                     shapes = when (index) {
                                                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                                         filters.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -623,9 +604,9 @@ fun ReadingDetailScreen(
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
-                                                if (chapterFilter != ChapterFilter.ALL) {
+                                                if (chapterFilter != ReadingChapterFilter.ALL) {
                                                     FilledTonalButton(
-                                                        onClick = { chapterFilter = ChapterFilter.ALL },
+                                                        onClick = { viewModel.selectChapterFilter(ReadingChapterFilter.ALL) },
                                                         shape = CircleShape
                                                     ) {
                                                         Text("Show All Chapters")
@@ -659,7 +640,7 @@ fun ReadingDetailScreen(
                                                     onClick = { onOpenChapterReader(seriesKey, chapter.entity.chapterKey) },
                                                     onToggleRead = {
                                                         val nextRead = !(chapter.progress?.isRead ?: false)
-                                                        viewModel.markChapterRead(seriesKey, chapter.entity.chapterKey, nextRead)
+                                                        viewModel.markChapterRead(chapter.entity.chapterKey, nextRead)
                                                     },
                                                     onDownloadClick = {
                                                         if (chapter.isDownloaded) viewModel.removeDownload(chapter.entity.chapterKey)
@@ -739,11 +720,11 @@ fun ReadingDetailScreen(
                         currentRating = series?.entity?.userRating ?: 8,
                         onSelectRating = { score ->
                             showRatingDialog = false
-                            viewModel.setUserRating(seriesKey, score)
+                            viewModel.setUserRating(score)
                         },
                         onClearRating = {
                             showRatingDialog = false
-                            viewModel.setUserRating(seriesKey, null)
+                            viewModel.setUserRating(null)
                         },
                         onDismiss = { showRatingDialog = false }
                     )
@@ -753,7 +734,7 @@ fun ReadingDetailScreen(
                     ReadingArtworkPickerSheet(
                         series = series!!,
                         onSelectArtwork = { kind, url ->
-                            viewModel.updateSeriesArtwork(seriesKey, kind, url)
+                            viewModel.updateSeriesArtwork(kind, url)
                         },
                         onDismiss = { showArtworkSheet = false }
                     )
@@ -765,11 +746,11 @@ fun ReadingDetailScreen(
                         unreadCount = (series!!.totalChaptersCount - series!!.readChaptersCount).coerceAtLeast(0),
                         onDownloadCount = { count ->
                             showDownloadSheet = false
-                            viewModel.downloadUnreadBatch(seriesKey, limit = count)
+                            viewModel.downloadUnreadBatch(limit = count)
                         },
                         onRemoveDownloads = {
                             showDownloadSheet = false
-                            viewModel.removeSeriesDownloads(seriesKey)
+                            viewModel.removeSeriesDownloads()
                         },
                         onDismiss = { showDownloadSheet = false }
                     )

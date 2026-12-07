@@ -5,8 +5,8 @@ import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
-import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
-import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotCoordinator
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -28,7 +28,7 @@ class TelegramBotSetupStateHolderTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private val bindingFlow = MutableStateFlow<TelegramBotBinding?>(null)
-    private val repository = mockk<AppleCatalogRepository>(relaxUnitFun = true) {
+    private val botCoordinator = mockk<TelegramBotCoordinator>(relaxUnitFun = true) {
         every { observeBotBinding() } returns bindingFlow
     }
 
@@ -47,14 +47,14 @@ class TelegramBotSetupStateHolderTest {
         val bot = TelegramBotSummary(100L, 100L, "Multibox Bot", "multibox_bot")
         val channels = listOf(TelegramAssignedChannel(-100111L, TelegramChannelPurpose.MUSIC, "Music"))
 
-        coEvery { repository.listKnownBots(60) } returns Result.success(listOf(bot))
-        coEvery { repository.searchBotByUsername("multibox_bot") } returns Result.success(bot)
-        coEvery { repository.connectAndConfigureBot(bot) } returnsMany listOf(
+        coEvery { botCoordinator.listKnownBots(any()) } returns Result.success(listOf(bot))
+        coEvery { botCoordinator.searchBotByUsername("multibox_bot") } returns Result.success(bot)
+        coEvery { botCoordinator.connectAndConfigureBot(bot) } returnsMany listOf(
             Result.success(BotHandshakeOutcome.Unauthorized(bot, "Access denied", 42L, "alice")),
             Result.success(BotHandshakeOutcome.Connected(bot, channels, joinedCount = 1, folderUpdated = true, mutedCount = 1))
         )
 
-        val holder = TelegramBotSetupStateHolder(repository, backgroundScope)
+        val holder = TelegramBotSetupStateHolder(botCoordinator, backgroundScope)
 
         holder.loadKnownBots()
         advanceUntilIdle()
@@ -87,6 +87,6 @@ class TelegramBotSetupStateHolderTest {
         bindingFlow.value = null
         advanceUntilIdle()
         assertThat(holder.state.value.isConfigured).isFalse()
-        coVerify { repository.clearBotBinding() }
+        coVerify { botCoordinator.disconnectBot() }
     }
 }

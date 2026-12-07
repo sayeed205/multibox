@@ -26,6 +26,8 @@ import com.hitarashi.multibox.R
 import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -278,11 +280,22 @@ fun AppNavigation(
                     )
                 }
             }
-            mainRootComposable(Screen.ReadingsSearch.route) {
+            mainRootComposable(
+                route = Screen.ReadingsSearch.route,
+                arguments = listOf(
+                    navArgument("tag") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
+                val initialTag = Uri.decode(backStackEntry.arguments?.getString("tag").orEmpty())
+                    .takeIf { it.isNotBlank() }
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     val readingsVm: com.hitarashi.multibox.presentation.viewmodel.ReadingsHubViewModel = hiltViewModel()
                     ReadingsSearchScreen(
                         paddingValuesParent = paddingValues,
+                        initialTag = initialTag,
                         onSwitchExperience = { target ->
                             readingsVm.switchExperience(target)
                             navigateToExperienceHome(navController, target)
@@ -330,8 +343,11 @@ fun AppNavigation(
                         onOpenChapterReader = { sKey, chKey ->
                             navController.navigateSafely(Screen.ReadingReader.createRoute(sKey, chKey))
                         },
-                        onSearchTag = {
-                            navController.navigateToRootSafely(Screen.ReadingsSearch.route)
+                        onSearchTag = { tag ->
+                            navController.navigateToRootSafely(
+                                Screen.ReadingsSearch.createRoute(tag),
+                                saveAndRestoreState = false
+                            )
                         }
                     )
                 }
@@ -1004,10 +1020,12 @@ fun AppNavigation(
 
 private fun NavGraphBuilder.mainRootComposable(
     route: String,
-    content: @Composable () -> Unit
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable (NavBackStackEntry) -> Unit
 ) {
     composable(
         route = route,
+        arguments = arguments,
         enterTransition = {
             mainRootEnterTransition(
                 fromRoute = initialState.destination.route,
@@ -1036,8 +1054,8 @@ private fun NavGraphBuilder.mainRootComposable(
                 fallback = popExitTransition()
             )
         }
-    ) {
-        content()
+    ) { backStackEntry ->
+        content(backStackEntry)
     }
 }
 

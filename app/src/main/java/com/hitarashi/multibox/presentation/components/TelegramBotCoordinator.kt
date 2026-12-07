@@ -2,8 +2,8 @@ package com.hitarashi.multibox.presentation.components
 
 import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
-import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
-import com.hitarashi.multibox.data.applemusic.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotBinding
+import com.hitarashi.multibox.data.telegram.TelegramBotCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -42,7 +42,7 @@ data class TelegramBotSetupUiState(
  * `/connect -> join -> mute -> "Multibox" folder -> scrub` handshake, and switching/disconnecting bots.
  */
 class TelegramBotSetupStateHolder(
-    private val appleCatalogRepository: AppleCatalogRepository,
+    private val botCoordinator: TelegramBotCoordinator,
     private val scope: CoroutineScope
 ) {
     private val _state = MutableStateFlow(TelegramBotSetupUiState())
@@ -52,7 +52,7 @@ class TelegramBotSetupStateHolder(
 
     init {
         scope.launch {
-            appleCatalogRepository.observeBotBinding().collect { binding ->
+            botCoordinator.observeBotBinding().collect { binding ->
                 _state.update {
                     it.copy(
                         binding = binding,
@@ -67,7 +67,7 @@ class TelegramBotSetupStateHolder(
         if (_state.value.isLoadingBots) return
         scope.launch {
             _state.update { it.copy(isLoadingBots = true) }
-            appleCatalogRepository.listKnownBots(limit = 60).fold(
+            botCoordinator.listKnownBots(limit = 500).fold(
                 onSuccess = { bots ->
                     _state.update { it.copy(isLoadingBots = false, knownBots = bots) }
                 },
@@ -112,7 +112,7 @@ class TelegramBotSetupStateHolder(
     fun disconnectBot() {
         connectJob?.cancel()
         scope.launch {
-            appleCatalogRepository.clearBotBinding()
+            botCoordinator.disconnectBot()
             _state.update {
                 it.copy(
                     binding = null,
@@ -153,7 +153,7 @@ class TelegramBotSetupStateHolder(
                     unauthorizedFeedback = null
                 )
             }
-            val found = appleCatalogRepository.searchBotByUsername(raw)
+            val found = botCoordinator.searchBotByUsername(raw)
             found.fold(
                 onSuccess = { bot -> executeConnect(bot) },
                 onFailure = { err ->
@@ -208,7 +208,7 @@ class TelegramBotSetupStateHolder(
             }
         }
 
-        val outcomeResult = appleCatalogRepository.connectAndConfigureBot(bot)
+        val outcomeResult = botCoordinator.connectAndConfigureBot(bot)
         stepTicker.cancel()
 
         outcomeResult.fold(

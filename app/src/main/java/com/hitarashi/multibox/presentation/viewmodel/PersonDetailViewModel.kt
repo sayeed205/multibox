@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.media.PersonCreditEntry
 import com.hitarashi.multibox.core.model.media.PersonProfile
 import com.hitarashi.multibox.data.database.MediaTitleEntity
-import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.PersonCreditsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +42,7 @@ data class PersonDetailUiState(
 @HiltViewModel
 class PersonDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val videoCatalogRepository: VideoCatalogRepository,
+    private val personCreditsRepository: PersonCreditsRepository,
     private val themeStateHolder: ThemeStateHolder
 ) : ViewModel() {
 
@@ -56,7 +56,7 @@ class PersonDetailViewModel @Inject constructor(
         ?.takeIf { it.isNotBlank() }
 
     private val initialCachedProfile: PersonProfile? =
-        videoCatalogRepository.getCachedPersonProfileSnapshot(personKey)
+        personCreditsRepository.getCachedPersonProfileSnapshot(personKey)
 
     private val rawProfileFlow = MutableStateFlow(initialCachedProfile)
     private val isLoadingFlow = MutableStateFlow(initialCachedProfile == null)
@@ -64,14 +64,14 @@ class PersonDetailViewModel @Inject constructor(
     private val errorMessageFlow = MutableStateFlow<String?>(null)
     private var activeLoadJob: Job? = null
 
-    private val libraryTitlesFlow = videoCatalogRepository.observeLibraryTitles()
+    private val libraryTitlesFlow = personCreditsRepository.observeLibraryTitles()
         .distinctUntilChangedBy { titles -> titles.map(MediaTitleEntity::matchingSignature) }
 
     private val _personColorScheme = MutableStateFlow<ColorSchemePair?>(null)
     val personColorScheme: StateFlow<ColorSchemePair?> = _personColorScheme.asStateFlow()
 
     init {
-        videoCatalogRepository.observePersonProfile(personKey)
+        personCreditsRepository.observePersonProfile(personKey)
             .filterNotNull()
             .onEach { profile ->
                 rawProfileFlow.value = profile
@@ -112,7 +112,7 @@ class PersonDetailViewModel @Inject constructor(
         errorMessageFlow
     ) { profile, libraryTitles, isLoading, isRefreshing, err ->
         val matched = if (profile != null) {
-            videoCatalogRepository.matchPersonProfileAgainstLibrary(
+            personCreditsRepository.matchPersonProfileAgainstLibrary(
                 profile = profile,
                 libraryTitles = libraryTitles
             )
@@ -189,7 +189,7 @@ class PersonDetailViewModel @Inject constructor(
             }
             errorMessageFlow.value = null
             try {
-                val loaded = videoCatalogRepository.ensurePersonProfileLoaded(
+                val loaded = personCreditsRepository.ensurePersonProfileLoaded(
                     personKey = personKey,
                     forceRefresh = forceRefresh
                 )

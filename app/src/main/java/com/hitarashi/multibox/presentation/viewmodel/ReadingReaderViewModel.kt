@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.core.model.media.ReadingColorMode
 import com.hitarashi.multibox.core.model.media.ReadingDirection
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.readings.ReadingChapterItem
 import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
 import com.hitarashi.multibox.data.readings.ReadingsRepository
@@ -49,7 +49,7 @@ data class ReadingReaderUiState(
 class ReadingReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val readingsRepository: ReadingsRepository,
-    private val telegramGateway: TelegramMediaCatalogGateway
+    private val telegramGateway: TelegramFileStreamGateway
 ) : ViewModel() {
 
     private val seriesKey: String = checkNotNull(savedStateHandle["seriesKey"])
