@@ -373,51 +373,54 @@ private fun ExpressiveTrackDropdownRow(
             }
         )
 
+        val scheme = MaterialTheme.colorScheme
         DropdownMenuPopup(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
-            val widthModifier = if (anchorWidthPx > 0) {
-                Modifier.widthIn(min = minPopupWidth)
-            } else {
-                Modifier
-            }
-            if (groups.size == 1) {
-                DropdownMenuGroup(
-                    shapes = MenuDefaults.groupShape(index = 0, count = 1),
-                    containerColor = MenuDefaults.groupVibrantContainerColor
-                ) {
-                    Column(
-                        modifier = widthModifier
-                            .heightIn(max = 320.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        TrackDropdownOptionItems(
-                            options = groups.first(),
-                            onOptionClick = { key ->
-                                expanded = false
-                                onSelect(key)
-                            }
-                        )
-                    }
+            MaterialTheme(colorScheme = scheme) {
+                val widthModifier = if (anchorWidthPx > 0) {
+                    Modifier.widthIn(min = minPopupWidth)
+                } else {
+                    Modifier
                 }
-            } else {
-                groups.forEachIndexed { groupIndex, groupOptions ->
-                    if (groupIndex > 0) {
-                        Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
-                    }
+                if (groups.size == 1) {
                     DropdownMenuGroup(
-                        shapes = MenuDefaults.groupShape(index = groupIndex, count = groups.size),
-                        containerColor = MenuDefaults.groupVibrantContainerColor
+                        shapes = MenuDefaults.groupShape(index = 0, count = 1),
+                        containerColor = scheme.surfaceContainerHigh
                     ) {
-                        Column(modifier = widthModifier) {
+                        Column(
+                            modifier = widthModifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
                             TrackDropdownOptionItems(
-                                options = groupOptions,
+                                options = groups.first(),
                                 onOptionClick = { key ->
                                     expanded = false
                                     onSelect(key)
                                 }
                             )
+                        }
+                    }
+                } else {
+                    groups.forEachIndexed { groupIndex, groupOptions ->
+                        if (groupIndex > 0) {
+                            Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
+                        }
+                        DropdownMenuGroup(
+                            shapes = MenuDefaults.groupShape(index = groupIndex, count = groups.size),
+                            containerColor = scheme.surfaceContainerHigh
+                        ) {
+                            Column(modifier = widthModifier) {
+                                TrackDropdownOptionItems(
+                                    options = groupOptions,
+                                    onOptionClick = { key ->
+                                        expanded = false
+                                        onSelect(key)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -431,6 +434,17 @@ private fun TrackDropdownOptionItems(
     options: List<TrackDropdownOption>,
     onOptionClick: (String) -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val itemColors = MenuDefaults.selectableItemColors(
+        textColor = scheme.onSurface,
+        containerColor = Color.Transparent,
+        leadingIconColor = scheme.onSurfaceVariant,
+        trailingContentColor = scheme.onSurfaceVariant,
+        selectedTextColor = scheme.onPrimaryContainer,
+        selectedContainerColor = scheme.primaryContainer,
+        selectedLeadingIconColor = scheme.onPrimaryContainer,
+        selectedTrailingContentColor = scheme.onPrimaryContainer
+    )
     options.forEachIndexed { index, option ->
         SelectableDropdownMenuItem(
             selected = option.selected,
@@ -453,7 +467,11 @@ private fun TrackDropdownOptionItems(
                             text = size,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (option.selected) {
+                                scheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                scheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -474,8 +492,10 @@ private fun TrackDropdownOptionItems(
                     modifier = Modifier.size(MenuDefaults.LeadingIconSize)
                 )
             },
-            shapes = MenuDefaults.itemShape(index = index, count = options.size),
-            colors = MenuDefaults.selectableItemVibrantColors()
+            shapes = MenuDefaults.itemShape(index = index, count = options.size).copy(
+                selectedShape = CircleShape
+            ),
+            colors = itemColors
         )
     }
 }
