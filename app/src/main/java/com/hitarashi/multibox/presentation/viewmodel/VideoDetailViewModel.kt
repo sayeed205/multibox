@@ -16,6 +16,8 @@ import com.hitarashi.multibox.data.video.TelegramVideoStreamKey
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.data.video.VideoDownloadState
+import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
+import com.hitarashi.multibox.data.video.buildVideoSeasonEpisodeDisplayList
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,14 +38,20 @@ import javax.inject.Inject
 data class VideoDetailUiState(
     val titleKey: String = "",
     val media: MediaTitleWithStreams? = null,
+    val isAvailableInLibrary: Boolean = true,
     val isMovie: Boolean = false,
     val seasons: List<Int> = emptyList(),
     val seasonSummaries: List<MediaSeasonSummary> = emptyList(),
+    val missingEpisodesTotal: Int = 0,
+    val missingSeasonCount: Int = 0,
     val selectedSeason: Int? = null,
     val selectedSeasonSummary: MediaSeasonSummary? = null,
     val episodesInSeason: List<MediaEpisodeGroup> = emptyList(),
+    val seasonDisplayEntries: List<VideoEpisodeListEntry> = emptyList(),
+    val seasonMissingCount: Int = 0,
     val extrasInSeason: List<MediaEpisodeGroup> = emptyList(),
     val primaryEpisode: MediaEpisodeGroup? = null,
+    val missingEpisode: VideoEpisodeListEntry.Missing? = null,
     val primaryBundle: ResolvedPlaybackBundle? = null,
     val credits: MediaCreditsBundle? = null,
     val isLoadingCredits: Boolean = false,
@@ -67,6 +75,7 @@ class VideoDetailViewModel @Inject constructor(
         .get<String>("episodeKey")
         ?.let(Uri::decode)
         ?.takeIf { it.isNotBlank() }
+    private val fixedMissingPair: Pair<Int, Int>? = fixedEpisodeKey?.let(::parseMissingEpisodeKey)
     private val initialHighlightEpisodeKey: String? = savedStateHandle
         .get<String>("highlightKey")
         ?.let(Uri::decode)
@@ -77,7 +86,7 @@ class VideoDetailViewModel @Inject constructor(
     private val isLoadingCreditsFlow = MutableStateFlow(false)
     private val statusMessageFlow = MutableStateFlow<String?>(null)
 
-    private val creditsScopeFlow: StateFlow<String?> = videoCatalogRepository.observeTitle(titleKey)
+    private val creditsScopeFlow: StateFlow<String?> = videoCatalogRepository.observeTitleOrPreview(titleKey)
         .map { media -> resolveCreditsScopeKey(media) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, resolveInitialScopeKey())
@@ -97,16 +106,26 @@ class VideoDetailViewModel @Inject constructor(
     val showColorScheme: StateFlow<ColorSchemePair?> = _showColorScheme.asStateFlow()
 
     init {
-        videoCatalogRepository.observeTitle(titleKey)
+        videoCatalogRepository.observeTitleOrPreview(titleKey)
             .map { media ->
                 val epArtwork = fixedEpisodeKey?.let { epKey ->
                     (media?.episodes.orEmpty() + media?.extras.orEmpty())
-                        .firstOrNull { it.episode.episodeKey == epKey }
+                        .firstOrNull { ep ->
+                            ep.episode.episodeKey == epKey ||
+                                (fixedMissingPair != null && !ep.episode.isExtra &&
+                                    ep.episode.seasonNumber == fixedMissingPair.first &&
+                                    ep.episode.episodeNumber == fixedMissingPair.second)
+                        }
                         ?.episode
                         ?.stillUrl
                         ?.takeIf { it.isNotBlank() && !it.startsWith("/") }
+                } ?: fixedMissingPair?.let { (sNum, eNum) ->
+                    val sMeta = media?.seasonsMetadata?.firstOrNull { it.seasonNumber == sNum }
+                    sMeta?.episodes?.firstOrNull { it.episodeNumber == eNum }?.stillUrl
+                        ?: sMeta?.bannerUrl
+                        ?: sMeta?.posterUrl
                 }
-                val seasonPoster = fixedSeasonNumber?.let { seasonNum ->
+                val seasonPoster = (fixedSeasonNumber ?: fixedMissingPair?.first)?.let { seasonNum ->
                     media?.seasonsMetadata?.firstOrNull { it.seasonNumber == seasonNum }?.posterUrl
                 }
                 epArtwork
@@ -128,6 +147,10 @@ class VideoDetailViewModel @Inject constructor(
         if (titleKey.isNotBlank()) {
             viewModelScope.launch {
                 runCatching { videoCatalogRepository.ensureLatestEnrichment(titleKey) }
+                val targetSeason = fixedSeasonNumber ?: fixedMissingPair?.first
+                if (targetSeason != null && targetSeason > 0) {
+                    runCatching { videoCatalogRepository.ensureSeasonMetadataLoaded(titleKey, targetSeason) }
+                }
             }
         }
 
@@ -138,9 +161,20 @@ class VideoDetailViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+
+        videoCatalogRepository.observeTitleOrPreview(titleKey)
+            .map { it?.title?.metadataFetchedAt ?: 0L }
+            .distinctUntilChanged()
+            .onEach { fetchedAt ->
+                if (fetchedAt > 0L && fixedSeasonNumber == null && fixedEpisodeKey == null && titleKey.isNotBlank()) {
+                    loadCreditsForScope(MediaCreditScopes.forTitle(), forceRefresh = false)
+                }
+            }
+            .launchIn(viewModelScope)
     }
 
     private fun resolveInitialScopeKey(): String? = when {
+        fixedMissingPair != null -> MediaCreditScopes.forEpisode(fixedMissingPair.first, fixedMissingPair.second)
         fixedEpisodeKey != null -> null
         fixedSeasonNumber != null -> MediaCreditScopes.forSeason(fixedSeasonNumber)
         titleKey.isNotBlank() -> MediaCreditScopes.forTitle()
@@ -149,6 +183,13 @@ class VideoDetailViewModel @Inject constructor(
 
     private fun resolveCreditsScopeKey(media: MediaTitleWithStreams?): String? {
         if (titleKey.isBlank()) return null
+        if (fixedMissingPair != null) {
+            return if (media?.title?.mediaType == VideoMediaType.MOVIE.wireValue) {
+                MediaCreditScopes.forTitle()
+            } else {
+                MediaCreditScopes.forEpisode(fixedMissingPair.first, fixedMissingPair.second)
+            }
+        }
         if (fixedEpisodeKey != null) {
             val ep = (media?.episodes.orEmpty() + media?.extras.orEmpty())
                 .firstOrNull { it.episode.episodeKey == fixedEpisodeKey }
@@ -178,7 +219,7 @@ class VideoDetailViewModel @Inject constructor(
 
     val uiState: StateFlow<VideoDetailUiState> = combine(
         combine(
-            videoCatalogRepository.observeTitle(titleKey),
+            videoCatalogRepository.observeTitleOrPreview(titleKey),
             selectedSeasonFlow,
             highlightedEpisodeKeyFlow
         ) { media, explicitSeason, highlightedKey ->
@@ -208,11 +249,34 @@ class VideoDetailViewModel @Inject constructor(
         }
         val nextUp = media.nextUpEpisode ?: media.episodes.firstOrNull()
         val fixedEpisode = fixedEpisodeKey?.let { epKey ->
-            (media.episodes + media.extras).firstOrNull { it.episode.episodeKey == epKey }
+            (media.episodes + media.extras).firstOrNull { ep ->
+                ep.episode.episodeKey == epKey ||
+                    (fixedMissingPair != null && !ep.episode.isExtra &&
+                        ep.episode.seasonNumber == fixedMissingPair.first &&
+                        ep.episode.episodeNumber == fixedMissingPair.second)
+            }
+        }
+        val missingEpisode = if (fixedEpisode == null && fixedMissingPair != null) {
+            val (mSeason, mEpNum) = fixedMissingPair
+            val sMeta = media.seasonsMetadata.firstOrNull { it.seasonNumber == mSeason }
+            val expectedEp = sMeta?.episodes?.firstOrNull { it.episodeNumber == mEpNum }
+            VideoEpisodeListEntry.Missing(
+                seasonNumber = mSeason,
+                episodeNumber = mEpNum,
+                episodeTitle = expectedEp?.episodeTitle,
+                overview = expectedEp?.overview,
+                stillUrl = expectedEp?.stillUrl ?: sMeta?.bannerUrl ?: sMeta?.posterUrl,
+                airDate = expectedEp?.airDate,
+                runtimeMinutes = expectedEp?.runtimeMinutes,
+                rating = expectedEp?.rating
+            )
+        } else {
+            null
         }
         val activeSeason = when {
             fixedSeasonNumber != null -> fixedSeasonNumber
             fixedEpisode != null -> fixedEpisode.episode.seasonNumber
+            fixedMissingPair != null -> fixedMissingPair.first
             explicitSeason != null && explicitSeason in seasons -> explicitSeason
             highlightedEp != null -> highlightedEp.episode.seasonNumber
             nextUp != null -> nextUp.episode.seasonNumber
@@ -239,18 +303,44 @@ class VideoDetailViewModel @Inject constructor(
             else -> nextUp ?: seasonEpisodes.firstOrNull()
         }
         val bundle = focused?.let { videoCatalogRepository.resolvePlaybackBundle(it, media) }
+        val seasonMeta = activeSeason?.let { sNum ->
+            media.seasonsMetadata.firstOrNull { it.seasonNumber == sNum }
+        }
+        val seasonDisplay = activeSeason?.let { sNum ->
+            buildVideoSeasonEpisodeDisplayList(
+                seasonNumber = sNum,
+                uploadedEpisodes = seasonEpisodes,
+                seasonMeta = seasonMeta
+            )
+        }
+        val missingEpisodesTotal = if (media.isAvailableInLibrary) {
+            seasonSummaries.sumOf { it.missingEpisodeCount }
+        } else {
+            0
+        }
+        val missingSeasonCount = if (media.isAvailableInLibrary) {
+            seasonSummaries.count { it.isMissing }
+        } else {
+            0
+        }
 
         VideoDetailUiState(
             titleKey = titleKey,
             media = media,
+            isAvailableInLibrary = media.isAvailableInLibrary,
             isMovie = isMovie,
             seasons = seasons,
             seasonSummaries = seasonSummaries,
+            missingEpisodesTotal = missingEpisodesTotal,
+            missingSeasonCount = missingSeasonCount,
             selectedSeason = activeSeason,
             selectedSeasonSummary = selectedSummary,
             episodesInSeason = seasonEpisodes,
+            seasonDisplayEntries = seasonDisplay?.allItems.orEmpty(),
+            seasonMissingCount = seasonDisplay?.missingCount ?: 0,
             extrasInSeason = seasonExtras,
             primaryEpisode = focused,
+            missingEpisode = missingEpisode,
             primaryBundle = bundle,
             credits = credits,
             isLoadingCredits = loadingCredits,
@@ -278,11 +368,31 @@ class VideoDetailViewModel @Inject constructor(
         viewModelScope.launch {
             isRefreshingFlow.value = true
             try {
-                val ok = videoCatalogRepository.refreshTitleMetadata(titleKey)
+                val snap = uiState.value
+                val isPreviewOnly = !snap.isAvailableInLibrary
+                val isUnavailableItem = isPreviewOnly ||
+                    (snap.selectedSeasonSummary?.isMissing == true && snap.episodesInSeason.isEmpty()) ||
+                    (snap.primaryEpisode == null && snap.missingEpisode != null)
+                val ok = if (isPreviewOnly) {
+                    val syncOk = videoCatalogRepository.syncAssignedVideoChannels().isSuccess
+                    val previewOk = videoCatalogRepository.refreshOnlinePreview(titleKey, force = true).isSuccess
+                    syncOk || previewOk
+                } else {
+                    if (isUnavailableItem) {
+                        videoCatalogRepository.syncAssignedVideoChannels()
+                    }
+                    videoCatalogRepository.refreshTitleMetadata(titleKey)
+                }
+                val targetSeason = fixedSeasonNumber ?: fixedMissingPair?.first
+                if (targetSeason != null && targetSeason > 0) {
+                    runCatching { videoCatalogRepository.ensureSeasonMetadataLoaded(titleKey, targetSeason) }
+                }
                 creditsScopeFlow.value?.let { scopeKey ->
                     loadCreditsForScope(scopeKey, forceRefresh = true)
                 }
-                if (!ok && creditsScopeFlow.value == null) {
+                if (isUnavailableItem && ok) {
+                    statusMessageFlow.value = "Library refreshed."
+                } else if (!ok && creditsScopeFlow.value == null) {
                     statusMessageFlow.value = "Could not reach metadata providers."
                 }
             } finally {
@@ -402,6 +512,17 @@ class VideoDetailViewModel @Inject constructor(
                 preferredAudioLang = audioLang,
                 preferredSubLang = subLang
             )
+        }
+    }
+
+    private companion object {
+        val MISSING_EPISODE_KEY_REGEX = Regex("^missing_s(\\d+)_e(\\d+)$")
+
+        fun parseMissingEpisodeKey(raw: String): Pair<Int, Int>? {
+            val match = MISSING_EPISODE_KEY_REGEX.matchEntire(raw.trim()) ?: return null
+            val season = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return null
+            val episode = match.groupValues.getOrNull(2)?.toIntOrNull() ?: return null
+            return if (season >= 1 && episode >= 1) season to episode else null
         }
     }
 }

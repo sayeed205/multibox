@@ -51,7 +51,9 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -60,6 +62,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
@@ -82,10 +85,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,6 +102,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
@@ -107,6 +113,7 @@ import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaSeasonSummary
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
 import com.hitarashi.multibox.presentation.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.presentation.viewmodel.ContinueWatchingEntry
@@ -619,17 +626,32 @@ fun EpisodicPosterArtworkBox(
     showBadge: Boolean,
     badgeCount: Int,
     allWatched: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overlayTitle: String? = null,
+    isMissing: Boolean = false
 ) {
     val context = LocalContext.current
+    val shape = AbsoluteSmoothCornerShape(16.dp, 60)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
-            .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (isMissing) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                        shape = shape
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         var loadFailed by remember(posterUrl) { mutableStateOf(false) }
+        val artModifier = if (isMissing) Modifier.fillMaxSize().alpha(0.55f) else Modifier.fillMaxSize()
         if (!posterUrl.isNullOrBlank() && !loadFailed) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(posterUrl).crossfade(true).build(),
@@ -639,13 +661,49 @@ fun EpisodicPosterArtworkBox(
                     loadFailed = true
                     Timber.w(it.result.throwable, "Poster art failed: %s", posterUrl)
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = artModifier
             )
-        } else {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!overlayTitle.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.48f to Color.Black.copy(alpha = 0.56f),
+                                1.0f to Color.Black.copy(alpha = 0.90f)
+                            )
+                        )
+                )
                 Text(
-                    text = fallbackLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = overlayTitle,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 16.sp,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = if (isMissing) Color.White.copy(alpha = 0.78f) else Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                )
+            }
+        } else {
+            Box(
+                modifier = artModifier,
+                contentAlignment = if (!overlayTitle.isNullOrBlank()) Alignment.BottomStart else Alignment.Center
+            ) {
+                Text(
+                    text = overlayTitle?.takeIf { it.isNotBlank() } ?: fallbackLabel,
+                    style = if (!overlayTitle.isNullOrBlank()) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
+                    fontWeight = if (!overlayTitle.isNullOrBlank()) FontWeight.Bold else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -654,7 +712,24 @@ fun EpisodicPosterArtworkBox(
             }
         }
 
-        if (allWatched || (showBadge && badgeCount > 0)) {
+        if (isMissing) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = "Missing season",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier
+                        .padding(5.dp)
+                        .size(13.dp)
+                )
+            }
+        } else if (allWatched || (showBadge && badgeCount > 0)) {
             val badgeScheme = rememberArtworkColorScheme(posterUrl)
             val badgeBg by animateColorAsState(
                 targetValue = if (allWatched) badgeScheme.primary else badgeScheme.primaryContainer,
@@ -716,28 +791,21 @@ fun EpisodicPosterCard(
             fallbackLabel = media.title.title,
             showBadge = if (isMovie) allWatched else media.episodes.isNotEmpty(),
             badgeCount = unwatched,
-            allWatched = allWatched
+            allWatched = allWatched,
+            overlayTitle = media.title.title
         )
 
-        Text(
-            text = media.title.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
         val sub = buildList {
             media.title.releaseYear?.let { add(it.toString()) }
             media.title.rating?.let { add("★ %.1f".format(it)) }
         }.joinToString(" · ")
-        if (sub.isNotEmpty()) {
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = sub.ifEmpty { " " },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -757,32 +825,40 @@ fun EpisodicSeasonPosterCard(
             fallbackLabel = season.label,
             showBadge = season.episodeCount > 0 || season.extras.isNotEmpty(),
             badgeCount = season.badgeCount,
-            allWatched = season.allWatched
+            allWatched = season.allWatched,
+            overlayTitle = season.label,
+            isMissing = season.isMissing
         )
 
+        val sub = if (season.isMissing) {
+            if (season.missingEpisodeCount > 0) {
+                "${season.missingEpisodeCount} missing"
+            } else {
+                "Not available yet"
+            }
+        } else {
+            buildList {
+                airYear?.let { add(it.toString()) }
+                when {
+                    season.episodeCount > 0 -> add("${season.episodeCount} ${if (season.episodeCount == 1) "ep" else "eps"}")
+                    season.extras.isNotEmpty() -> add("${season.extras.size} ${if (season.extras.size == 1) "extra" else "extras"}")
+                }
+                if (season.missingEpisodeCount > 0) {
+                    add("${season.missingEpisodeCount} missing")
+                }
+            }.joinToString(" · ")
+        }
         Text(
-            text = season.label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
+            text = sub.ifEmpty { " " },
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = if (season.isMissing || season.missingEpisodeCount > 0) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        val sub = buildList {
-            airYear?.let { add(it.toString()) }
-            when {
-                season.episodeCount > 0 -> add("${season.episodeCount} ${if (season.episodeCount == 1) "ep" else "eps"}")
-                season.extras.isNotEmpty() -> add("${season.extras.size} ${if (season.extras.size == 1) "extra" else "extras"}")
-            }
-        }.joinToString(" · ")
-        if (sub.isNotEmpty()) {
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 
@@ -1232,6 +1308,164 @@ fun EpisodicEpisodeRow(
                 tint = if (isWatched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
+        }
+    }
+}
+
+@Composable
+fun EpisodicMissingEpisodeRow(
+    episode: VideoEpisodeListEntry.Missing,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val formattedDate = remember(episode.airDate) { formatEpisodicDate(episode.airDate) }
+    val shape = AbsoluteSmoothCornerShape(18.dp, 60)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f))
+            .border(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.28f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(142.dp)
+                .aspectRatio(1.77f)
+                .clip(AbsoluteSmoothCornerShape(12.dp, 60))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!episode.stillUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(episode.stillUrl).crossfade(true).build(),
+                    contentDescription = episode.episodeTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(0.4f)
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = "Missing episode",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(6.dp).size(18.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "S%d:E%d - %s".format(
+                    episode.seasonNumber,
+                    episode.episodeNumber,
+                    episode.episodeTitle?.takeIf { it.isNotBlank() } ?: "Episode ${episode.episodeNumber}"
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            )
+            val metaParts = buildList {
+                formattedDate?.let(::add)
+                episode.runtimeMinutes?.takeIf { it > 0 }?.let { add("${it}min") }
+            }
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString(" • "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                )
+            }
+            Text(
+                text = "Not available yet",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = "View episode info",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .size(20.dp)
+        )
+    }
+}
+
+@Composable
+fun EpisodicNotAvailableCard(
+    message: String,
+    isRefreshing: Boolean,
+    onRefreshClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = AbsoluteSmoothCornerShape(22.dp, 60),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Not available yet",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilledTonalButton(
+                onClick = onRefreshClick,
+                enabled = !isRefreshing,
+                shape = CircleShape
+            ) {
+                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Refresh Library")
+            }
         }
     }
 }

@@ -12,9 +12,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +56,11 @@ import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
+import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
+import kotlinx.coroutines.launch
 
 /**
  * Season-scoped detail screen showing the season poster, metadata, episode list, and extras.
@@ -81,6 +85,7 @@ fun VideoSeasonDetailScreen(
         val media = uiState.media
         val season = uiState.selectedSeasonSummary
         val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
         var showDownloadSheet by remember { mutableStateOf(false) }
         var showArtworkSheet by remember { mutableStateOf(false) }
         var selectedExtraCategory by remember(uiState.selectedSeason) {
@@ -120,6 +125,9 @@ fun VideoSeasonDetailScreen(
                     EpisodicDetailTopBar(onBackClick = onBackClick)
                 } else {
                     val seasonEpisodes = season?.episodes ?: uiState.episodesInSeason
+                    val seasonDisplayEntries = uiState.seasonDisplayEntries.ifEmpty {
+                        seasonEpisodes.map { VideoEpisodeListEntry.Available(it) }
+                    }
                     val primaryEp = uiState.primaryEpisode
                     val primaryProg = primaryEp?.progress
                     val durationMs = primaryProg?.durationMs?.takeIf { it > 0L }
@@ -135,14 +143,16 @@ fun VideoSeasonDetailScreen(
                     val pullToRefreshState = rememberPullToRefreshState()
 
                     val density = LocalDensity.current
-                    LaunchedEffect(uiState.highlightedEpisodeKey, seasonEpisodes, filteredExtras) {
+                    LaunchedEffect(uiState.highlightedEpisodeKey, seasonDisplayEntries, filteredExtras) {
                         val targetKey = uiState.highlightedEpisodeKey ?: return@LaunchedEffect
-                        val epIdx = seasonEpisodes.indexOfFirst { it.episode.episodeKey == targetKey }
+                        val epIdx = seasonDisplayEntries.indexOfFirst {
+                            it is VideoEpisodeListEntry.Available && it.group.episode.episodeKey == targetKey
+                        }
                         val targetIndex = if (epIdx >= 0) {
                             2 + epIdx
                         } else {
                             val extraIdx = filteredExtras.indexOfFirst { it.episode.episodeKey == targetKey }
-                            if (extraIdx >= 0) 2 + seasonEpisodes.size + 1 + extraIdx else -1
+                            if (extraIdx >= 0) 2 + seasonDisplayEntries.size + 1 + extraIdx else -1
                         }
                         if (targetIndex >= 0) {
                             val topClearancePx = with(density) { 104.dp.roundToPx() }
@@ -190,12 +200,11 @@ fun VideoSeasonDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(bottom = 36.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 36.dp + navBottom),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 item(key = "season_hero_header") {
@@ -244,8 +253,20 @@ fun VideoSeasonDetailScreen(
                                             }
                                             val metaSummary = buildList {
                                                 season?.airDate?.take(4)?.let(::add)
-                                                if (seasonEpisodes.isNotEmpty()) {
-                                                    add("${seasonEpisodes.size} ${if (seasonEpisodes.size == 1) "Episode" else "Episodes"}")
+                                                when {
+                                                    seasonEpisodes.isNotEmpty() -> {
+                                                        add("${seasonEpisodes.size} ${if (seasonEpisodes.size == 1) "Episode" else "Episodes"}")
+                                                        if (uiState.seasonMissingCount > 0) {
+                                                            add("${uiState.seasonMissingCount} missing")
+                                                        }
+                                                    }
+                                                    else -> {
+                                                        val expected = maxOf(season?.expectedEpisodeCount ?: 0, seasonDisplayEntries.size)
+                                                        if (expected > 0) {
+                                                            add("$expected ${if (expected == 1) "Episode" else "Episodes"}")
+                                                        }
+                                                        add("Not available yet")
+                                                    }
                                                 }
                                                 if (extras.isNotEmpty()) {
                                                     add("${extras.size} ${if (extras.size == 1) "Extra" else "Extras"}")
@@ -312,6 +333,12 @@ fun VideoSeasonDetailScreen(
                                                 },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
+                                        } else {
+                                            EpisodicNotAvailableCard(
+                                                message = "This season isn't in your library yet. Refresh library to check again.",
+                                                isRefreshing = uiState.isRefreshingMetadata,
+                                                onRefreshClick = { viewModel.refreshMetadata() }
+                                            )
                                         }
 
                                         val seasonOverview = season?.overview?.takeIf { it.isNotBlank() }
@@ -321,7 +348,7 @@ fun VideoSeasonDetailScreen(
                                     }
                                 }
 
-                                if (seasonEpisodes.isNotEmpty()) {
+                                if (seasonDisplayEntries.isNotEmpty()) {
                                     item(key = "season_episodes_header") {
                                         Row(
                                             modifier = Modifier
@@ -330,34 +357,54 @@ fun VideoSeasonDetailScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            val episodeHeaderCount = seasonDisplayEntries.size.coerceAtLeast(seasonEpisodes.size)
                                             Text(
-                                                text = "Episodes",
-                                                style = MaterialTheme.typography.titleLarge,
+                                                text = "$episodeHeaderCount ${if (episodeHeaderCount == 1) "Episode" else "Episodes"}",
+                                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                                                 fontWeight = FontWeight.SemiBold
                                             )
-                                            Text(
-                                                text = "${seasonEpisodes.size} ${if (seasonEpisodes.size == 1) "Episode" else "Episodes"}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            if (uiState.seasonMissingCount > 0) {
+                                                val n = uiState.seasonMissingCount
+                                                Text(
+                                                    text = "$n missing episode${if (n == 1) "" else "s"}",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                                    color = MaterialTheme.colorScheme.error
+                                                )
+                                            }
                                         }
                                     }
-                                    items(seasonEpisodes, key = { it.episode.episodeKey }) { episode ->
-                                        EpisodicEpisodeRow(
-                                            episode = episode,
-                                            isDownloaded = VideoDownloadManager.isEpisodeDownloaded(episode),
-                                            downloadProgress = VideoDownloadManager.episodeDownloadProgress(
-                                                episode,
-                                                uiState.downloadStates
-                                            ),
-                                            isHighlighted = episode.episode.episodeKey == uiState.highlightedEpisodeKey,
-                                            onEpisodeClick = {
-                                                viewModel.clearHighlightedEpisode()
-                                                onOpenEpisode(media.title.titleKey, episode.episode.episodeKey)
-                                            },
-                                            onToggleWatched = { viewModel.toggleWatched(episode) },
-                                            modifier = Modifier.padding(horizontal = 12.dp)
-                                        )
+                                    items(seasonDisplayEntries, key = { it.stableKey }) { entry ->
+                                        when (entry) {
+                                            is VideoEpisodeListEntry.Available -> {
+                                                val episode = entry.group
+                                                EpisodicEpisodeRow(
+                                                    episode = episode,
+                                                    isDownloaded = VideoDownloadManager.isEpisodeDownloaded(episode),
+                                                    downloadProgress = VideoDownloadManager.episodeDownloadProgress(
+                                                        episode,
+                                                        uiState.downloadStates
+                                                    ),
+                                                    isHighlighted = episode.episode.episodeKey == uiState.highlightedEpisodeKey,
+                                                    onEpisodeClick = {
+                                                        viewModel.clearHighlightedEpisode()
+                                                        onOpenEpisode(media.title.titleKey, episode.episode.episodeKey)
+                                                    },
+                                                    onToggleWatched = { viewModel.toggleWatched(episode) },
+                                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                                )
+                                            }
+
+                                            is VideoEpisodeListEntry.Missing -> {
+                                                EpisodicMissingEpisodeRow(
+                                                    episode = entry,
+                                                    onClick = {
+                                                        viewModel.clearHighlightedEpisode()
+                                                        onOpenEpisode(media.title.titleKey, entry.stableKey)
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -414,7 +461,11 @@ fun VideoSeasonDetailScreen(
 
                             EpisodicDetailTopBar(
                                 onBackClick = onBackClick,
-                                onChangeArtworkClick = { showArtworkSheet = true },
+                                onChangeArtworkClick = if (uiState.isAvailableInLibrary && seasonEpisodes.isNotEmpty()) {
+                                    { showArtworkSheet = true }
+                                } else {
+                                    null
+                                },
                                 scrimAlpha = (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f)
                             )
                         }
@@ -424,7 +475,7 @@ fun VideoSeasonDetailScreen(
         }
 
         val currentMedia = uiState.media
-        if (currentMedia != null) {
+        if (currentMedia != null && uiState.isAvailableInLibrary) {
             EpisodicMediaDialogsAndSheets(
                 currentMedia = currentMedia,
                 uiState = uiState,

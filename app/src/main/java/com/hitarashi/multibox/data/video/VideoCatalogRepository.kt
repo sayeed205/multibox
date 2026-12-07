@@ -3,11 +3,14 @@ package com.hitarashi.multibox.data.video
 import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaScrobbleEvent
+import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.clients.NoOpMediaCreditsClient
+import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaCreditScopes
 import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
+import com.hitarashi.multibox.core.model.media.MediaExpectedEpisode
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaExtraCategory
 import com.hitarashi.multibox.core.model.media.MediaPersonIds
@@ -36,10 +39,16 @@ import com.hitarashi.multibox.data.database.VideoListItemEntity
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import java.io.File
+import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -112,12 +121,20 @@ data class MediaSeasonSummary(
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
-    val extras: List<MediaEpisodeGroup>
+    val extras: List<MediaEpisodeGroup>,
+    val isMissing: Boolean = false,
+    val expectedEpisodeCount: Int = 0,
+    val missingEpisodeCount: Int = 0
 ) {
     val episodeCount: Int get() = episodes.size
     val unwatchedCount: Int get() = episodes.count { it.progress?.isWatched != true }
-    val allWatched: Boolean get() = episodes.isNotEmpty() && unwatchedCount == 0
-    val badgeCount: Int get() = if (episodes.isNotEmpty()) unwatchedCount else extras.size
+    val allWatched: Boolean get() = !isMissing && episodes.isNotEmpty() && unwatchedCount == 0
+    val badgeCount: Int
+        get() = when {
+            isMissing -> 0
+            episodes.isNotEmpty() -> unwatchedCount
+            else -> extras.size
+        }
     val primaryEpisode: MediaEpisodeGroup?
         get() = nextUpInSeason() ?: episodes.firstOrNull()
 
@@ -151,20 +168,63 @@ data class MediaTitleWithStreams(
     val seasonsMetadata: List<MediaSeasonMetadata> = emptyList(),
     val episodes: List<MediaEpisodeGroup>,
     val extras: List<MediaEpisodeGroup> = emptyList(),
-    val latestProgress: MediaWatchProgressEntity?
+    val latestProgress: MediaWatchProgressEntity?,
+    val isAvailableInLibrary: Boolean = true
 ) {
-    fun buildSeasonSummaries(): List<MediaSeasonSummary> {
+    fun buildSeasonSummaries(todayIso: String = LocalDate.now().toString()): List<MediaSeasonSummary> {
         if (title.mediaType == VideoMediaType.MOVIE.wireValue) return emptyList()
         val seasonMetaByNumber = seasonsMetadata.associateBy { it.seasonNumber }
         val episodesBySeason = episodes.groupBy { it.episode.seasonNumber }
         val extrasBySeason = extras.groupBy { it.episode.seasonNumber }
-        val seasonNumbers = (episodesBySeason.keys + extrasBySeason.keys)
+        val uploadedKeys = episodesBySeason.keys + extrasBySeason.keys
+        val maxUploadedPositiveSeason = episodesBySeason.keys.filter { it >= 1 }.maxOrNull() ?: 0
+
+        val apiPositiveSeasons = seasonsMetadata
+            .asSequence()
+            .filter { it.seasonNumber >= 1 }
+            .filter { meta ->
+                val metaAir = meta.airDate
+                meta.seasonNumber in uploadedKeys ||
+                    meta.seasonNumber < maxUploadedPositiveSeason ||
+                    (meta.episodeCount ?: 0) > 0 ||
+                    meta.episodes.any { ep ->
+                        val epAir = ep.airDate
+                        epAir.isNullOrBlank() || epAir <= todayIso
+                    } ||
+                    (!metaAir.isNullOrBlank() && metaAir <= todayIso)
+            }
+            .map { it.seasonNumber }
+            .toSet()
+
+        val gapPositiveSeasons = if (maxUploadedPositiveSeason >= 2) {
+            (1 until maxUploadedPositiveSeason).filter { it !in uploadedKeys }
+        } else {
+            emptyList()
+        }
+
+        val seasonNumbers = (uploadedKeys + apiPositiveSeasons + gapPositiveSeasons)
             .distinct()
             .sortedWith(compareBy { if (it == 0) Int.MAX_VALUE else it })
+
         return seasonNumbers.map { season ->
             val meta = seasonMetaByNumber[season]
             val seasonEpisodes = episodesBySeason[season].orEmpty().sortedBy { it.episode.episodeNumber }
             val seasonExtras = extrasBySeason[season].orEmpty()
+            val isMissingWholeSeason = seasonEpisodes.isEmpty() && seasonExtras.isEmpty()
+            val display = buildVideoSeasonEpisodeDisplayList(
+                seasonNumber = season,
+                uploadedEpisodes = seasonEpisodes,
+                seasonMeta = meta,
+                todayIso = todayIso
+            )
+            val expectedCount = if (season > 0) {
+                maxOf(
+                    display.missingCount + seasonEpisodes.size,
+                    meta?.episodeCount ?: 0
+                )
+            } else {
+                seasonEpisodes.size
+            }
             val ratedEps = seasonEpisodes.mapNotNull { it.episode.rating?.takeIf { r -> r > 0f } }
             val avgEpRating = if (ratedEps.isNotEmpty()) ratedEps.sum() / ratedEps.size.toFloat() else null
             val effectiveRating = meta?.rating?.takeIf { it > 0f } ?: avgEpRating
@@ -185,7 +245,10 @@ data class MediaTitleWithStreams(
                 providerRatings = meta?.providerRatings.orEmpty(),
                 artworkOptions = seasonArtworks,
                 episodes = seasonEpisodes,
-                extras = seasonExtras
+                extras = seasonExtras,
+                isMissing = isMissingWholeSeason,
+                expectedEpisodeCount = expectedCount,
+                missingEpisodeCount = display.missingCount
             )
         }
     }
@@ -217,6 +280,113 @@ data class MediaTitleWithStreams(
         }
 }
 
+sealed interface VideoEpisodeListEntry {
+    val stableKey: String
+    val episodeNumber: Int
+
+    data class Available(val group: MediaEpisodeGroup) : VideoEpisodeListEntry {
+        override val stableKey: String get() = group.episode.episodeKey
+        override val episodeNumber: Int get() = group.episode.episodeNumber
+    }
+
+    data class Missing(
+        val seasonNumber: Int,
+        override val episodeNumber: Int,
+        val episodeTitle: String? = null,
+        val overview: String? = null,
+        val stillUrl: String? = null,
+        val airDate: String? = null,
+        val runtimeMinutes: Int? = null,
+        val rating: Float? = null
+    ) : VideoEpisodeListEntry {
+        override val stableKey: String get() = "missing_s${seasonNumber}_e${episodeNumber}"
+    }
+}
+
+data class VideoSeasonDisplayResult(
+    val allItems: List<VideoEpisodeListEntry>,
+    val missingNumbers: List<Int>,
+    val missingCount: Int
+)
+
+/**
+ * Computes missing positive integer episodes for [seasonNumber] across start gaps,
+ * in-between gaps, and aired API-known trailing episodes while avoiding false positives
+ * on multi-part/split episode uploads.
+ */
+fun buildVideoSeasonEpisodeDisplayList(
+    seasonNumber: Int,
+    uploadedEpisodes: List<MediaEpisodeGroup>,
+    seasonMeta: MediaSeasonMetadata?,
+    todayIso: String = LocalDate.now().toString()
+): VideoSeasonDisplayResult {
+    val sortedUploaded = uploadedEpisodes.sortedBy { it.episode.episodeNumber }
+    if (seasonNumber <= 0) {
+        return VideoSeasonDisplayResult(
+            allItems = sortedUploaded.map { VideoEpisodeListEntry.Available(it) },
+            missingNumbers = emptyList(),
+            missingCount = 0
+        )
+    }
+
+    val coveredIntegers = sortedUploaded
+        .map { it.episode.episodeNumber }
+        .filter { it >= 1 }
+        .toHashSet()
+    val maxUploadedEp = coveredIntegers.maxOrNull() ?: 0
+
+    val airedApiEpisodesByNum = seasonMeta?.episodes
+        .orEmpty()
+        .asSequence()
+        .filter { ep ->
+            val epAir = ep.airDate
+            ep.episodeNumber >= 1 && (epAir.isNullOrBlank() || epAir <= todayIso)
+        }
+        .associateBy { it.episodeNumber }
+    val maxApiMetaEp = airedApiEpisodesByNum.keys.maxOrNull() ?: 0
+    val apiDeclaredCount = seasonMeta?.episodeCount?.takeIf { it >= 1 } ?: 0
+    val apiTargetMax = maxOf(apiDeclaredCount, maxApiMetaEp)
+
+    val includeTrailingFromApi = sortedUploaded.isEmpty() ||
+        (apiTargetMax > maxUploadedEp && sortedUploaded.size < apiTargetMax)
+    val expectedMax = if (includeTrailingFromApi) {
+        maxOf(maxUploadedEp, apiTargetMax)
+    } else {
+        maxUploadedEp
+    }
+
+    val missingNumbers = if (expectedMax >= 1) {
+        (1..expectedMax).filter { n -> n !in coveredIntegers }
+    } else {
+        emptyList()
+    }
+
+    val availableEntries = sortedUploaded.map { VideoEpisodeListEntry.Available(it) }
+    val missingEntries = missingNumbers.map { epNum ->
+        val metaEp = airedApiEpisodesByNum[epNum]
+        VideoEpisodeListEntry.Missing(
+            seasonNumber = seasonNumber,
+            episodeNumber = epNum,
+            episodeTitle = metaEp?.episodeTitle,
+            overview = metaEp?.overview,
+            stillUrl = metaEp?.stillUrl ?: seasonMeta?.bannerUrl ?: seasonMeta?.posterUrl,
+            airDate = metaEp?.airDate,
+            runtimeMinutes = metaEp?.runtimeMinutes,
+            rating = metaEp?.rating
+        )
+    }
+
+    val ordered = (availableEntries + missingEntries).sortedWith(
+        compareBy<VideoEpisodeListEntry> { it.episodeNumber }
+            .thenBy { it is VideoEpisodeListEntry.Missing }
+    )
+    return VideoSeasonDisplayResult(
+        allItems = ordered,
+        missingNumbers = missingNumbers,
+        missingCount = missingNumbers.size
+    )
+}
+
 /**
  * Coordinates split-media Telegram channel scanning (`video`, `audio`, `subtitle`), JSON caption
  * indexing, cross-ID grouping into unified Movies/Shows/Anime items, metadata hydration, and
@@ -235,6 +405,9 @@ class VideoCatalogRepository @Inject constructor(
     private val syncMutex = Mutex()
     private val personCacheLock = Any()
     private val lastCatalogChangeAtMs = AtomicLong(0L)
+    private val onlinePreviewTitlesFlow = MutableStateFlow<Map<String, MediaTitleWithStreams>>(emptyMap())
+    private val onlinePreviewCreditsFlow = MutableStateFlow<Map<String, MediaCreditsBundle>>(emptyMap())
+    private val previewHitsByKey = ConcurrentHashMap<String, MediaSearchHit>()
     @Volatile
     private var latestLibraryTitlesSnapshot: List<MediaTitleEntity>? = null
     private val personProfileMemoryCache = object : LinkedHashMap<String, CachedPersonProfile>(32, 0.75f, true) {
@@ -270,6 +443,189 @@ class VideoCatalogRepository @Inject constructor(
 
     fun observeTitle(titleKey: String): Flow<MediaTitleWithStreams?> =
         mediaCatalogDao.observeTitleWithDetails(titleKey).map { it?.toDomain() }
+
+    fun observeTitleOrPreview(titleKey: String): Flow<MediaTitleWithStreams?> =
+        combine(
+            observeTitle(titleKey),
+            onlinePreviewTitlesFlow
+        ) { local, previews ->
+            local ?: previews[titleKey]
+        }.onStart {
+            if (titleKey.isNotBlank() && mediaCatalogDao.getTitleByKey(titleKey) == null) {
+                refreshOnlinePreview(titleKey, force = false)
+            }
+        }
+
+    suspend fun searchOnlineTitles(
+        query: String,
+        type: VideoMediaType? = null
+    ): List<MediaSearchHit> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext emptyList()
+        metadataClient.searchTitles(clean, type).getOrDefault(emptyList())
+    }
+
+    fun cacheOnlinePreviewHit(hit: MediaSearchHit): String {
+        val titleKey = hit.ids.canonicalTitleKey(hit.type)
+        previewHitsByKey[titleKey] = hit
+        if (onlinePreviewTitlesFlow.value[titleKey] == null) {
+            val initial = buildPreviewTitleModel(
+                titleKey = titleKey,
+                hit = hit,
+                resolved = null
+            )
+            onlinePreviewTitlesFlow.update { it + (titleKey to initial) }
+        }
+        return titleKey
+    }
+
+    suspend fun refreshOnlinePreview(titleKey: String, force: Boolean = true): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val hit = previewHitsByKey[titleKey] ?: return@runCatching
+                val existing = onlinePreviewTitlesFlow.value[titleKey]
+                val alreadyFetched = existing?.title?.metadataFetchedAt ?: 0L
+                if (!force && alreadyFetched > 0L) return@runCatching
+                if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@runCatching
+
+                val seasonsNeeded = existing?.seasonsMetadata
+                    ?.map { it.seasonNumber }
+                    ?.filter { it > 0 }
+                    ?.toSet()
+                    .orEmpty()
+                    .ifEmpty { setOf(1) }
+                val meta = metadataClient.resolveMedia(hit.type, hit.ids, seasonsNeeded).getOrNull()
+                    ?: return@runCatching
+                val updated = buildPreviewTitleModel(
+                    titleKey = titleKey,
+                    hit = hit,
+                    resolved = meta
+                )
+                onlinePreviewTitlesFlow.update { it + (titleKey to updated) }
+            }
+        }
+
+    suspend fun ensureSeasonMetadataLoaded(titleKey: String, seasonNumber: Int): Boolean =
+        withContext(Dispatchers.IO) {
+            if (titleKey.isBlank() || seasonNumber <= 0) return@withContext false
+            if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext false
+
+            val roomEntity = mediaCatalogDao.getTitleByKey(titleKey)
+            val previewModel = onlinePreviewTitlesFlow.value[titleKey]
+            val targetEntity = roomEntity ?: previewModel?.title ?: return@withContext false
+            val existingSeasons = roomEntity?.let { parseSeasonsJson(it.seasonsJson) }
+                ?: previewModel?.seasonsMetadata.orEmpty()
+            if (existingSeasons.firstOrNull { it.seasonNumber == seasonNumber }?.episodes?.isNotEmpty() == true) {
+                return@withContext false
+            }
+
+            val type = VideoMediaType.fromWire(targetEntity.mediaType) ?: return@withContext false
+            if (type == VideoMediaType.MOVIE) return@withContext false
+            val ids = MediaExternalIds(
+                tmdb = targetEntity.tmdbId,
+                imdb = targetEntity.imdbId,
+                anilist = targetEntity.anilistId,
+                mal = targetEntity.malId,
+                tvdb = targetEntity.tvdbId
+            )
+            val meta = metadataClient.resolveMedia(type, ids, setOf(seasonNumber)).getOrNull()
+                ?: return@withContext false
+            if (meta.seasons.isEmpty()) return@withContext false
+
+            val mergedByNum = LinkedHashMap<Int, MediaSeasonMetadata>()
+            existingSeasons.forEach { mergedByNum[it.seasonNumber] = it }
+            meta.seasons.forEach { incoming ->
+                val prev = mergedByNum[incoming.seasonNumber]
+                mergedByNum[incoming.seasonNumber] = if (prev == null) {
+                    incoming
+                } else {
+                    prev.copy(
+                        name = prev.name ?: incoming.name,
+                        overview = prev.overview ?: incoming.overview,
+                        posterUrl = prev.posterUrl ?: incoming.posterUrl,
+                        bannerUrl = prev.bannerUrl ?: incoming.bannerUrl,
+                        airDate = prev.airDate ?: incoming.airDate,
+                        rating = prev.rating ?: incoming.rating,
+                        episodeCount = incoming.episodeCount ?: prev.episodeCount,
+                        episodes = if (incoming.episodes.isNotEmpty()) incoming.episodes else prev.episodes,
+                        providerRatings = (prev.providerRatings + incoming.providerRatings).distinctBy { it.provider },
+                        artworkOptions = (prev.artworkOptions + incoming.artworkOptions).distinctBy { "${it.kind.wireValue}|${it.url}" }
+                    )
+                }
+            }
+            val mergedSeasons = mergedByNum.values.sortedBy { it.seasonNumber }
+
+            if (roomEntity != null) {
+                mediaCatalogDao.upsertTitles(
+                    listOf(roomEntity.copy(seasonsJson = catalogJson.encodeToString(mergedSeasons)))
+                )
+            } else if (previewModel != null) {
+                val updatedPreview = previewModel.copy(
+                    title = previewModel.title.copy(seasonsJson = catalogJson.encodeToString(mergedSeasons)),
+                    seasonsMetadata = mergedSeasons
+                )
+                onlinePreviewTitlesFlow.update { it + (titleKey to updatedPreview) }
+            }
+            true
+        }
+
+    private fun buildPreviewTitleModel(
+        titleKey: String,
+        hit: MediaSearchHit,
+        resolved: ResolvedMediaMetadata?
+    ): MediaTitleWithStreams {
+        val mergedIds = MediaExternalIds(
+            tmdb = resolved?.tmdbId ?: hit.ids.tmdb,
+            imdb = resolved?.imdbId ?: hit.ids.imdb,
+            anilist = resolved?.anilistId ?: hit.ids.anilist,
+            mal = resolved?.malId ?: hit.ids.mal,
+            tvdb = resolved?.tvdbId ?: hit.ids.tvdb
+        )
+        val genres = resolved?.genres.orEmpty()
+        val providerRatings = resolved?.providerRatings.orEmpty()
+        val artworks = resolved?.artworkOptions.orEmpty()
+        val seasons = resolved?.seasons.orEmpty()
+        val entity = MediaTitleEntity(
+            titleKey = titleKey,
+            mediaType = hit.type.wireValue,
+            title = resolved?.title?.takeIf { it.isNotBlank() } ?: hit.title,
+            originalTitle = resolved?.originalTitle,
+            overview = resolved?.overview ?: hit.overview,
+            releaseYear = resolved?.releaseYear ?: hit.releaseYear,
+            endYear = resolved?.endYear,
+            posterUrl = resolved?.posterUrl ?: hit.posterUrl,
+            backdropUrl = resolved?.backdropUrl ?: resolved?.bannerUrl ?: hit.posterUrl,
+            bannerUrl = resolved?.bannerUrl ?: resolved?.backdropUrl ?: hit.posterUrl,
+            logoUrl = resolved?.logoUrl,
+            thumbUrl = resolved?.thumbUrl ?: resolved?.backdropUrl ?: hit.posterUrl,
+            genresJson = JSONArray(genres).toString(),
+            rating = resolved?.rating,
+            ratingsJson = catalogJson.encodeToString(providerRatings),
+            artworkOptionsJson = catalogJson.encodeToString(artworks),
+            seasonsJson = catalogJson.encodeToString(seasons),
+            status = resolved?.status,
+            totalEpisodes = resolved?.totalEpisodes,
+            tmdbId = mergedIds.tmdb,
+            imdbId = mergedIds.imdb,
+            anilistId = mergedIds.anilist,
+            malId = mergedIds.mal,
+            tvdbId = mergedIds.tvdb,
+            lookupTokensCsv = mergedIds.lookupTokens(hit.type).joinToString(TOKEN_DELIM, TOKEN_DELIM, TOKEN_DELIM),
+            metadataFetchedAt = if (resolved != null) System.currentTimeMillis() else 0L
+        )
+        return MediaTitleWithStreams(
+            title = entity,
+            genres = genres,
+            providerRatings = providerRatings,
+            artworkOptions = artworks,
+            seasonsMetadata = seasons,
+            episodes = emptyList(),
+            extras = emptyList(),
+            latestProgress = null,
+            isAvailableInLibrary = false
+        )
+    }
 
     suspend fun syncAssignedVideoChannels(maxMessagesPerChannel: Int = 2_000): Result<VideoSyncReport> =
         withContext(Dispatchers.IO) {
@@ -1294,8 +1650,12 @@ class VideoCatalogRepository @Inject constructor(
     }
 
     fun observeCredits(titleKey: String, scopeKey: String): Flow<MediaCreditsBundle?> =
-        mediaCatalogDao.observeCreditsCache(titleKey, scopeKey).map { cached ->
+        combine(
+            mediaCatalogDao.observeCreditsCache(titleKey, scopeKey),
+            onlinePreviewCreditsFlow
+        ) { cached, previewMap ->
             cached?.bundleJson?.let(MediaCreditsBundle::decode)
+                ?: previewMap["$titleKey|$scopeKey"]
         }
 
     suspend fun ensureCreditsLoaded(
@@ -1306,22 +1666,26 @@ class VideoCatalogRepository @Inject constructor(
         if (titleKey.isBlank() || scopeKey.isBlank()) return@withContext null
         val cached = mediaCatalogDao.getCreditsCache(titleKey, scopeKey)
         val cachedBundle = cached?.bundleJson?.let(MediaCreditsBundle::decode)
+        val previewCacheKey = "$titleKey|$scopeKey"
+        val previewCached = onlinePreviewCreditsFlow.value[previewCacheKey]
         val now = System.currentTimeMillis()
         val isFresh = cached != null && cachedBundle != null && (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
-        if (!forceRefresh && isFresh) {
-            return@withContext cachedBundle
+        if (!forceRefresh && (isFresh || previewCached != null)) {
+            return@withContext cachedBundle ?: previewCached
         }
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
-            return@withContext cachedBundle
+            return@withContext cachedBundle ?: previewCached
         }
-        val titleEntity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext cachedBundle
-        val type = VideoMediaType.fromWire(titleEntity.mediaType) ?: return@withContext cachedBundle
+        val titleEntity = mediaCatalogDao.getTitleByKey(titleKey)
+        val previewTitle = onlinePreviewTitlesFlow.value[titleKey]?.title
+        val effectiveEntity = titleEntity ?: previewTitle ?: return@withContext cachedBundle ?: previewCached
+        val type = VideoMediaType.fromWire(effectiveEntity.mediaType) ?: return@withContext cachedBundle ?: previewCached
         val ids = MediaExternalIds(
-            tmdb = titleEntity.tmdbId,
-            imdb = titleEntity.imdbId,
-            anilist = titleEntity.anilistId,
-            mal = titleEntity.malId,
-            tvdb = titleEntity.tvdbId
+            tmdb = effectiveEntity.tmdbId,
+            imdb = effectiveEntity.imdbId,
+            anilist = effectiveEntity.anilistId,
+            mal = effectiveEntity.malId,
+            tvdb = effectiveEntity.tvdbId
         )
 
         val resolved = when {
@@ -1348,17 +1712,21 @@ class VideoCatalogRepository @Inject constructor(
             else -> null
         }
         if (resolved != null && !resolved.isEmpty) {
-            mediaCatalogDao.upsertCreditsCache(
-                MediaCreditsCacheEntity(
-                    titleKey = titleKey,
-                    scopeKey = scopeKey,
-                    bundleJson = MediaCreditsBundle.encode(resolved),
-                    fetchedAt = now
+            if (titleEntity != null) {
+                mediaCatalogDao.upsertCreditsCache(
+                    MediaCreditsCacheEntity(
+                        titleKey = titleKey,
+                        scopeKey = scopeKey,
+                        bundleJson = MediaCreditsBundle.encode(resolved),
+                        fetchedAt = now
+                    )
                 )
-            )
+            } else {
+                onlinePreviewCreditsFlow.update { it + (previewCacheKey to resolved) }
+            }
             return@withContext resolved
         }
-        cachedBundle
+        cachedBundle ?: previewCached
     }
 
     suspend fun ensurePersonProfileLoaded(

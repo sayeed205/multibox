@@ -13,9 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -91,6 +92,7 @@ fun VideoEpisodeDetailScreen(
         val context = LocalContext.current
         val media = uiState.media
         val episodeGroup = uiState.primaryEpisode
+        val missingEp = uiState.missingEpisode
         val bundle = uiState.primaryBundle
         val snackbarHostState = remember { SnackbarHostState() }
         var showDownloadSheet by remember { mutableStateOf(false) }
@@ -109,33 +111,42 @@ fun VideoEpisodeDetailScreen(
             containerColor = MaterialTheme.colorScheme.background
         ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
-                if (media == null || episodeGroup == null) {
+                if (media == null || (episodeGroup == null && missingEp == null)) {
                     EpisodicEpisodeSkeleton(modifier = Modifier.fillMaxSize())
                     EpisodicDetailTopBar(onBackClick = onBackClick)
                 } else {
-                    val ep = episodeGroup.episode
-                    val isWatched = episodeGroup.progress?.isWatched == true
-                    val isFavorite = ep.isFavorite
-                    val isDownloaded = VideoDownloadManager.isEpisodeDownloaded(episodeGroup)
-                    val downloadProgress = VideoDownloadManager.episodeDownloadProgress(
-                        episodeGroup,
-                        uiState.downloadStates
-                    )
-                    val durationMs = episodeGroup.progress?.durationMs?.takeIf { it > 0L }
-                        ?: ((ep.runtimeMinutes ?: 0) * 60_000L)
-                    val posMs = episodeGroup.progress?.positionMs ?: 0L
+                    val ep = episodeGroup?.episode
+                    val epSeason = ep?.seasonNumber ?: missingEp?.seasonNumber ?: 0
+                    val epNumber = ep?.episodeNumber ?: missingEp?.episodeNumber ?: 0
+                    val epTitle = ep?.episodeTitle ?: missingEp?.episodeTitle
+                    val epOverview = ep?.overview ?: missingEp?.overview
+                    val epStillUrl = ep?.stillUrl ?: missingEp?.stillUrl
+                    val epAirDate = ep?.airDate ?: missingEp?.airDate
+                    val epRuntimeMinutes = ep?.runtimeMinutes ?: missingEp?.runtimeMinutes
+                    val epRating = ep?.rating ?: missingEp?.rating
+                    val epIsExtra = ep?.isExtra == true
+
+                    val isWatched = episodeGroup?.progress?.isWatched == true
+                    val isFavorite = ep?.isFavorite == true
+                    val isDownloaded = episodeGroup?.let { VideoDownloadManager.isEpisodeDownloaded(it) } == true
+                    val downloadProgress = episodeGroup?.let {
+                        VideoDownloadManager.episodeDownloadProgress(it, uiState.downloadStates)
+                    }
+                    val durationMs = episodeGroup?.progress?.durationMs?.takeIf { it > 0L }
+                        ?: ((epRuntimeMinutes ?: 0) * 60_000L)
+                    val posMs = episodeGroup?.progress?.positionMs ?: 0L
                     val remainingMins = when {
                         durationMs > posMs && posMs > 0L && !isWatched ->
                             ((durationMs - posMs) / 60_000L).toInt().coerceAtLeast(1)
-                        ep.runtimeMinutes != null && ep.runtimeMinutes!! > 0 -> ep.runtimeMinutes
+                        epRuntimeMinutes != null && epRuntimeMinutes > 0 -> epRuntimeMinutes
                         else -> null
                     }
                     val endsAt = remember(remainingMins) {
                         formatEndsAtSubtitle(remainingMins, DateFormat.is24HourFormat(context))
                     }
                     val fallbackBackdrop = media.title.backdropUrl ?: media.title.thumbUrl ?: media.title.posterUrl
-                    val heroArtwork = remember(ep.stillUrl, ep.isExtra, fallbackBackdrop) {
-                        val still = ep.stillUrl?.takeIf { it.isNotBlank() }
+                    val heroArtwork = remember(epStillUrl, epIsExtra, fallbackBackdrop) {
+                        val still = epStillUrl?.takeIf { it.isNotBlank() }
                         when {
                             still != null && still.startsWith("/") ->
                                 File(still).takeIf { it.exists() }?.absolutePath ?: fallbackBackdrop
@@ -180,12 +191,11 @@ fun VideoEpisodeDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(bottom = 36.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 36.dp + navBottom),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 item(key = "episode_hero_header") {
@@ -199,10 +209,11 @@ fun VideoEpisodeDetailScreen(
                                         val breadcrumb = buildList {
                                             add(media.title.title)
                                             when {
-                                                ep.isExtra -> {
-                                                    MediaExtraCategory.fromWire(ep.extraCategory)?.displayLabel?.let(::add)
+                                                epIsExtra -> {
+                                                    MediaExtraCategory.fromWire(ep?.extraCategory)?.displayLabel?.let(::add)
                                                 }
-                                                ep.seasonNumber == 0 -> add("Specials")
+                                                epSeason == 0 -> add("Specials")
+                                                epSeason > 0 && episodeGroup == null -> add("Season $epSeason")
                                             }
                                         }.joinToString(" · ")
                                         Text(
@@ -213,16 +224,16 @@ fun VideoEpisodeDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
 
-                                        val titlePart = ep.episodeTitle?.takeIf { it.isNotBlank() }
-                                            ?: "Episode ${ep.episodeNumber}"
+                                        val titlePart = epTitle?.takeIf { it.isNotBlank() }
+                                            ?: "Episode $epNumber"
                                         val headlineText = when {
-                                            ep.isExtra -> ep.episodeTitle?.takeIf { it.isNotBlank() } ?: "Extra"
-                                            ep.seasonNumber > 0 -> "S%dE%d · %s".format(
-                                                ep.seasonNumber,
-                                                ep.episodeNumber,
+                                            epIsExtra -> epTitle?.takeIf { it.isNotBlank() } ?: "Extra"
+                                            epSeason > 0 -> "S%dE%d · %s".format(
+                                                epSeason,
+                                                epNumber,
                                                 titlePart
                                             )
-                                            else -> "E%d · %s".format(ep.episodeNumber, titlePart)
+                                            else -> "E%d · %s".format(epNumber, titlePart)
                                         }
                                         Text(
                                             text = headlineText,
@@ -232,11 +243,11 @@ fun VideoEpisodeDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
 
-                                        val formattedDate = remember(ep.airDate) { formatEpisodicDate(ep.airDate) }
-                                        val ratingText = ep.rating?.takeIf { it > 0f }?.let {
+                                        val formattedDate = remember(epAirDate) { formatEpisodicDate(epAirDate) }
+                                        val ratingText = epRating?.takeIf { it > 0f }?.let {
                                             String.format(Locale.US, "%.1f", it)
                                         }
-                                        val runtimeText = ep.runtimeMinutes?.takeIf { it > 0 }?.let { "${it}min" }
+                                        val runtimeText = epRuntimeMinutes?.takeIf { it > 0 }?.let { "${it}min" }
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically
@@ -302,77 +313,87 @@ fun VideoEpisodeDetailScreen(
                                         modifier = Modifier.padding(horizontal = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        val episodeActions = buildList {
-                                            if (!ep.isExtra) {
+                                        if (episodeGroup != null && ep != null) {
+                                            val episodeActions = buildList {
+                                                if (!ep.isExtra) {
+                                                    add(
+                                                        ReefinActionSpec(
+                                                            icon = Icons.Rounded.Check,
+                                                            label = if (isWatched) "Watched" else "Watched it?",
+                                                            active = isWatched,
+                                                            onClick = { viewModel.toggleWatched(episodeGroup) }
+                                                        )
+                                                    )
+                                                }
                                                 add(
                                                     ReefinActionSpec(
-                                                        icon = Icons.Rounded.Check,
-                                                        label = if (isWatched) "Watched" else "Watched it?",
-                                                        active = isWatched,
-                                                        onClick = { viewModel.toggleWatched(episodeGroup) }
+                                                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                        label = "Favorite",
+                                                        active = isFavorite,
+                                                        onClick = { viewModel.toggleEpisodeFavorite(episodeGroup) }
+                                                    )
+                                                )
+                                                add(
+                                                    ReefinActionSpec(
+                                                        icon = when {
+                                                            isDownloaded -> Icons.Rounded.DeleteOutline
+                                                            downloadProgress != null -> Icons.Rounded.DownloadDone
+                                                            else -> Icons.Rounded.Download
+                                                        },
+                                                        label = when {
+                                                            isDownloaded -> "Remove DL"
+                                                            downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
+                                                            else -> "Download"
+                                                        },
+                                                        active = isDownloaded || downloadProgress != null,
+                                                        onClick = {
+                                                            if (isDownloaded) {
+                                                                viewModel.deleteEpisodeDownload(episodeGroup)
+                                                            } else {
+                                                                showDownloadSheet = true
+                                                            }
+                                                        }
                                                     )
                                                 )
                                             }
-                                            add(
-                                                ReefinActionSpec(
-                                                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                    label = "Favorite",
-                                                    active = isFavorite,
-                                                    onClick = { viewModel.toggleEpisodeFavorite(episodeGroup) }
-                                                )
+                                            ReefinQuickActionsBar(actions = episodeActions)
+
+                                            val watchLabel = if (posMs > 60_000L && !isWatched) "Resume" else "Watch Now"
+                                            ReefinPillCtaButton(
+                                                label = watchLabel,
+                                                subtitle = endsAt,
+                                                enabled = bundle != null,
+                                                onClick = { onPlayEpisode(media.title.titleKey, ep.episodeKey) },
+                                                modifier = Modifier.fillMaxWidth()
                                             )
-                                            add(
-                                                ReefinActionSpec(
-                                                    icon = when {
-                                                        isDownloaded -> Icons.Rounded.DeleteOutline
-                                                        downloadProgress != null -> Icons.Rounded.DownloadDone
-                                                        else -> Icons.Rounded.Download
-                                                    },
-                                                    label = when {
-                                                        isDownloaded -> "Remove DL"
-                                                        downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
-                                                        else -> "Download"
-                                                    },
-                                                    active = isDownloaded || downloadProgress != null,
-                                                    onClick = {
-                                                        if (isDownloaded) {
-                                                            viewModel.deleteEpisodeDownload(episodeGroup)
-                                                        } else {
-                                                            showDownloadSheet = true
-                                                        }
-                                                    }
-                                                )
+                                        } else {
+                                            EpisodicNotAvailableCard(
+                                                message = "This episode isn't in your library yet. Refresh library to check again.",
+                                                isRefreshing = uiState.isRefreshingMetadata,
+                                                onRefreshClick = { viewModel.refreshMetadata() }
                                             )
                                         }
-                                        ReefinQuickActionsBar(actions = episodeActions)
 
-                                        val watchLabel = if (posMs > 60_000L && !isWatched) "Resume" else "Watch Now"
-                                        ReefinPillCtaButton(
-                                            label = watchLabel,
-                                            subtitle = endsAt,
-                                            enabled = bundle != null,
-                                            onClick = { onPlayEpisode(media.title.titleKey, ep.episodeKey) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        ep.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                                        epOverview?.takeIf { it.isNotBlank() }?.let { overview ->
                                             EpisodicOverviewBox(text = overview, maxCollapsedLines = 4)
                                         }
                                     }
                                 }
 
-                                item(key = "episode_tracks") {
-                                    EpisodicTrackSelectorsSection(
-                                        episode = episodeGroup,
-                                        bundle = bundle,
-                                        onSelectVideoQuality = { viewModel.selectVideoQuality(episodeGroup, it) },
-                                        onSelectAudioLang = { viewModel.selectAudioLang(episodeGroup, it) },
-                                        onSelectSubLang = { viewModel.selectSubLang(episodeGroup, it) },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                if (episodeGroup != null) {
+                                    item(key = "episode_tracks") {
+                                        EpisodicTrackSelectorsSection(
+                                            episode = episodeGroup,
+                                            bundle = bundle,
+                                            onSelectVideoQuality = { viewModel.selectVideoQuality(episodeGroup, it) },
+                                            onSelectAudioLang = { viewModel.selectAudioLang(episodeGroup, it) },
+                                            onSelectSubLang = { viewModel.selectSubLang(episodeGroup, it) },
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
                                 }
 
-                                val epScore = ep.rating?.takeIf { it > 0f }
+                                val epScore = epRating?.takeIf { it > 0f }
                                 if (epScore != null) {
                                     item(key = "episode_footer_rating") {
                                         EpisodicProviderRatingsSection(
@@ -389,7 +410,7 @@ fun VideoEpisodeDetailScreen(
                                     }
                                 }
 
-                                if (!ep.isExtra && (uiState.isLoadingCredits || uiState.credits?.isEmpty == false)) {
+                                if (!epIsExtra && (uiState.isLoadingCredits || uiState.credits?.isEmpty == false)) {
                                     item(key = "episode_credits_section") {
                                         EpisodicCreditsRailsSection(
                                             credits = uiState.credits,

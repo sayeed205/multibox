@@ -13,6 +13,7 @@ import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +87,7 @@ class VideoHubViewModelTest {
         val repo = mockk<VideoCatalogRepository> {
             every { observeCatalogTitles() } returns flowOf(listOf(showTitle, movieTitle))
             every { observeVideoLists() } returns flowOf(emptyList())
+            coEvery { searchOnlineTitles(any(), any()) } returns emptyList()
         }
         val tokenStore = mockk<AppleMusicTokenStore> {
             every { observeBotBinding() } returns flowOf(null)

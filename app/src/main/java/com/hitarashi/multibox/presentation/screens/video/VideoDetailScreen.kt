@@ -6,6 +6,7 @@
 
 package com.hitarashi.multibox.presentation.screens.video
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +14,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,8 +36,11 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.WindowInsets
@@ -52,6 +57,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +81,8 @@ import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
+import kotlinx.coroutines.launch
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 /**
  * Reefin-aligned Detail Screen wrapped in dynamic Material You colors extracted from the Show/Anime artwork.
@@ -101,6 +109,7 @@ fun VideoDetailScreen(
         val context = LocalContext.current
         val media = uiState.media
         val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
         var downloadFocusEpisode by remember { mutableStateOf<MediaEpisodeGroup?>(null) }
         var showDownloadSheet by remember { mutableStateOf(false) }
         var showArtworkSheet by remember { mutableStateOf(false) }
@@ -203,14 +212,13 @@ fun VideoDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                             LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding(),
-                            contentPadding = PaddingValues(bottom = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 36.dp + navBottom),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                         item(key = "reefin_hero_header") {
                             Box(
                                 modifier = Modifier
@@ -323,87 +331,112 @@ fun VideoDetailScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                ReefinQuickActionsBar(
-                                    actions = listOf(
-                                        ReefinActionSpec(
-                                            icon = Icons.Rounded.Check,
-                                            label = if (primaryProg?.isWatched == true) "Watched" else "Watched it?",
-                                            active = primaryProg?.isWatched == true,
-                                            onClick = { primaryEp?.let { viewModel.toggleWatched(it) } }
-                                        ),
-                                        ReefinActionSpec(
-                                            icon = if (media.title.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                            label = "Favorite",
-                                            active = media.title.isFavorite,
-                                            onClick = { viewModel.toggleTitleFavorite() }
-                                        ),
-                                        ReefinActionSpec(
-                                            icon = if (media.title.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                            label = "Watchlist",
-                                            active = media.title.isWatchlist,
-                                            onClick = { viewModel.toggleTitleWatchlist() }
-                                        ),
-                                        ReefinActionSpec(
-                                            icon = Icons.Rounded.Download,
-                                            label = "Download",
-                                            active = media.episodes.any { VideoDownloadManager.isEpisodeDownloaded(it) },
-                                            onClick = {
-                                                downloadFocusEpisode = primaryEp
-                                                showDownloadSheet = true
-                                            }
+                                if (uiState.isAvailableInLibrary) {
+                                    ReefinQuickActionsBar(
+                                        actions = listOf(
+                                            ReefinActionSpec(
+                                                icon = Icons.Rounded.Check,
+                                                label = if (primaryProg?.isWatched == true) "Watched" else "Watched it?",
+                                                active = primaryProg?.isWatched == true,
+                                                onClick = { primaryEp?.let { viewModel.toggleWatched(it) } }
+                                            ),
+                                            ReefinActionSpec(
+                                                icon = if (media.title.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                label = "Favorite",
+                                                active = media.title.isFavorite,
+                                                onClick = { viewModel.toggleTitleFavorite() }
+                                            ),
+                                            ReefinActionSpec(
+                                                icon = if (media.title.isWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                label = "Watchlist",
+                                                active = media.title.isWatchlist,
+                                                onClick = { viewModel.toggleTitleWatchlist() }
+                                            ),
+                                            ReefinActionSpec(
+                                                icon = Icons.Rounded.Download,
+                                                label = "Download",
+                                                active = media.episodes.any { VideoDownloadManager.isEpisodeDownloaded(it) },
+                                                onClick = {
+                                                    downloadFocusEpisode = primaryEp
+                                                    showDownloadSheet = true
+                                                }
+                                            )
                                         )
                                     )
-                                )
 
-                                val primaryEpLabel = primaryEp?.let {
-                                    val ep = it.episode
-                                    if (uiState.isMovie) {
-                                        val cutTitle = ep.episodeTitle?.takeIf { title ->
-                                            media.episodes.size > 1 && title.isNotBlank()
+                                    val primaryEpLabel = primaryEp?.let {
+                                        val ep = it.episode
+                                        if (uiState.isMovie) {
+                                            val cutTitle = ep.episodeTitle?.takeIf { title ->
+                                                media.episodes.size > 1 && title.isNotBlank()
+                                            }
+                                            when {
+                                                hasResume && cutTitle != null -> "Resume · $cutTitle"
+                                                cutTitle != null -> "Watch · $cutTitle"
+                                                hasResume -> "Resume Movie"
+                                                else -> "Watch Movie"
+                                            }
+                                        } else if (hasResume) {
+                                            "Resume S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
+                                        } else {
+                                            "Watch S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
                                         }
-                                        when {
-                                            hasResume && cutTitle != null -> "Resume · $cutTitle"
-                                            cutTitle != null -> "Watch · $cutTitle"
-                                            hasResume -> "Resume Movie"
-                                            else -> "Watch Movie"
-                                        }
-                                    } else if (hasResume) {
-                                        "Resume S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
-                                    } else {
-                                        "Watch S%d:E%d".format(ep.seasonNumber, ep.episodeNumber)
+                                    } ?: "No stream linked"
+
+                                    val primarySubLabel = uiState.primaryBundle?.let { bundle ->
+                                        VideoCatalogRepository.formatWatchCtaSubtitle(
+                                            bundle = bundle,
+                                            runtimeMinutes = primaryEp?.episode?.runtimeMinutes,
+                                            remainingMinutes = minutesLeft,
+                                            hasResume = hasResume
+                                        )
                                     }
-                                } ?: "No stream linked"
 
-                                val primarySubLabel = uiState.primaryBundle?.let { bundle ->
-                                    VideoCatalogRepository.formatWatchCtaSubtitle(
-                                        bundle = bundle,
-                                        runtimeMinutes = primaryEp?.episode?.runtimeMinutes,
-                                        remainingMinutes = minutesLeft,
-                                        hasResume = hasResume
+                                    ReefinPillCtaButton(
+                                        label = primaryEpLabel,
+                                        subtitle = primarySubLabel,
+                                        enabled = uiState.primaryBundle != null,
+                                        onClick = {
+                                            primaryEp?.let { onPlayEpisode(media.title.titleKey, it.episode.episodeKey) }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
-
-                                ReefinPillCtaButton(
-                                    label = primaryEpLabel,
-                                    subtitle = primarySubLabel,
-                                    enabled = uiState.primaryBundle != null,
-                                    onClick = {
-                                        primaryEp?.let { onPlayEpisode(media.title.titleKey, it.episode.episodeKey) }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
 
                                 media.title.overview?.takeIf { it.isNotBlank() }?.let { overview ->
                                     EpisodicOverviewBox(text = overview, maxCollapsedLines = 3)
                                 }
 
-                                if (uiState.isMovie && primaryEp != null) {
+                                if (uiState.isAvailableInLibrary && uiState.isMovie && primaryEp != null) {
                                     EpisodicTrackSelectorsSection(
                                         episode = primaryEp,
                                         bundle = uiState.primaryBundle,
                                         onSelectVideoQuality = { viewModel.selectVideoQuality(primaryEp, it) },
                                         onSelectAudioLang = { viewModel.selectAudioLang(primaryEp, it) },
                                         onSelectSubLang = { viewModel.selectSubLang(primaryEp, it) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!uiState.isAvailableInLibrary) {
+                            item(key = "video_not_available_yet") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    val countPrefix = if (!uiState.isMovie) {
+                                        media.title.totalEpisodes?.takeIf { it > 0 }?.let { "$it Episodes · " }.orEmpty()
+                                    } else ""
+                                    Text(
+                                        text = "${countPrefix}Not available yet",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    EpisodicNotAvailableCard(
+                                        message = "This title isn't in your library yet. Refresh library to check again.",
+                                        isRefreshing = uiState.isRefreshingMetadata,
+                                        onRefreshClick = { viewModel.refreshMetadata() }
                                     )
                                 }
                             }
@@ -424,10 +457,29 @@ fun VideoDetailScreen(
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.SemiBold
                                         )
+                                        val seasonHeaderStatus = when {
+                                            !uiState.isAvailableInLibrary ->
+                                                "${uiState.seasonSummaries.size} ${if (uiState.seasonSummaries.size == 1) "Season" else "Seasons"}"
+                                            uiState.missingEpisodesTotal > 0 -> {
+                                                val n = uiState.missingEpisodesTotal
+                                                "$n missing episode${if (n == 1) "" else "s"}"
+                                            }
+                                            uiState.missingSeasonCount > 0 -> {
+                                                val n = uiState.missingSeasonCount
+                                                "$n missing season${if (n == 1) "" else "s"}"
+                                            }
+                                            else -> "${uiState.seasonSummaries.size} ${if (uiState.seasonSummaries.size == 1) "Season" else "Seasons"}"
+                                        }
+                                        val showMissingWarningColor = uiState.isAvailableInLibrary &&
+                                            (uiState.missingEpisodesTotal > 0 || uiState.missingSeasonCount > 0)
                                         Text(
-                                            text = "${uiState.seasonSummaries.size} ${if (uiState.seasonSummaries.size == 1) "Season" else "Seasons"}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = seasonHeaderStatus,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = if (showMissingWarningColor) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                     }
                                     LazyRow(
@@ -451,7 +503,7 @@ fun VideoDetailScreen(
                             }
                         }
 
-                        if (uiState.isMovie && media.episodes.size > 1) {
+                        if (uiState.isAvailableInLibrary && uiState.isMovie && media.episodes.size > 1) {
                             item(key = "reefin_movie_cuts_header") {
                                 Row(
                                     modifier = Modifier
@@ -500,7 +552,7 @@ fun VideoDetailScreen(
                             }
                         }
 
-                        if (uiState.isMovie && movieExtras.isNotEmpty()) {
+                        if (uiState.isAvailableInLibrary && uiState.isMovie && movieExtras.isNotEmpty()) {
                             item(key = "reefin_extras_header") {
                                 EpisodicExtrasSectionHeader(
                                     totalCount = movieExtras.size,
@@ -553,7 +605,11 @@ fun VideoDetailScreen(
 
                             EpisodicDetailTopBar(
                                 onBackClick = onBackClick,
-                                onChangeArtworkClick = { showArtworkSheet = true },
+                                onChangeArtworkClick = if (uiState.isAvailableInLibrary) {
+                                    { showArtworkSheet = true }
+                                } else {
+                                    null
+                                },
                                 scrimAlpha = (1f - (pullFraction / 0.25f)).coerceIn(0f, 1f)
                             )
                         }
@@ -563,7 +619,7 @@ fun VideoDetailScreen(
         }
 
         val currentMedia = uiState.media
-        if (currentMedia != null) {
+        if (currentMedia != null && uiState.isAvailableInLibrary) {
             EpisodicMediaDialogsAndSheets(
                 currentMedia = currentMedia,
                 uiState = uiState,

@@ -2,6 +2,7 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.clients.TrackerAuthState
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.core.model.telegram.TelegramAuthGateway
@@ -16,9 +17,11 @@ import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,8 +88,41 @@ class VideoHubViewModel @Inject constructor(
     private val isSyncing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
     private val botAvatarPath = MutableStateFlow<String?>(null)
+    private val _onlineSearchResults = MutableStateFlow<List<MediaSearchHit>>(emptyList())
+    val onlineSearchResults: StateFlow<List<MediaSearchHit>> = _onlineSearchResults.asStateFlow()
+    private val _isSearchingOnline = MutableStateFlow(false)
+    val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            combine(
+                searchQuery,
+                filterType,
+                userPreferencesRepository.activeExperienceFlow
+            ) { q, explicit, exp ->
+                q.trim() to (explicit ?: exp.mediaFilter)
+            }
+                .distinctUntilChanged()
+                .collectLatest { (cleanQuery, mediaTypeFilter) ->
+                    if (cleanQuery.length < 2) {
+                        _onlineSearchResults.value = emptyList()
+                        _isSearchingOnline.value = false
+                        return@collectLatest
+                    }
+                    delay(300)
+                    _isSearchingOnline.value = true
+                    try {
+                        _onlineSearchResults.value = runCatching {
+                            videoCatalogRepository.searchOnlineTitles(
+                                query = cleanQuery,
+                                type = mediaTypeFilter
+                            )
+                        }.getOrDefault(emptyList())
+                    } finally {
+                        _isSearchingOnline.value = false
+                    }
+                }
+        }
         viewModelScope.launch {
             combine(
                 tokenStore.observeBotBinding(),
@@ -269,6 +305,9 @@ class VideoHubViewModel @Inject constructor(
     fun setSearchQuery(query: String) {
         searchQuery.value = query
     }
+
+    fun openOnlineSearchHit(hit: MediaSearchHit): String =
+        videoCatalogRepository.cacheOnlinePreviewHit(hit)
 
     fun switchExperience(experience: AppExperience) {
         viewModelScope.launch {

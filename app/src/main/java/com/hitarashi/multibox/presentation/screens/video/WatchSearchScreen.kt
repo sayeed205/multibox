@@ -21,10 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -50,6 +52,7 @@ import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -76,6 +79,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
@@ -93,6 +97,8 @@ fun WatchSearchScreen(
     viewModel: VideoHubViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val onlineHits by viewModel.onlineSearchResults.collectAsStateWithLifecycle()
+    val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
     val query = uiState.searchQuery
     var selectedGenre by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -185,6 +191,9 @@ fun WatchSearchScreen(
             genres = uiState.genreSections.map { it.genre to it.items.size },
             popularTitles = popularSuggestions,
             matchingTitles = visibleItems,
+            allSpaceTitles = uiState.spaceTitles,
+            onlineHits = onlineHits,
+            isSearchingOnline = isSearchingOnline,
             onSelectGenre = { genre ->
                 selectedGenre = genre
                 scope.launch { searchBarState.animateToCollapsed() }
@@ -192,6 +201,11 @@ fun WatchSearchScreen(
             onOpenTitle = { titleKey ->
                 scope.launch { searchBarState.animateToCollapsed() }
                 onOpenTitleDetail(titleKey)
+            },
+            onOpenOnlineHit = { hit, localMatch ->
+                scope.launch { searchBarState.animateToCollapsed() }
+                val targetKey = localMatch?.title?.titleKey ?: viewModel.openOnlineSearchHit(hit)
+                onOpenTitleDetail(targetKey)
             }
         )
     }
@@ -265,7 +279,7 @@ fun WatchSearchScreen(
             }
         }
 
-        if (visibleItems.isEmpty()) {
+        if (visibleItems.isEmpty() && onlineHits.isEmpty() && !isSearchingOnline) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -297,6 +311,57 @@ fun WatchSearchScreen(
                         onClick = { onOpenTitleDetail(item.title.titleKey) }
                     )
                 }
+
+                if (query.trim().length >= 2 && (isSearchingOnline || onlineHits.isNotEmpty())) {
+                    item(
+                        key = "watch_online_header",
+                        span = { GridItemSpan(maxLineSpan) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (visibleItems.isNotEmpty()) 8.dp else 0.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Online Results",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (isSearchingOnline) {
+                                CircularWavyProgressIndicator(
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (onlineHits.isNotEmpty()) {
+                        item(
+                            key = "watch_online_list",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                onlineHits.forEachIndexed { idx, hit ->
+                                    val localMatch = findLocalVideoMatch(uiState.spaceTitles, hit)
+                                    WatchOnlineSearchResultRow(
+                                        hit = hit,
+                                        inLibrary = localMatch != null,
+                                        index = idx,
+                                        totalCount = onlineHits.size,
+                                        onClick = {
+                                            val targetKey = localMatch?.title?.titleKey
+                                                ?: viewModel.openOnlineSearchHit(hit)
+                                            onOpenTitleDetail(targetKey)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -308,8 +373,12 @@ private fun WatchExpandedSearchSuggestions(
     genres: List<Pair<String, Int>>,
     popularTitles: List<MediaTitleWithStreams>,
     matchingTitles: List<MediaTitleWithStreams>,
+    allSpaceTitles: List<MediaTitleWithStreams>,
+    onlineHits: List<MediaSearchHit>,
+    isSearchingOnline: Boolean,
     onSelectGenre: (String) -> Unit,
-    onOpenTitle: (String) -> Unit
+    onOpenTitle: (String) -> Unit,
+    onOpenOnlineHit: (MediaSearchHit, MediaTitleWithStreams?) -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -388,7 +457,7 @@ private fun WatchExpandedSearchSuggestions(
                     }
                 }
             }
-        } else if (matchingTitles.isEmpty()) {
+        } else if (matchingTitles.isEmpty() && onlineHits.isEmpty() && !isSearchingOnline) {
             item(key = "search_empty") {
                 Box(
                     modifier = Modifier
@@ -404,28 +473,178 @@ private fun WatchExpandedSearchSuggestions(
                 }
             }
         } else {
-            item(key = "results_count") {
-                Text(
-                    text = "${matchingTitles.size} ${if (matchingTitles.size == 1) "result" else "results"}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+            if (matchingTitles.isNotEmpty()) {
+                item(key = "results_count") {
+                    Text(
+                        text = "In Library · ${matchingTitles.size}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                item(key = "results_group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        matchingTitles.forEachIndexed { index, item ->
+                            WatchSearchResultSegmentedRow(
+                                item = item,
+                                index = index,
+                                totalCount = matchingTitles.size,
+                                onClick = { onOpenTitle(item.title.titleKey) }
+                            )
+                        }
+                    }
+                }
             }
-            item(key = "results_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    matchingTitles.forEachIndexed { index, item ->
-                        WatchSearchResultSegmentedRow(
-                            item = item,
-                            index = index,
-                            totalCount = matchingTitles.size,
-                            onClick = { onOpenTitle(item.title.titleKey) }
+            if (query.trim().length >= 2 && (isSearchingOnline || onlineHits.isNotEmpty())) {
+                item(key = "expanded_online_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Online Results",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (isSearchingOnline) {
+                            CircularWavyProgressIndicator(modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                if (onlineHits.isNotEmpty()) {
+                    item(key = "expanded_online_group") {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            onlineHits.forEachIndexed { index, hit ->
+                                val localMatch = findLocalVideoMatch(allSpaceTitles, hit)
+                                WatchOnlineSearchResultRow(
+                                    hit = hit,
+                                    inLibrary = localMatch != null,
+                                    index = index,
+                                    totalCount = onlineHits.size,
+                                    onClick = { onOpenOnlineHit(hit, localMatch) }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun findLocalVideoMatch(
+    library: List<MediaTitleWithStreams>,
+    hit: MediaSearchHit
+): MediaTitleWithStreams? {
+    val canonicalKey = hit.ids.canonicalTitleKey(hit.type)
+    library.firstOrNull { it.title.titleKey == canonicalKey }?.let { return it }
+    val hitTokens = hit.ids.lookupTokens(hit.type).toSet()
+    if (hitTokens.isNotEmpty()) {
+        library.firstOrNull { item ->
+            item.title.lookupTokensCsv
+                .split("|")
+                .any { token -> token.isNotBlank() && token in hitTokens }
+        }?.let { return it }
+    }
+    return library.firstOrNull { item ->
+        item.title.mediaType == hit.type.wireValue &&
+            item.title.title.equals(hit.title, ignoreCase = true) &&
+            (hit.releaseYear == null || item.title.releaseYear == null || item.title.releaseYear == hit.releaseYear)
+    }
+}
+
+@Composable
+private fun WatchOnlineSearchResultRow(
+    hit: MediaSearchHit,
+    inLibrary: Boolean,
+    index: Int,
+    totalCount: Int,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = LocalMultiboxDarkTheme.current
+    val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
+    val poster = hit.posterUrl
+
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = totalCount),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = {
+            Box(
+                modifier = Modifier
+                    .width(46.dp)
+                    .aspectRatio(0.67f)
+                    .clip(AbsoluteSmoothCornerShape(8.dp, 60))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(0.8.dp, imageOutline, AbsoluteSmoothCornerShape(8.dp, 60)),
+                contentAlignment = Alignment.Center
+            ) {
+                var failed by remember(poster) { mutableStateOf(false) }
+                if (!poster.isNullOrBlank() && !failed) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(poster)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = hit.title,
+                        contentScale = ContentScale.Crop,
+                        onError = { failed = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    val icon = when (hit.type) {
+                        VideoMediaType.MOVIE -> Icons.Rounded.Movie
+                        VideoMediaType.ANIME -> Icons.Rounded.AutoAwesome
+                        VideoMediaType.SHOW -> Icons.Rounded.Tv
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        },
+        supportingContent = {
+            val parts = buildList {
+                add(hit.type.displayLabel)
+                hit.releaseYear?.let { add(it.toString()) }
+                add(if (inLibrary) "In Library" else "Not available yet")
+            }
+            Text(
+                text = parts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = if (inLibrary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        content = {
+            Text(
+                text = hit.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    )
 }
 
 @Composable

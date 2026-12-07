@@ -3,11 +3,13 @@ package com.hitarashi.multibox.data.video
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
+import com.hitarashi.multibox.core.clients.MediaSearchHit
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.core.model.media.MediaCreditScopes
 import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
+import com.hitarashi.multibox.core.model.media.MediaExpectedEpisode
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaPersonIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
@@ -1150,5 +1152,252 @@ class VideoCatalogRepositoryTest {
             hasResume = false
         )
         assertThat(ctaSubtitle).isEqualTo("122m · 1080p · AV1 10-bit • 2.62 GB · ENG · SUB:ENG")
+    }
+
+    @Test
+    fun `buildVideoSeasonEpisodeDisplayList and buildSeasonSummaries detect missing episodes and whole missing seasons`() {
+        fun sampleEpisode(season: Int, ep: Int) = MediaEpisodeGroup(
+            episode = MediaEpisodeEntity(
+                episodeKey = "tvdb:1|s${season}e$ep",
+                titleKey = "tvdb:1",
+                seasonNumber = season,
+                episodeNumber = ep,
+                episodeTitle = "Ep $ep"
+            ),
+            videoStreams = emptyList(),
+            audioStreams = emptyList(),
+            subtitleStreams = emptyList(),
+            progress = null
+        )
+
+        val s1Meta = MediaSeasonMetadata(
+            seasonNumber = 1,
+            episodeCount = 5,
+            episodes = listOf(
+                MediaExpectedEpisode(1, 1, "Pilot", airDate = "2020-01-01"),
+                MediaExpectedEpisode(1, 3, "Middle Gap", airDate = "2020-01-15"),
+                MediaExpectedEpisode(1, 5, "Aired Trailing", airDate = "2020-02-01"),
+                MediaExpectedEpisode(1, 6, "Future Unaired", airDate = "2099-01-01")
+            )
+        )
+        val display = buildVideoSeasonEpisodeDisplayList(
+            seasonNumber = 1,
+            uploadedEpisodes = listOf(sampleEpisode(1, 2), sampleEpisode(1, 4)),
+            seasonMeta = s1Meta,
+            todayIso = "2026-12-05"
+        )
+        assertThat(display.missingNumbers).containsExactly(1, 3, 5).inOrder()
+        assertThat(display.missingCount).isEqualTo(3)
+        assertThat(
+            display.allItems.map {
+                when (it) {
+                    is VideoEpisodeListEntry.Available -> "A:${it.episodeNumber}"
+                    is VideoEpisodeListEntry.Missing -> "M:${it.episodeNumber}:${it.episodeTitle.orEmpty()}"
+                }
+            }
+        ).containsExactly(
+            "M:1:Pilot",
+            "A:2",
+            "M:3:Middle Gap",
+            "A:4",
+            "M:5:Aired Trailing"
+        ).inOrder()
+
+        // Split-episode guard: 4 uploaded rows when API episodeCount = 4 should NOT report trailing gap on E5 if only 1..4 missing/present.
+        val show = MediaTitleWithStreams(
+            title = MediaTitleEntity(
+                titleKey = "tvdb:1",
+                mediaType = VideoMediaType.SHOW.wireValue,
+                title = "Sample Show"
+            ),
+            genres = emptyList(),
+            seasonsMetadata = listOf(
+                s1Meta,
+                MediaSeasonMetadata(seasonNumber = 2, episodeCount = 4, airDate = "2021-01-01"),
+                MediaSeasonMetadata(seasonNumber = 3, episodeCount = 2, airDate = "2022-01-01"),
+                MediaSeasonMetadata(seasonNumber = 4, episodeCount = 3, airDate = "2023-01-01"),
+                MediaSeasonMetadata(seasonNumber = 5, episodeCount = 0, airDate = "2099-01-01")
+            ),
+            episodes = listOf(sampleEpisode(1, 2), sampleEpisode(1, 4), sampleEpisode(3, 1), sampleEpisode(3, 2)),
+            latestProgress = null
+        )
+        val summaries = show.buildSeasonSummaries(todayIso = "2026-12-05")
+        assertThat(summaries.map { it.seasonNumber }).containsExactly(1, 2, 3, 4).inOrder()
+        assertThat(summaries[0].isMissing).isFalse()
+        assertThat(summaries[0].missingEpisodeCount).isEqualTo(3)
+        assertThat(summaries[1].isMissing).isTrue()
+        assertThat(summaries[1].missingEpisodeCount).isEqualTo(4)
+        assertThat(summaries[2].isMissing).isFalse()
+        assertThat(summaries[2].missingEpisodeCount).isEqualTo(0)
+        assertThat(summaries[3].isMissing).isTrue()
+        assertThat(summaries[3].missingEpisodeCount).isEqualTo(3)
+    }
+
+    @Test
+    fun `cacheOnlinePreviewHit and observeTitleOrPreview resolve full unavailable video metadata and credits without seasons`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val resolver = mockk<MediaMetadataClient>()
+        val creditsClient = mockk<MediaCreditsClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+
+        val targetKey = "tmdb:movie:603"
+        every { dao.observeTitleWithDetails(targetKey) } returns flowOf(null)
+        coEvery { dao.getTitleByKey(targetKey) } returns null
+        every { dao.observeCreditsCache(targetKey, MediaCreditScopes.SERIES_SCOPE) } returns flowOf(null)
+        coEvery { dao.getCreditsCache(targetKey, MediaCreditScopes.SERIES_SCOPE) } returns null
+        coEvery { resolver.resolveMedia(VideoMediaType.MOVIE, any(), any()) } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "The Matrix",
+                overview = "A computer hacker learns about the true nature of reality.",
+                releaseYear = 1999,
+                genres = listOf("Action", "Sci-Fi"),
+                rating = 8.7f,
+                tmdbId = "603",
+                imdbId = "tt0133093",
+                providerRatings = listOf(MediaProviderRating("tmdb", "8.7", 8.7f)),
+                seasons = listOf(MediaSeasonMetadata(seasonNumber = 1, episodeCount = 1))
+            )
+        )
+        coEvery { creditsClient.getTitleCredits(VideoMediaType.MOVIE, any()) } returns Result.success(
+            MediaCreditsBundle(
+                cast = listOf(
+                    MediaCreditPerson(
+                        personKey = "tmdb:6384",
+                        name = "Keanu Reeves",
+                        roleOrJob = "Neo",
+                        ids = MediaPersonIds(tmdb = "6384")
+                    )
+                )
+            )
+        )
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = gateway,
+            mediaCatalogDao = dao,
+            tokenStore = tokenStore,
+            metadataClient = resolver,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true),
+            creditsClient = creditsClient
+        )
+
+        val hit = MediaSearchHit(
+            type = VideoMediaType.MOVIE,
+            title = "The Matrix",
+            releaseYear = 1999,
+            posterUrl = "https://example.com/matrix.jpg",
+            overview = "Short overview",
+            ids = MediaExternalIds(tmdb = "603")
+        )
+        val key = repo.cacheOnlinePreviewHit(hit)
+        assertThat(key).isEqualTo(targetKey)
+
+        val detail = repo.observeTitleOrPreview(targetKey).first { it != null && it.genres.isNotEmpty() }
+        assertThat(detail).isNotNull()
+        assertThat(detail!!.isAvailableInLibrary).isFalse()
+        assertThat(detail.title.title).isEqualTo("The Matrix")
+        assertThat(detail.genres).containsExactly("Action", "Sci-Fi").inOrder()
+        assertThat(detail.episodes).isEmpty()
+        assertThat(detail.buildSeasonSummaries()).isEmpty()
+
+        val loadedCredits = repo.ensureCreditsLoaded(targetKey, MediaCreditScopes.SERIES_SCOPE)
+        assertThat(loadedCredits?.cast?.map { it.name }).containsExactly("Keanu Reeves")
+        val observedCredits = repo.observeCredits(targetKey, MediaCreditScopes.SERIES_SCOPE).first()
+        assertThat(observedCredits?.cast?.map { it.name }).containsExactly("Keanu Reeves")
+    }
+
+    @Test
+    fun `non-library show preview exposes seasons and ensureSeasonMetadataLoaded populates missing episode info`() = runTest {
+        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val resolver = mockk<MediaMetadataClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+
+        val targetKey = "anilist:113415"
+        every { dao.observeTitleWithDetails(targetKey) } returns flowOf(null)
+        coEvery { dao.getTitleByKey(targetKey) } returns null
+        coEvery { resolver.resolveMedia(VideoMediaType.ANIME, any(), setOf(1)) } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "Jujutsu Kaisen",
+                releaseYear = 2020,
+                anilistId = "113415",
+                seasons = listOf(
+                    MediaSeasonMetadata(seasonNumber = 1, episodeCount = 24),
+                    MediaSeasonMetadata(seasonNumber = 2, episodeCount = 23)
+                )
+            )
+        )
+        coEvery { resolver.resolveMedia(VideoMediaType.ANIME, any(), setOf(2)) } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "Jujutsu Kaisen",
+                releaseYear = 2020,
+                anilistId = "113415",
+                seasons = listOf(
+                    MediaSeasonMetadata(
+                        seasonNumber = 2,
+                        episodeCount = 23,
+                        episodes = listOf(
+                            MediaExpectedEpisode(
+                                seasonNumber = 2,
+                                episodeNumber = 1,
+                                episodeTitle = "Hidden Inventory",
+                                overview = "Gojo and Geto's past.",
+                                airDate = "2023-07-06",
+                                runtimeMinutes = 24,
+                                rating = 8.4f
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val repo = VideoCatalogRepository(
+            telegramGateway = gateway,
+            mediaCatalogDao = dao,
+            tokenStore = tokenStore,
+            metadataClient = resolver,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        repo.cacheOnlinePreviewHit(
+            MediaSearchHit(
+                type = VideoMediaType.ANIME,
+                title = "Jujutsu Kaisen",
+                releaseYear = 2020,
+                ids = MediaExternalIds(anilist = "113415")
+            )
+        )
+
+        val initial = repo.observeTitleOrPreview(targetKey).first { it != null && it.seasonsMetadata.isNotEmpty() }!!
+        val initialSeasons = initial.buildSeasonSummaries(todayIso = "2026-12-05")
+        assertThat(initialSeasons.map { it.seasonNumber }).containsExactly(1, 2).inOrder()
+        assertThat(initialSeasons.all { it.isMissing }).isTrue()
+
+        val loaded = repo.ensureSeasonMetadataLoaded(targetKey, 2)
+        assertThat(loaded).isTrue()
+
+        val updated = repo.observeTitleOrPreview(targetKey).first {
+            it != null && it.seasonsMetadata.firstOrNull { s -> s.seasonNumber == 2 }?.episodes?.isNotEmpty() == true
+        }!!
+        val s2Display = buildVideoSeasonEpisodeDisplayList(
+            seasonNumber = 2,
+            uploadedEpisodes = emptyList(),
+            seasonMeta = updated.seasonsMetadata.first { it.seasonNumber == 2 },
+            todayIso = "2026-12-05"
+        )
+        val firstEp = s2Display.allItems.first() as VideoEpisodeListEntry.Missing
+        assertThat(firstEp.episodeTitle).isEqualTo("Hidden Inventory")
+        assertThat(firstEp.overview).isEqualTo("Gojo and Geto's past.")
+        assertThat(firstEp.rating).isEqualTo(8.4f)
+        assertThat(s2Display.missingCount).isEqualTo(23)
     }
 }
