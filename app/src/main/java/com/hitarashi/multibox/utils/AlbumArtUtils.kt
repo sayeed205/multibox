@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 object AlbumArtUtils {
-    private const val CACHE_VERSION_SUFFIX = "_v4"
+    private const val CACHE_VERSION_SUFFIX = "_v1"
 
     // Cached covers are display-only; the source audio file keeps its original art untouched.
     // Embedded covers can be multi-megabyte full-resolution scans, and re-decoding such a blob
@@ -515,10 +515,6 @@ object AlbumArtUtils {
         listOf(
             getCachedAlbumArtFile(appContext, songId),
             noArtMarkerFile(appContext, songId),
-            legacyCachedAlbumArtFile(appContext, songId, "_v3"),
-            legacyNoArtMarkerFile(appContext, songId, "_v3"),
-            legacyCachedAlbumArtFile(appContext, songId, "_v2"),
-            legacyNoArtMarkerFile(appContext, songId, "_v2"),
             legacyCachedAlbumArtFile(appContext, songId),
             legacyNoArtMarkerFile(appContext, songId)
         ).forEach { it.delete() }
@@ -699,18 +695,16 @@ object AlbumArtUtils {
 
     private fun legacyCachedAlbumArtFile(
         appContext: Context,
-        songId: Long,
-        versionSuffix: String = ""
+        songId: Long
     ): File {
-        return File(getAlbumArtDir(appContext), "song_art_${songId}${versionSuffix}.jpg")
+        return File(getAlbumArtDir(appContext), "song_art_${songId}.jpg")
     }
 
     private fun legacyNoArtMarkerFile(
         appContext: Context,
-        songId: Long,
-        versionSuffix: String = ""
+        songId: Long
     ): File {
-        return File(getAlbumArtDir(appContext), "song_art_${songId}${versionSuffix}_no.jpg")
+        return File(getAlbumArtDir(appContext), "song_art_${songId}_no.jpg")
     }
 
     private data class MediaStoreSongInfo(

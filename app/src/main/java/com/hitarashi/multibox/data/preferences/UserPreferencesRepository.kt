@@ -124,7 +124,7 @@ constructor(
         val ALLOWED_DIRECTORIES = stringSetPreferencesKey("allowed_directories")
         val BLOCKED_DIRECTORIES = stringSetPreferencesKey("blocked_directories")
         val INITIAL_SETUP_DONE = booleanPreferencesKey("initial_setup_done")
-        val PLAYER_THEME_PREFERENCE = stringPreferencesKey("player_theme_preference_v2")
+        val PLAYER_THEME_PREFERENCE = stringPreferencesKey("player_theme_preference_v1")
         val ALBUM_ART_PALETTE_STYLE = stringPreferencesKey("album_art_palette_style_v1")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val FAVORITE_SONG_IDS = stringSetPreferencesKey("favorite_song_ids")
@@ -133,7 +133,7 @@ constructor(
 
         val SONGS_SORT_OPTION = stringPreferencesKey("songs_sort_option")
         val SONGS_SECONDARY_SORT_OPTION = stringPreferencesKey("songs_secondary_sort_option")
-        val SONGS_SORT_OPTION_MIGRATED = booleanPreferencesKey("songs_sort_option_migrated_v2")
+        val SONGS_SORT_OPTION_MIGRATED = booleanPreferencesKey("songs_sort_option_migrated_v1")
         val ALBUMS_SORT_OPTION = stringPreferencesKey("albums_sort_option")
         val ARTISTS_SORT_OPTION = stringPreferencesKey("artists_sort_option")
         val PLAYLISTS_SORT_OPTION = stringPreferencesKey("playlists_sort_option")
@@ -203,7 +203,6 @@ constructor(
         val FULL_PLAYER_SWITCH_ON_DRAG_RELEASE = booleanPreferencesKey("full_player_switch_on_drag_release")
         val FULL_PLAYER_DELAY_THRESHOLD = intPreferencesKey("full_player_delay_threshold_percent")
         val FULL_PLAYER_CLOSE_THRESHOLD = intPreferencesKey("full_player_close_threshold_percent")
-        val USE_PLAYER_SHEET_V2 = booleanPreferencesKey("use_player_sheet_v2")
 
         val ARTIST_DELIMITERS = stringPreferencesKey("artist_delimiters")
         val ARTIST_WORD_DELIMITERS = stringPreferencesKey("artist_word_delimiters")
@@ -1885,12 +1884,6 @@ constructor(
         val coercedValue = thresholdPercent.coerceIn(0, 100)
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.FULL_PLAYER_CLOSE_THRESHOLD] = coercedValue
-        }
-    }
-
-    suspend fun clearDeprecatedPlayerSheetPreference() {
-        dataStore.edit { preferences ->
-            preferences.remove(PreferencesKeys.USE_PLAYER_SHEET_V2)
         }
     }
 

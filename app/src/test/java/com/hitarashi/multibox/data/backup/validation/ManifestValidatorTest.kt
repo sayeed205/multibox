@@ -17,7 +17,7 @@ class ManifestValidatorTest {
     @Test
     fun `valid manifest passes validation`() {
         val manifest = BackupManifest(
-            schemaVersion = 3,
+            schemaVersion = BackupManifest.CURRENT_SCHEMA_VERSION,
             appVersion = "1.0.0",
             appVersionCode = 100,
             createdAt = System.currentTimeMillis(),
@@ -50,7 +50,7 @@ class ManifestValidatorTest {
     @Test
     fun `timestamp far in the future emits warning`() {
         val manifest = BackupManifest(
-            schemaVersion = 3,
+            schemaVersion = BackupManifest.CURRENT_SCHEMA_VERSION,
             createdAt = System.currentTimeMillis() + 86_400_000 * 2
         )
         val result = validator.validate(manifest)
@@ -62,7 +62,7 @@ class ManifestValidatorTest {
     @Test
     fun `old timestamp emits warning`() {
         val manifest = BackupManifest(
-            schemaVersion = 3,
+            schemaVersion = BackupManifest.CURRENT_SCHEMA_VERSION,
             createdAt = 1_000_000_000_000
         )
         val result = validator.validate(manifest)
@@ -74,7 +74,7 @@ class ManifestValidatorTest {
     @Test
     fun `unknown module key emits warning`() {
         val manifest = BackupManifest(
-            schemaVersion = 3,
+            schemaVersion = BackupManifest.CURRENT_SCHEMA_VERSION,
             createdAt = System.currentTimeMillis(),
             modules = mapOf(
                 "unknown_module_xyz" to BackupModuleInfo(checksum = "", entryCount = 0, sizeBytes = 0)

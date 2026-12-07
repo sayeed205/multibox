@@ -866,10 +866,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(userPreferencesRepository) {
-            userPreferencesRepository.clearDeprecatedPlayerSheetPreference()
-        }
-
         val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
 
         val activeExperience by userPreferencesRepository.activeExperienceFlow

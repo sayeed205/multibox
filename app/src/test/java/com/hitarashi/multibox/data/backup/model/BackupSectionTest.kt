@@ -53,30 +53,8 @@ class BackupSectionTest {
     }
 
     @Test
-    fun `v4 sections have sinceVersion 4`() {
-        assertEquals(4, BackupSection.AUDIO_BOOKMARKS.sinceVersion)
-    }
-
-    @Test
-    fun `new sections have sinceVersion 3`() {
-        assertEquals(3, BackupSection.QUICK_FILL.sinceVersion)
-        assertEquals(3, BackupSection.ARTIST_IMAGES.sinceVersion)
-        assertEquals(3, BackupSection.EQUALIZER.sinceVersion)
-    }
-
-    @Test
-    fun `original sections have sinceVersion 1`() {
-        val originalSections = listOf(
-            BackupSection.PLAYLISTS,
-            BackupSection.GLOBAL_SETTINGS,
-            BackupSection.FAVORITES,
-            BackupSection.LYRICS,
-            BackupSection.SEARCH_HISTORY,
-            BackupSection.TRANSITIONS,
-            BackupSection.ENGAGEMENT_STATS,
-            BackupSection.PLAYBACK_HISTORY
-        )
-        originalSections.forEach { section ->
+    fun `all sections have sinceVersion 1`() {
+        BackupSection.entries.forEach { section ->
             assertEquals(1, section.sinceVersion, "${section.label} should have sinceVersion 1")
         }
     }

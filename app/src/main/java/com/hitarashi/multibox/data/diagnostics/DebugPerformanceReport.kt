@@ -167,7 +167,7 @@ data class DebugPerformanceReport(
     }
 
     companion object {
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 1
         private const val UNKNOWN = "unknown"
         private const val NOT_OBSERVED = "not observed"
         private const val NOT_PLAYING = "not playing"

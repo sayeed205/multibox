@@ -61,29 +61,25 @@ enum class BackupSection(
         key = "quick_fill",
         label = "QuickFill Genres",
         description = "Custom genres and their icons.",
-        iconRes = R.drawable.rounded_instant_mix_24,
-        sinceVersion = 3
+        iconRes = R.drawable.rounded_instant_mix_24
     ),
     ARTIST_IMAGES(
         key = "artist_images",
         label = "Artist Images",
         description = "Cached artist image URLs.",
-        iconRes = R.drawable.rounded_person_24,
-        sinceVersion = 3
+        iconRes = R.drawable.rounded_person_24
     ),
     EQUALIZER(
         key = "equalizer",
         label = "Equalizer",
         description = "Your custom equalizer presets and audio profiles.",
-        iconRes = R.drawable.rounded_surround_sound_24,
-        sinceVersion = 3
+        iconRes = R.drawable.rounded_surround_sound_24
     ),
     AUDIO_BOOKMARKS(
         key = "audio_bookmarks",
         label = "Audio Bookmarks",
         description = "Saved timestamps inside songs and audiobooks.",
-        iconRes = R.drawable.round_bookmark_24,
-        sinceVersion = 4
+        iconRes = R.drawable.round_bookmark_24
     );
 
     companion object {

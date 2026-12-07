@@ -2,6 +2,7 @@ package com.hitarashi.multibox.data.backup.restore
 
 import android.net.Uri
 import com.hitarashi.multibox.data.backup.format.BackupReader
+import com.hitarashi.multibox.data.backup.model.BackupManifest
 import com.hitarashi.multibox.data.backup.model.BackupSection
 import com.hitarashi.multibox.data.backup.model.ModuleRestoreDetail
 import com.hitarashi.multibox.data.backup.model.RestorePlan
@@ -39,7 +40,7 @@ class RestorePlanner @Inject constructor(
             }
 
             val warnings = mutableListOf<String>()
-            if (manifest.schemaVersion < 3) {
+            if (manifest.schemaVersion < BackupManifest.MIN_SUPPORTED_VERSION) {
                 warnings.add("This is a legacy backup (v${manifest.schemaVersion}). Some new modules may not be available.")
             }
 
