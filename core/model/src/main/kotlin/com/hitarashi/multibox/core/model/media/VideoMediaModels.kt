@@ -184,6 +184,18 @@ data class ParsedMediaCaption(
 }
 
 @Serializable
+data class MediaExpectedEpisode(
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val episodeTitle: String? = null,
+    val overview: String? = null,
+    val stillUrl: String? = null,
+    val airDate: String? = null,
+    val runtimeMinutes: Int? = null,
+    val rating: Float? = null
+)
+
+@Serializable
 data class MediaSeasonMetadata(
     val seasonNumber: Int,
     val name: String? = null,
@@ -192,6 +204,8 @@ data class MediaSeasonMetadata(
     val bannerUrl: String? = null,
     val airDate: String? = null,
     val rating: Float? = null,
+    val episodeCount: Int? = null,
+    val episodes: List<MediaExpectedEpisode> = emptyList(),
     val providerRatings: List<MediaProviderRating> = emptyList(),
     val artworkOptions: List<MediaArtworkOption> = emptyList()
 )

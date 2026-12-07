@@ -3,6 +3,9 @@ package com.hitarashi.multibox.core.clients
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.internal.DohDnsSupport
 import com.hitarashi.multibox.core.clients.metadata.AniListMetadataAdapter
+import com.hitarashi.multibox.core.clients.metadata.CompositeMediaMetadataClient
+import com.hitarashi.multibox.core.clients.metadata.EnrichedSupplementalData
+import com.hitarashi.multibox.core.clients.metadata.MultiSourceEnrichmentAdapter
 import com.hitarashi.multibox.core.clients.metadata.RadarrMetadataAdapter
 import com.hitarashi.multibox.core.clients.metadata.SonarrSkyHookMetadataAdapter
 import com.hitarashi.multibox.core.clients.metadata.TraktMetadataAdapter
@@ -11,8 +14,11 @@ import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.TraktClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
@@ -341,5 +347,131 @@ class CoreClientsTest {
         assertThat(watched[0].ids.imdb).isEqualTo("tt0111161")
         assertThat(watched[1].seasonNumber).isEqualTo(1)
         assertThat(watched[1].episodeNumber).isEqualTo(4)
+    }
+
+    @Test
+    fun `SonarrSkyHookMetadataAdapter populates season episodeCount from aired episodes`() {
+        val sonarr = SonarrSkyHookMetadataAdapter(okHttp, json)
+        val epEntries = buildList {
+            for (ep in 1..24) {
+                add("""{"seasonNumber":1,"episodeNumber":$ep,"title":"S1E$ep","airDate":"2020-10-03"}""")
+            }
+            for (ep in 1..23) {
+                add("""{"seasonNumber":2,"episodeNumber":$ep,"title":"S2E$ep","airDate":"2023-07-06"}""")
+            }
+            add("""{"seasonNumber":2,"episodeNumber":24,"title":"Unaired Future","airDate":"2099-01-01"}""")
+        }.joinToString(",")
+        val showJson = json.parseToJsonElement(
+            """
+            {
+              "tvdbId": 377543,
+              "imdbId": "tt12343534",
+              "title": "JUJUTSU KAISEN",
+              "seasons": [
+                { "seasonNumber": 1, "images": [] },
+                { "seasonNumber": 2, "images": [] }
+              ],
+              "episodes": [$epEntries]
+            }
+            """.trimIndent()
+        ) as JsonObject
+
+        val parsed = sonarr.parseShowObject(showJson, MediaExternalIds(tvdb = "377543"))!!
+        assertThat(parsed.seasons.first { it.seasonNumber == 1 }.episodeCount).isEqualTo(24)
+        assertThat(parsed.seasons.first { it.seasonNumber == 2 }.episodeCount).isEqualTo(23)
+    }
+
+    @Test
+    fun `CompositeMediaMetadataClient prevents Trakt TMDB single-season collapse from inflating multi-season anime S1`() = runTest {
+        val radarr = mockk<RadarrMetadataAdapter>(relaxed = true)
+        val sonarr = mockk<SonarrSkyHookMetadataAdapter>()
+        val trakt = mockk<TraktMetadataAdapter>()
+        val aniList = mockk<AniListMetadataAdapter>()
+        val enrichment = mockk<MultiSourceEnrichmentAdapter>()
+        val simkl = mockk<SimklClientAdapter>()
+        val mdblist = mockk<MdblistClientAdapter>()
+
+        val skyhookEps = (1..24).map {
+            ResolvedEpisodeMetadata(seasonNumber = 1, episodeNumber = it, episodeTitle = "Ep $it", airDate = "2020-10-03")
+        } + (1..23).map {
+            ResolvedEpisodeMetadata(seasonNumber = 2, episodeNumber = it, episodeTitle = "S2 Ep $it", airDate = "2023-07-06")
+        } + (1..12).map {
+            ResolvedEpisodeMetadata(seasonNumber = 3, episodeNumber = it, episodeTitle = "S3 Ep $it", airDate = "2026-01-09")
+        }
+        val skyhookSeasons = listOf(
+            MediaSeasonMetadata(seasonNumber = 1, episodeCount = 24),
+            MediaSeasonMetadata(seasonNumber = 2, episodeCount = 23),
+            MediaSeasonMetadata(seasonNumber = 3, episodeCount = 12)
+        )
+        val aniMeta = ResolvedMediaMetadata(
+            title = "JUJUTSU KAISEN",
+            anilistId = "113415",
+            tvdbId = "377543",
+            imdbId = "tt12343534",
+            episodes = (1..24).map { ResolvedEpisodeMetadata(seasonNumber = 1, episodeNumber = it) },
+            seasons = listOf(MediaSeasonMetadata(seasonNumber = 1, episodeCount = 24))
+        )
+        val skyhookMeta = ResolvedMediaMetadata(
+            title = "JUJUTSU KAISEN",
+            tvdbId = "377543",
+            imdbId = "tt12343534",
+            tmdbId = "95479",
+            episodes = skyhookEps,
+            seasons = skyhookSeasons
+        )
+        // Trakt returns all 59 TMDB episodes inside Season 1.
+        val traktMeta = ResolvedMediaMetadata(
+            title = "JUJUTSU KAISEN",
+            imdbId = "tt12343534",
+            tmdbId = "95479",
+            tvdbId = "377543",
+            episodes = (1..59).map {
+                ResolvedEpisodeMetadata(
+                    seasonNumber = 1,
+                    episodeNumber = it,
+                    episodeTitle = "Trakt $it",
+                    rating = 8.4f,
+                    airDate = "2021-01-01"
+                )
+            },
+            seasons = listOf(MediaSeasonMetadata(seasonNumber = 1, episodeCount = 59))
+        )
+
+        every { aniList.resolve(any()) } returns aniMeta
+        every { sonarr.resolve("377543", any()) } returns skyhookMeta
+        every { trakt.resolve(VideoMediaType.ANIME, any(), any()) } returns traktMeta
+        coEvery { enrichment.enrich(any(), any(), any(), any(), any(), any()) } returns EnrichedSupplementalData()
+        coEvery { simkl.fetchPublicRatings(any(), any()) } returns emptyList()
+        coEvery { mdblist.fetchPublicRatings(any(), any()) } returns emptyList()
+
+        val client = CompositeMediaMetadataClient(radarr, sonarr, trakt, aniList, enrichment, simkl, mdblist)
+        val resolved = client.resolveMedia(
+            VideoMediaType.ANIME,
+            MediaExternalIds(anilist = "113415", tvdb = "377543", imdb = "tt12343534"),
+            setOf(1, 2, 3)
+        ).getOrThrow()!!
+
+        val s1 = resolved.seasons.first { it.seasonNumber == 1 }
+        val s2 = resolved.seasons.first { it.seasonNumber == 2 }
+        val s3 = resolved.seasons.first { it.seasonNumber == 3 }
+        assertThat(s1.episodeCount).isEqualTo(24)
+        assertThat(s1.episodes).hasSize(24)
+        assertThat(s1.episodes.first().rating).isEqualTo(8.4f)
+        assertThat(s2.episodeCount).isEqualTo(23)
+        assertThat(s3.episodeCount).isEqualTo(12)
+        assertThat(resolved.episodes.filter { it.seasonNumber == 1 }).hasSize(24)
+    }
+
+    @Test
+    fun `CompositeMediaMetadataClient keeps newly aired episodes on ongoing matching seasons`() {
+        val sanitized = CompositeMediaMetadataClient.sanitizeSupplementAgainstCanonical(
+            type = VideoMediaType.SHOW,
+            canonicalSeasons = listOf(MediaSeasonMetadata(seasonNumber = 1, episodeCount = 10)),
+            canonicalEpisodes = (1..10).map { ResolvedEpisodeMetadata(seasonNumber = 1, episodeNumber = it) },
+            supplementSeasons = listOf(MediaSeasonMetadata(seasonNumber = 1, episodeCount = 11)),
+            supplementEpisodes = (1..11).map { ResolvedEpisodeMetadata(seasonNumber = 1, episodeNumber = it) }
+        )
+        assertThat(sanitized.seasons.single().episodeCount).isEqualTo(11)
+        assertThat(sanitized.episodes).hasSize(11)
     }
 }

@@ -2,11 +2,15 @@ package com.hitarashi.multibox.core.clients.metadata
 
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.MediaSearchHit
+import com.hitarashi.multibox.core.clients.ResolvedEpisodeMetadata
 import com.hitarashi.multibox.core.clients.ResolvedMediaMetadata
 import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
+import com.hitarashi.multibox.core.model.media.MediaExpectedEpisode
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -85,7 +89,7 @@ class CompositeMediaMetadataClient @Inject constructor(
             val bridgedTvdb = enrichedIds.tvdb?.takeIf { it.isNotBlank() }
             val discoveredSkyhook = if (
                 type == VideoMediaType.ANIME &&
-                primary.seasons.isEmpty() &&
+                ids.tvdb.isNullOrBlank() &&
                 bridgedTvdb != null
             ) {
                 runCatching { sonarrAdapter.resolve(bridgedTvdb, enrichedIds) }.getOrNull()
@@ -123,21 +127,61 @@ class CompositeMediaMetadataClient @Inject constructor(
                 webSupplement?.artworks?.let(::addAll)
             }.distinctBy { "${it.kind.wireValue}|${it.url}" }
 
+            val baselineSeasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                listOfNotNull(primary.seasons, discoveredSkyhook?.seasons)
+            )
+            val baselineEpisodes = MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
+                listOfNotNull(primary.episodes, discoveredSkyhook?.episodes)
+            )
+            val sanitizedWeb = webSupplement?.let { web ->
+                sanitizeSupplementAgainstCanonical(
+                    type = type,
+                    canonicalSeasons = baselineSeasons,
+                    canonicalEpisodes = baselineEpisodes,
+                    supplementSeasons = web.seasons,
+                    supplementEpisodes = web.episodes
+                )
+            }
+            val traktCanonicalSeasons = if (sanitizedWeb != null) {
+                MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                    listOf(baselineSeasons, sanitizedWeb.seasons)
+                )
+            } else {
+                baselineSeasons
+            }
+            val traktCanonicalEpisodes = if (sanitizedWeb != null) {
+                MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
+                    listOf(baselineEpisodes, sanitizedWeb.episodes)
+                )
+            } else {
+                baselineEpisodes
+            }
+            val sanitizedTrakt = traktSupplement?.let { trakt ->
+                sanitizeSupplementAgainstCanonical(
+                    type = type,
+                    canonicalSeasons = traktCanonicalSeasons,
+                    canonicalEpisodes = traktCanonicalEpisodes,
+                    supplementSeasons = trakt.seasons,
+                    supplementEpisodes = trakt.episodes
+                )
+            }
+
             val mergedEpisodes = MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
                 listOfNotNull(
-                    primary.episodes,
-                    discoveredSkyhook?.episodes,
-                    traktSupplement?.episodes,
-                    webSupplement?.episodes
+                    baselineEpisodes,
+                    sanitizedTrakt?.episodes,
+                    sanitizedWeb?.episodes
                 )
             )
-            val mergedSeasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
-                listOfNotNull(
-                    primary.seasons,
-                    discoveredSkyhook?.seasons,
-                    traktSupplement?.seasons,
-                    webSupplement?.seasons
-                )
+            val mergedSeasons = enrichSeasonsWithEpisodes(
+                seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                    listOfNotNull(
+                        baselineSeasons,
+                        sanitizedTrakt?.seasons,
+                        sanitizedWeb?.seasons
+                    )
+                ),
+                episodes = mergedEpisodes
             )
             val resolvedEndYear = when {
                 webSupplement?.isOngoing == true -> null
@@ -164,12 +208,60 @@ class CompositeMediaMetadataClient @Inject constructor(
                 thumbUrl = primary.thumbUrl
                     ?: traktSupplement?.thumbUrl
                     ?: webSupplement?.thumbUrl,
-                episodes = mergedEpisodes,
+            episodes = mergedEpisodes,
                 seasons = mergedSeasons,
                 providerRatings = combinedRatings,
                 artworkOptions = combinedArtworks
             )
         }
+    }
+
+    private fun enrichSeasonsWithEpisodes(
+        seasons: List<MediaSeasonMetadata>,
+        episodes: List<ResolvedEpisodeMetadata>
+    ): List<MediaSeasonMetadata> {
+        val todayIso = LocalDate.now().toString()
+        val airedEpisodesBySeason = episodes
+            .filter { ep ->
+                ep.seasonNumber > 0 && ep.episodeNumber > 0 &&
+                    (ep.airDate.isNullOrBlank() || ep.airDate <= todayIso)
+            }
+            .groupBy { it.seasonNumber }
+            .mapValues { (_, list) ->
+                list.sortedBy { it.episodeNumber }.map { ep ->
+                    MediaExpectedEpisode(
+                        seasonNumber = ep.seasonNumber,
+                        episodeNumber = ep.episodeNumber,
+                        episodeTitle = ep.episodeTitle,
+                        overview = ep.overview,
+                        stillUrl = ep.stillUrl,
+                        airDate = ep.airDate,
+                        runtimeMinutes = ep.runtimeMinutes,
+                        rating = ep.rating
+                    )
+                }
+            }
+
+        val seasonMap = LinkedHashMap<Int, MediaSeasonMetadata>()
+        for (season in seasons) {
+            val seasonEps = airedEpisodesBySeason[season.seasonNumber].orEmpty()
+            val maxEpNum = seasonEps.maxOfOrNull { it.episodeNumber }
+            seasonMap[season.seasonNumber] = season.copy(
+                episodeCount = season.episodeCount ?: maxEpNum,
+                episodes = if (season.episodes.isNotEmpty()) season.episodes else seasonEps
+            )
+        }
+        for ((seasonNum, seasonEps) in airedEpisodesBySeason) {
+            if (seasonNum !in seasonMap && seasonEps.isNotEmpty()) {
+                seasonMap[seasonNum] = MediaSeasonMetadata(
+                    seasonNumber = seasonNum,
+                    airDate = seasonEps.firstNotNullOfOrNull { it.airDate },
+                    episodeCount = seasonEps.maxOfOrNull { it.episodeNumber },
+                    episodes = seasonEps
+                )
+            }
+        }
+        return seasonMap.values.sortedBy { it.seasonNumber }
     }
 
     private fun resolveMovie(ids: MediaExternalIds): ResolvedMediaMetadata? {
@@ -201,11 +293,18 @@ class CompositeMediaMetadataClient @Inject constructor(
         } else {
             null
         }
-        val effectiveTvdb = ids.tvdb?.takeIf { it.isNotBlank() }
+            val effectiveTvdb = ids.tvdb?.takeIf { it.isNotBlank() }
         if (aniMeta != null) {
             if (effectiveTvdb != null) {
                 val skyhook = sonarrAdapter.resolve(effectiveTvdb, ids)
                 if (skyhook != null) {
+                    val sanitizedAni = sanitizeSupplementAgainstCanonical(
+                        type = VideoMediaType.ANIME,
+                        canonicalSeasons = skyhook.seasons,
+                        canonicalEpisodes = skyhook.episodes,
+                        supplementSeasons = aniMeta.seasons,
+                        supplementEpisodes = aniMeta.episodes
+                    )
                     return aniMeta.copy(
                         tmdbId = aniMeta.tmdbId ?: skyhook.tmdbId,
                         imdbId = aniMeta.imdbId ?: skyhook.imdbId,
@@ -216,12 +315,14 @@ class CompositeMediaMetadataClient @Inject constructor(
                         logoUrl = skyhook.logoUrl ?: aniMeta.logoUrl,
                         episodes = if (skyhook.episodes.isNotEmpty()) {
                             MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
-                                listOf(skyhook.episodes, aniMeta.episodes)
+                                listOf(skyhook.episodes, sanitizedAni.episodes)
                             )
                         } else {
                             aniMeta.episodes
                         },
-                        seasons = skyhook.seasons,
+                        seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                            listOf(skyhook.seasons, sanitizedAni.seasons)
+                        ),
                         providerRatings = (aniMeta.providerRatings + skyhook.providerRatings)
                             .distinctBy { it.provider },
                         artworkOptions = (skyhook.artworkOptions + aniMeta.artworkOptions)
@@ -232,6 +333,97 @@ class CompositeMediaMetadataClient @Inject constructor(
             return aniMeta
         }
         return resolveShow(ids, seasonsNeeded)
+    }
+
+    internal data class SeasonSanitizedLayer(
+        val seasons: List<MediaSeasonMetadata>,
+        val episodes: List<ResolvedEpisodeMetadata>
+    )
+
+    internal companion object {
+        /**
+         * Prevents supplemental providers that collapse multi-season anime (e.g. TMDB/Trakt
+         * grouping S1+S2+S3 into Season 1 with 59 episodes) from leaking out-of-season episodes or
+         * inflated `episodeCount` values into a canonical multi-season baseline.
+         */
+        internal fun sanitizeSupplementAgainstCanonical(
+            type: VideoMediaType,
+            canonicalSeasons: List<MediaSeasonMetadata>,
+            canonicalEpisodes: List<ResolvedEpisodeMetadata>,
+            supplementSeasons: List<MediaSeasonMetadata>,
+            supplementEpisodes: List<ResolvedEpisodeMetadata>,
+            todayIso: String = LocalDate.now().toString()
+        ): SeasonSanitizedLayer {
+            val canonicalMaxBySeason = LinkedHashMap<Int, Int>()
+            for (ep in canonicalEpisodes) {
+                if (ep.seasonNumber > 0 && ep.episodeNumber > 0 &&
+                    (ep.airDate.isNullOrBlank() || ep.airDate <= todayIso)
+                ) {
+                    val prev = canonicalMaxBySeason[ep.seasonNumber] ?: 0
+                    if (ep.episodeNumber > prev) canonicalMaxBySeason[ep.seasonNumber] = ep.episodeNumber
+                }
+            }
+            for (season in canonicalSeasons) {
+                val count = season.episodeCount ?: 0
+                if (season.seasonNumber > 0 && count > 0) {
+                    val prev = canonicalMaxBySeason[season.seasonNumber] ?: 0
+                    if (count > prev) canonicalMaxBySeason[season.seasonNumber] = count
+                }
+            }
+            if (canonicalMaxBySeason.isEmpty()) {
+                return SeasonSanitizedLayer(supplementSeasons, supplementEpisodes)
+            }
+
+            val suppMaxBySeason = LinkedHashMap<Int, Int>()
+            for (ep in supplementEpisodes) {
+                if (ep.seasonNumber > 0 && ep.episodeNumber > 0) {
+                    val prev = suppMaxBySeason[ep.seasonNumber] ?: 0
+                    if (ep.episodeNumber > prev) suppMaxBySeason[ep.seasonNumber] = ep.episodeNumber
+                }
+            }
+            for (season in supplementSeasons) {
+                val count = season.episodeCount ?: 0
+                if (season.seasonNumber > 0 && count > 0) {
+                    val prev = suppMaxBySeason[season.seasonNumber] ?: 0
+                    if (count > prev) suppMaxBySeason[season.seasonNumber] = count
+                }
+            }
+
+            val canonSeasonNums = canonicalMaxBySeason.keys
+            val suppPositiveSeasonCount = suppMaxBySeason.keys.size
+            val collapsedSeasonCap = LinkedHashMap<Int, Int>()
+            for ((seasonNum, canonMax) in canonicalMaxBySeason) {
+                if (canonMax <= 0) continue
+                val suppMax = suppMaxBySeason[seasonNum] ?: 0
+                val isCollapsed = suppMax > canonMax && (
+                    canonSeasonNums.any { it > seasonNum } ||
+                        (type == VideoMediaType.ANIME && suppPositiveSeasonCount <= 1 && suppMax >= canonMax + 6)
+                    )
+                if (isCollapsed) {
+                    collapsedSeasonCap[seasonNum] = canonMax
+                }
+            }
+            if (collapsedSeasonCap.isEmpty()) {
+                return SeasonSanitizedLayer(supplementSeasons, supplementEpisodes)
+            }
+
+            val filteredEpisodes = supplementEpisodes.filter { ep ->
+                val cap = collapsedSeasonCap[ep.seasonNumber]
+                cap == null || ep.episodeNumber <= cap
+            }
+            val filteredSeasons = supplementSeasons.map { season ->
+                val cap = collapsedSeasonCap[season.seasonNumber]
+                if (cap == null) {
+                    season
+                } else {
+                    season.copy(
+                        episodeCount = season.episodeCount?.coerceAtMost(cap),
+                        episodes = season.episodes.filter { it.episodeNumber <= cap }
+                    )
+                }
+            }
+            return SeasonSanitizedLayer(filteredSeasons, filteredEpisodes)
+        }
     }
 
     override suspend fun searchTitles(

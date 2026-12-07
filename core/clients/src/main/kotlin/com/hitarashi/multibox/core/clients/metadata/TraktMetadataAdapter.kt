@@ -258,6 +258,8 @@ class TraktMetadataAdapter @Inject constructor(
                     )
                 )
             }.orEmpty()
+            val airedCount = (obj["aired_episodes"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+                ?: (obj["episode_count"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
             MediaSeasonMetadata(
                 seasonNumber = seasonNum,
                 name = obj.strOrNull("title"),
@@ -266,6 +268,7 @@ class TraktMetadataAdapter @Inject constructor(
                 bannerUrl = artworks.firstOrNull { it.kind == MediaArtworkKind.BANNER }?.url,
                 airDate = obj.strOrNull("first_aired")?.take(10),
                 rating = ratingVal,
+                episodeCount = airedCount,
                 providerRatings = ratings,
                 artworkOptions = artworks
             )

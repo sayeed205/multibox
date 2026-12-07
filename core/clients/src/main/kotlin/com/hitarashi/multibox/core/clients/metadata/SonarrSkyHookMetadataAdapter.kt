@@ -154,6 +154,11 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
             )
         }.orEmpty()
 
+        val todayIso = java.time.LocalDate.now().toString()
+        val airedMaxBySeason = episodes
+            .filter { it.episodeNumber > 0 && (it.airDate.isNullOrBlank() || it.airDate <= todayIso) }
+            .groupBy { it.seasonNumber }
+            .mapValues { (_, eps) -> eps.maxOf { it.episodeNumber } }
         val firstAirBySeason = episodes
             .filter { !it.airDate.isNullOrBlank() }
             .groupBy { it.seasonNumber }
@@ -161,6 +166,7 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
         val seasons = (obj["seasons"] as? JsonArray)?.mapNotNull { elem ->
             val sObj = elem as? JsonObject ?: return@mapNotNull null
             val seasonNum = (sObj["seasonNumber"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val airedMax = airedMaxBySeason[seasonNum].takeIf { seasonNum > 0 }
             val sImages = sObj["images"] as? JsonArray
             val sArtworks = buildList {
                 sImages?.forEach { imgElem ->
@@ -179,7 +185,7 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
             val sPoster = sArtworks.firstOrNull { it.kind == MediaArtworkKind.POSTER }?.url
             val sBanner = sArtworks.firstOrNull { it.kind == MediaArtworkKind.BANNER }?.url
                 ?: sArtworks.firstOrNull { it.kind == MediaArtworkKind.BACKDROP }?.url
-            if (sPoster == null && sBanner == null && sArtworks.isEmpty() && firstAirBySeason[seasonNum] == null) {
+            if (sPoster == null && sBanner == null && sArtworks.isEmpty() && firstAirBySeason[seasonNum] == null && airedMax == null) {
                 return@mapNotNull null
             }
             MediaSeasonMetadata(
@@ -187,6 +193,7 @@ class SonarrSkyHookMetadataAdapter @Inject constructor(
                 posterUrl = sPoster,
                 bannerUrl = sBanner,
                 airDate = firstAirBySeason[seasonNum],
+                episodeCount = airedMax,
                 artworkOptions = sArtworks
             )
         }.orEmpty()

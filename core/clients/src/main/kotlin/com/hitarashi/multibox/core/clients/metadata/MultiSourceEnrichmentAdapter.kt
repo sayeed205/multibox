@@ -823,6 +823,8 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
                             bannerUrl = prev.bannerUrl ?: season.bannerUrl,
                             airDate = prev.airDate ?: season.airDate,
                             rating = prev.rating ?: season.rating,
+                            episodeCount = prev.episodeCount ?: season.episodeCount,
+                            episodes = if (prev.episodes.isNotEmpty()) prev.episodes else season.episodes,
                             providerRatings = (prev.providerRatings + season.providerRatings)
                                 .distinctBy { it.provider },
                             artworkOptions = (prev.artworkOptions + season.artworkOptions)

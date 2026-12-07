@@ -64,6 +64,7 @@ class AniListMetadataAdapter internal constructor(
                 endDate { year }
                 episodes
                 status
+                nextAiringEpisode { episode }
                 averageScore
                 genres
                 bannerImage
@@ -79,6 +80,9 @@ class AniListMetadataAdapter internal constructor(
                       format
                       title { romaji english }
                       averageScore
+                      episodes
+                      status
+                      nextAiringEpisode { episode }
                       description(asHtml: false)
                       bannerImage
                       coverImage { extraLarge large }
@@ -436,6 +440,16 @@ class AniListMetadataAdapter internal constructor(
             )
         }.orEmpty()
         val statusText = media.strOrNull("status")
+        val airedEpisodeCount = ((media["nextAiringEpisode"] as? JsonObject)?.get("episode") as? JsonPrimitive)
+            ?.intOrNull
+            ?.minus(1)
+            ?.takeIf { it > 0 }
+        val declaredEpisodeCount = (media["episodes"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        val effectiveEpisodeCount = if (statusText.equals("RELEASING", ignoreCase = true) && airedEpisodeCount != null) {
+            airedEpisodeCount
+        } else {
+            declaredEpisodeCount
+        }
         val endYear = if (statusText.equals("RELEASING", ignoreCase = true)) {
             null
         } else {
@@ -450,6 +464,7 @@ class AniListMetadataAdapter internal constructor(
             airDate = (media["seasonYear"] as? JsonPrimitive)?.intOrNull?.toString()
                 ?: ((media["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull?.toString(),
             rating = score10,
+            episodeCount = effectiveEpisodeCount,
             providerRatings = ratings,
             artworkOptions = artworks.filter {
                 it.kind == MediaArtworkKind.POSTER || it.kind == MediaArtworkKind.BANNER
@@ -539,6 +554,16 @@ class AniListMetadataAdapter internal constructor(
             }.orEmpty()
             val sYear = (sequelNode["seasonYear"] as? JsonPrimitive)?.intOrNull
                 ?: ((sequelNode["startDate"] as? JsonObject)?.get("year") as? JsonPrimitive)?.intOrNull
+            val sStatus = sequelNode.strOrNull("status")
+            val sAiredCount = ((sequelNode["nextAiringEpisode"] as? JsonObject)?.get("episode") as? JsonPrimitive)
+                ?.intOrNull
+                ?.minus(1)
+                ?.takeIf { it > 0 }
+            val sEpisodeCount = if (sStatus.equals("RELEASING", ignoreCase = true) && sAiredCount != null) {
+                sAiredCount
+            } else {
+                (sequelNode["episodes"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+            }
             collected += MediaSeasonMetadata(
                 seasonNumber = nextSeason,
                 overview = stripHtml(sequelNode.strOrNull("description")),
@@ -546,6 +571,7 @@ class AniListMetadataAdapter internal constructor(
                 bannerUrl = sBanner,
                 airDate = sYear?.toString(),
                 rating = sScore,
+                episodeCount = sEpisodeCount,
                 providerRatings = sRatings,
                 artworkOptions = sArtworks
             )
@@ -565,6 +591,9 @@ class AniListMetadataAdapter internal constructor(
                           format
                           title { romaji english }
                           averageScore
+                          episodes
+                          status
+                          nextAiringEpisode { episode }
                           description(asHtml: false)
                           bannerImage
                           coverImage { extraLarge large }

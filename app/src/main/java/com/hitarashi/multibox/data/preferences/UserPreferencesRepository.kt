@@ -157,7 +157,7 @@ constructor(
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
         val LAUNCH_TAB = stringPreferencesKey("launch_tab")
         val ACTIVE_EXPERIENCE = stringPreferencesKey("active_experience")
-        val ENRICHED_V2_TITLES = stringSetPreferencesKey("enriched_v4_title_keys")
+        val ENRICHED_V2_TITLES = stringSetPreferencesKey("enriched_v6_title_keys")
         val VIDEO_AUTOPLAY_NEXT = booleanPreferencesKey("video_autoplay_next")
         val VIDEO_DEFAULT_QUALITY = stringPreferencesKey("video_default_quality")
         val VIDEO_PREFERRED_AUDIO_LANG = stringPreferencesKey("video_preferred_audio_lang")
