@@ -72,12 +72,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -636,6 +638,7 @@ internal fun ReadingPosterCard(
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(0.8.dp, coverOutline, AbsoluteSmoothCornerShape(16.dp, 60))
         ) {
+            val hasProgress = series.readChaptersCount in 1 until series.totalChaptersCount
             if (!posterUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(posterUrl).crossfade(true).build(),
@@ -643,15 +646,55 @@ internal fun ReadingPosterCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.48f to Color.Black.copy(alpha = 0.56f),
+                                1.0f to Color.Black.copy(alpha = 0.90f)
+                            )
+                        )
+                )
+                Text(
+                    text = series.entity.title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 16.sp,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            bottom = if (hasProgress) 16.dp else 9.dp
+                        )
+                )
             } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
                     Text(
                         text = series.entity.title,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(10.dp)
+                        modifier = Modifier.padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            bottom = if (hasProgress) 16.dp else 10.dp
+                        )
                     )
                 }
             }
@@ -691,7 +734,7 @@ internal fun ReadingPosterCard(
                 }
             }
 
-            if (series.readChaptersCount in 1 until series.totalChaptersCount) {
+            if (hasProgress) {
                 val frac = (series.readChaptersCount.toFloat() / series.totalChaptersCount.coerceAtLeast(1).toFloat()).coerceIn(0.03f, 1f)
                 LinearProgressIndicator(
                     progress = { frac },
@@ -707,27 +750,17 @@ internal fun ReadingPosterCard(
             }
         }
 
-        Text(
-            text = series.entity.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
         val subLine = buildList {
             series.entity.releaseYear?.let { add(it.toString()) }
             series.entity.rating?.let { add("★ %.1f".format(Locale.US, it)) }
         }.joinToString(" · ")
-        if (subLine.isNotEmpty()) {
-            Text(
-                text = subLine,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = subLine.ifEmpty { " " },
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
