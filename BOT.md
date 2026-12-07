@@ -6,7 +6,7 @@ MultiBox supports connecting to **any self-hosted or custom Telegram bot** that 
 
 ## 1. Purpose & Design Principles
 
-- **Access control:** Maintain an allowlist of authorized Telegram user IDs / usernames and one or more admins.
+- **Access control:** Require `ADMIN_ID` at startup and maintain an allowlist of authorized Telegram user IDs / usernames and admins.
 - **Channel registry:** Map negative private channel IDs (`-100...`) to MultiBox channel purposes (`music`, `video`, `audio`, `subtitle`, etc.).
 - **Zero-clutter ephemeral invites:** Issue short-lived join-request invite links (`creates_join_request: true`, e.g. 5-minute TTL), auto-approve matching `chat_join_request` updates, revoke links immediately after use, and scrub invite DMs.
 - **Channel permissions:** Promote the bot as an administrator with **"Invite Users via Link"** permission in each registered private channel.
@@ -36,7 +36,7 @@ MULTIBOX_CONFIG:{"channels":[{"id":-1001234567890,"purpose":"video","title":"Mov
   4. Mutes joined channels permanently and adds the bot + channels into a Telegram **`Multibox`** chat folder.
 
 ### Unauthorized
-Replies containing `"access denied"` or `"no admin is set yet"` (case-insensitive) trigger MultiBox's unauthorized state, showing the user's Telegram numeric ID and username so an admin can grant access.
+Replies containing `"access denied"` (case-insensitive) trigger MultiBox's unauthorized state, showing the user's Telegram numeric ID and username so an admin can grant access.
 
 ### Empty Channels
 Replies containing `"no channels are registered"` or `"not configured any media channels"` (case-insensitive) notify the user that the admin has not added any channels yet.
@@ -59,8 +59,7 @@ Replies containing `"no channels are registered"` or `"not configured any media 
 
 | Command | Expected Behavior |
 | --- | --- |
-| `/claimadmin` | Claims initial admin ownership **only when no admin exists yet**; reject subsequent callers. |
-| `/allow <user_id\|@username> [admin]` | Authorize a user by numeric ID or `@username` (resolving pending username on first DM if needed), optionally with `admin` role. |
+| `/allow <user_id\|@username> [admin]` | Authorize a user by numeric ID or `@username` (resolving pending username on first DM if needed), optionally with `admin` role. Requires `ADMIN_ID` configured on the bot. |
 | `/revoke <user_id\|@username>` | Revoke user access (and optionally revoke pending links / remove channel membership). |
 | `/users` | List active authorized users and admins. |
 | `/addchannel <chat_id> <purpose> [title]` | Verify the bot is a channel admin with invite-link rights, save/update `(chat_id, purpose, title)`, and notify active users with refreshed `MULTIBOX_CONFIG:` if desired. **Convenience form:** allow forwarding any channel message with caption `/addchannel <purpose>` so `<chat_id>` and `<title>` come from `forward_origin.chat` / `forward_from_chat`. |
