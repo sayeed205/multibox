@@ -27,21 +27,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SortByAlpha
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
@@ -53,15 +52,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.preferences.AppExperience
+import com.hitarashi.multibox.data.video.MediaTitleWithStreams
+import com.hitarashi.multibox.presentation.components.CatalogSortBottomSheet
+import com.hitarashi.multibox.presentation.components.CatalogSortOptionSpec
+import com.hitarashi.multibox.presentation.components.CatalogSortSplitButton
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
 import java.io.File
+import java.util.Locale
 
 private enum class EpisodicLibraryFilter(val label: String) {
     ALL("All"),
@@ -73,12 +78,48 @@ private enum class EpisodicLibraryFilter(val label: String) {
     DOWNLOADS("Downloaded")
 }
 
-private enum class EpisodicSortOption(val label: String) {
-    ADDED("Recently Added"),
-    TITLE("Title (A-Z)"),
-    YEAR("Release Year"),
-    RATING("Rating")
+private enum class EpisodicSortOption(
+    val label: String,
+    val shortLabel: String,
+    val icon: ImageVector,
+    val ascendingHint: String,
+    val descendingHint: String,
+    val defaultDescending: Boolean
+) {
+    ADDED("Recently Added", "Recent", Icons.Rounded.Schedule, "Oldest added first", "Newest added first", true),
+    TITLE("Title", "Title", Icons.Rounded.SortByAlpha, "A to Z", "Z to A", false),
+    YEAR("Release Year", "Year", Icons.Rounded.CalendarToday, "Oldest year first", "Newest year first", true),
+    RATING("Rating", "Rating", Icons.Rounded.StarOutline, "Lowest rated first", "Highest rated first", true);
+
+    fun toSpec(): CatalogSortOptionSpec = CatalogSortOptionSpec(
+        key = name,
+        label = label,
+        shortLabel = shortLabel,
+        icon = icon,
+        ascendingHint = ascendingHint,
+        descendingHint = descendingHint,
+        defaultDescending = defaultDescending
+    )
 }
+
+private fun sortEpisodicTitles(
+    items: List<MediaTitleWithStreams>,
+    option: EpisodicSortOption,
+    descending: Boolean
+): List<MediaTitleWithStreams> {
+    val comparator = when (option) {
+        EpisodicSortOption.ADDED -> compareBy<MediaTitleWithStreams> { it.title.updatedAt }
+            .thenBy { it.title.title.lowercase(Locale.ROOT) }
+        EpisodicSortOption.TITLE -> compareBy<MediaTitleWithStreams> { it.title.title.lowercase(Locale.ROOT) }
+        EpisodicSortOption.YEAR -> compareBy<MediaTitleWithStreams> { it.title.releaseYear ?: 0 }
+            .thenBy { it.title.title.lowercase(Locale.ROOT) }
+        EpisodicSortOption.RATING -> compareBy<MediaTitleWithStreams> { it.title.rating ?: 0f }
+            .thenBy { it.title.title.lowercase(Locale.ROOT) }
+    }
+    return if (descending) items.sortedWith(comparator.reversed()) else items.sortedWith(comparator)
+}
+
+private val EpisodicSortSpecs = EpisodicSortOption.entries.map { it.toSpec() }
 
 @Composable
 fun WatchLibraryScreen(
@@ -89,7 +130,8 @@ fun WatchLibraryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(EpisodicLibraryFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(EpisodicSortOption.ADDED) }
-    var showSortDialog by remember { mutableStateOf(false) }
+    var sortDescending by rememberSaveable { mutableStateOf(EpisodicSortOption.ADDED.defaultDescending) }
+    var showSortSheet by remember { mutableStateOf(false) }
 
     val spaceLabel = when (uiState.activeExperience) {
         AppExperience.ANIME -> "Anime"
@@ -98,7 +140,7 @@ fun WatchLibraryScreen(
     }
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 
-    val filteredAndSorted = remember(uiState.spaceTitles, filter, sort) {
+    val filteredAndSorted = remember(uiState.spaceTitles, filter, sort, sortDescending) {
         val base = when (filter) {
             EpisodicLibraryFilter.ALL -> uiState.spaceTitles
             EpisodicLibraryFilter.WATCHLIST -> uiState.spaceTitles.filter { it.title.isWatchlist }
@@ -122,12 +164,7 @@ fun WatchLibraryScreen(
                 }
             }
         }
-        when (sort) {
-            EpisodicSortOption.ADDED -> base.sortedByDescending { it.title.updatedAt }
-            EpisodicSortOption.TITLE -> base.sortedBy { it.title.title.lowercase() }
-            EpisodicSortOption.YEAR -> base.sortedByDescending { it.title.releaseYear ?: 0 }
-            EpisodicSortOption.RATING -> base.sortedByDescending { it.title.rating ?: 0f }
-        }
+        sortEpisodicTitles(base, sort, sortDescending)
     }
 
     ExpressivePullToRefreshBox(
@@ -149,21 +186,37 @@ fun WatchLibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = spaceLabel,
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Surface(
-                onClick = { showSortDialog = true },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(44.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.SortByAlpha, contentDescription = "Sort library")
+                Text(
+                    text = spaceLabel,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                if (filteredAndSorted.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "${filteredAndSorted.size}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
+            CatalogSortSplitButton(
+                selectedOption = sort.toSpec(),
+                descending = sortDescending,
+                sheetExpanded = showSortSheet,
+                onToggleDirection = { sortDescending = !sortDescending },
+                onOpenOptions = { showSortSheet = true }
+            )
         }
 
         val entries = EpisodicLibraryFilter.entries
@@ -248,14 +301,17 @@ fun WatchLibraryScreen(
         }
     }
 
-    if (showSortDialog) {
-        SortDialog(
-            currentSort = sort,
-            onSelect = {
-                sort = it
-                showSortDialog = false
+    if (showSortSheet) {
+        CatalogSortBottomSheet(
+            options = EpisodicSortSpecs,
+            selectedKey = sort.name,
+            descending = sortDescending,
+            onSelect = { key, nextDesc ->
+                sort = EpisodicSortOption.valueOf(key)
+                sortDescending = nextDesc
             },
-            onDismiss = { showSortDialog = false }
+            onDirectionChange = { sortDescending = it },
+            onDismiss = { showSortSheet = false }
         )
     }
 }
@@ -271,7 +327,8 @@ fun WatchCollectionScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var sortOption by rememberSaveable { mutableStateOf(EpisodicSortOption.ADDED) }
-    var showSortDialog by remember { mutableStateOf(false) }
+    var sortDescending by rememberSaveable { mutableStateOf(EpisodicSortOption.ADDED.defaultDescending) }
+    var showSortSheet by remember { mutableStateOf(false) }
 
     val baseItems = remember(uiState.spaceTitles, collectionKind, collectionValue) {
         when (collectionKind) {
@@ -284,13 +341,8 @@ fun WatchCollectionScreen(
         }
     }
 
-    val sortedItems = remember(baseItems, sortOption) {
-        when (sortOption) {
-            EpisodicSortOption.ADDED -> baseItems.sortedByDescending { it.title.updatedAt }
-            EpisodicSortOption.TITLE -> baseItems.sortedBy { it.title.title.lowercase() }
-            EpisodicSortOption.YEAR -> baseItems.sortedByDescending { it.title.releaseYear ?: 0 }
-            EpisodicSortOption.RATING -> baseItems.sortedByDescending { it.title.rating ?: 0f }
-        }
+    val sortedItems = remember(baseItems, sortOption, sortDescending) {
+        sortEpisodicTitles(baseItems, sortOption, sortDescending)
     }
 
     ExpressivePullToRefreshBox(
@@ -315,9 +367,15 @@ fun WatchCollectionScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showSortDialog = true }) {
-                            Icon(Icons.Rounded.SortByAlpha, contentDescription = "Sort")
-                        }
+                        CatalogSortSplitButton(
+                            selectedOption = sortOption.toSpec(),
+                            descending = sortDescending,
+                            sheetExpanded = showSortSheet,
+                            onToggleDirection = { sortDescending = !sortDescending },
+                            onOpenOptions = { showSortSheet = true },
+                            compact = true,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
                     }
                 )
             }
@@ -344,48 +402,17 @@ fun WatchCollectionScreen(
         }
     }
 
-    if (showSortDialog) {
-        SortDialog(
-            currentSort = sortOption,
-            onSelect = {
-                sortOption = it
-                showSortDialog = false
+    if (showSortSheet) {
+        CatalogSortBottomSheet(
+            options = EpisodicSortSpecs,
+            selectedKey = sortOption.name,
+            descending = sortDescending,
+            onSelect = { key, nextDesc ->
+                sortOption = EpisodicSortOption.valueOf(key)
+                sortDescending = nextDesc
             },
-            onDismiss = { showSortDialog = false }
+            onDirectionChange = { sortDescending = it },
+            onDismiss = { showSortSheet = false }
         )
     }
-}
-
-@Composable
-private fun SortDialog(
-    currentSort: EpisodicSortOption,
-    onSelect: (EpisodicSortOption) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Sort By") },
-        text = {
-            Column {
-                EpisodicSortOption.entries.forEach { opt ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(opt) }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        RadioButton(
-                            selected = currentSort == opt,
-                            onClick = { onSelect(opt) }
-                        )
-                        Text(text = opt.label)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        }
-    )
 }

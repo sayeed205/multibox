@@ -21,11 +21,12 @@ import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,7 +43,7 @@ import com.hitarashi.multibox.presentation.components.subcomps.TightWrapText
 import com.hitarashi.multibox.presentation.viewmodel.SortOption
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GenreSortBottomSheet(
     onDismiss: () -> Unit,
@@ -122,74 +123,54 @@ fun GenreSortBottomSheet(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SortOptionCard(
-                    text = stringResource(R.string.presentation_batch_g_genre_sort_artist),
-                    icon = Icons.Rounded.Person,
-                    isSelected = currentSort == SortOption.ARTIST,
-                    onClick = { onSortSelected(SortOption.ARTIST) }
-                )
-                SortOptionCard(
-                    text = stringResource(R.string.presentation_batch_g_genre_sort_album),
-                    icon = Icons.Rounded.Album,
-                    isSelected = currentSort == SortOption.ALBUM,
-                    onClick = { onSortSelected(SortOption.ALBUM) }
-                )
-                SortOptionCard(
-                    text = stringResource(R.string.presentation_batch_g_genre_sort_title_opt),
-                    icon = Icons.Rounded.SortByAlpha,
-                    isSelected = currentSort == SortOption.TITLE,
-                    onClick = { onSortSelected(SortOption.TITLE) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun SortOptionCard(
-    text: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-
-    Surface(
-        onClick = onClick,
-        color = containerColor,
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
-        modifier = Modifier.fillMaxWidth().height(64.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp)
+            val items = listOf(
+                Triple(SortOption.ARTIST, stringResource(R.string.presentation_batch_g_genre_sort_artist), Icons.Rounded.Person),
+                Triple(SortOption.ALBUM, stringResource(R.string.presentation_batch_g_genre_sort_album), Icons.Rounded.Album),
+                Triple(SortOption.TITLE, stringResource(R.string.presentation_batch_g_genre_sort_title_opt), Icons.Rounded.SortByAlpha)
             )
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                modifier = Modifier.weight(1f)
-            )
-            
-            if (isSelected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
-                    tint = contentColor
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                items.forEachIndexed { index, (option, label, icon) ->
+                    val isSelected = currentSort == option
+                    SegmentedListItem(
+                        selected = isSelected,
+                        onClick = { onSortSelected(option) },
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = items.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            leadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedLeadingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        trailingContent = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            null
+                        }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }

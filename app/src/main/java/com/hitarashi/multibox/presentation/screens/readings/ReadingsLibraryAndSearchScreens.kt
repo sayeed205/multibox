@@ -41,9 +41,17 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.hitarashi.multibox.presentation.components.CatalogSortBottomSheet
+import com.hitarashi.multibox.presentation.components.CatalogSortOptionSpec
+import com.hitarashi.multibox.presentation.components.CatalogSortSplitButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
@@ -113,6 +121,32 @@ private enum class ReadingLibraryFilter(val label: String) {
     DOWNLOADED("Offline")
 }
 
+private enum class ReadingLibrarySortOption(
+    val label: String,
+    val shortLabel: String,
+    val icon: ImageVector,
+    val ascendingHint: String,
+    val descendingHint: String,
+    val defaultDescending: Boolean
+) {
+    UPDATED("Recently Updated", "Recent", Icons.Rounded.Schedule, "Oldest updated first", "Latest updated first", true),
+    TITLE("Title", "Title", Icons.Rounded.SortByAlpha, "A to Z", "Z to A", false),
+    CHAPTERS("Chapters", "Chapters", Icons.Rounded.FormatListNumbered, "Fewest chapters first", "Most chapters first", true),
+    RATING("Rating", "Rating", Icons.Rounded.StarOutline, "Lowest rated first", "Highest rated first", true);
+
+    fun toSpec(): CatalogSortOptionSpec = CatalogSortOptionSpec(
+        key = name,
+        label = label,
+        shortLabel = shortLabel,
+        icon = icon,
+        ascendingHint = ascendingHint,
+        descendingHint = descendingHint,
+        defaultDescending = defaultDescending
+    )
+}
+
+private val ReadingSortSpecs = ReadingLibrarySortOption.entries.map { it.toSpec() }
+
 @Composable
 fun ReadingsLibraryScreen(
     paddingValuesParent: PaddingValues,
@@ -124,6 +158,9 @@ fun ReadingsLibraryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var activeFilter by rememberSaveable { mutableStateOf(ReadingLibraryFilter.ALL) }
+    var sortOption by rememberSaveable { mutableStateOf(ReadingLibrarySortOption.UPDATED) }
+    var sortDescending by rememberSaveable { mutableStateOf(ReadingLibrarySortOption.UPDATED.defaultDescending) }
+    var showSortSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage
@@ -135,7 +172,7 @@ fun ReadingsLibraryScreen(
 
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 
-    val filtered = remember(uiState.allSeries, activeFilter) {
+    val filtered = remember(uiState.allSeries, activeFilter, sortOption, sortDescending) {
         val base = when (activeFilter) {
             ReadingLibraryFilter.ALL -> uiState.allSeries
             ReadingLibraryFilter.IN_LIBRARY -> uiState.allSeries.filter { it.entity.isInLibrary }
@@ -147,7 +184,16 @@ fun ReadingsLibraryScreen(
             }
             ReadingLibraryFilter.DOWNLOADED -> uiState.allSeries.filter { it.downloadedCount > 0 }
         }
-        base.sortedByDescending { it.entity.updatedAt }
+        val comparator = when (sortOption) {
+            ReadingLibrarySortOption.UPDATED -> compareBy<ReadingSeriesUiModel> { it.entity.updatedAt }
+                .thenBy { it.entity.title.lowercase(Locale.ROOT) }
+            ReadingLibrarySortOption.TITLE -> compareBy<ReadingSeriesUiModel> { it.entity.title.lowercase(Locale.ROOT) }
+            ReadingLibrarySortOption.CHAPTERS -> compareBy<ReadingSeriesUiModel> { it.totalChaptersCount }
+                .thenBy { it.entity.title.lowercase(Locale.ROOT) }
+            ReadingLibrarySortOption.RATING -> compareBy<ReadingSeriesUiModel> { it.entity.rating ?: 0f }
+                .thenBy { it.entity.title.lowercase(Locale.ROOT) }
+        }
+        if (sortDescending) base.sortedWith(comparator.reversed()) else base.sortedWith(comparator)
     }
 
     Scaffold(
@@ -198,6 +244,13 @@ fun ReadingsLibraryScreen(
                             }
                         }
                     }
+                    CatalogSortSplitButton(
+                        selectedOption = sortOption.toSpec(),
+                        descending = sortDescending,
+                        sheetExpanded = showSortSheet,
+                        onToggleDirection = { sortDescending = !sortDescending },
+                        onOpenOptions = { showSortSheet = true }
+                    )
                 }
 
                 val entries = ReadingLibraryFilter.entries
@@ -313,6 +366,20 @@ fun ReadingsLibraryScreen(
                 }
             }
         }
+    }
+
+    if (showSortSheet) {
+        CatalogSortBottomSheet(
+            options = ReadingSortSpecs,
+            selectedKey = sortOption.name,
+            descending = sortDescending,
+            onSelect = { key, nextDesc ->
+                sortOption = ReadingLibrarySortOption.valueOf(key)
+                sortDescending = nextDesc
+            },
+            onDirectionChange = { sortDescending = it },
+            onDismiss = { showSortSheet = false }
+        )
     }
 }
 

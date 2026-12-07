@@ -25,23 +25,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +58,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,7 +80,7 @@ import kotlinx.collections.immutable.persistentListOf
  * the sheet shows, labelled [primaryTargetLabel] and [secondaryTargetLabel]; it opens on the
  * secondary set when [initiallyShowSecondary] is true.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LibrarySortBottomSheet(
     title: String,
@@ -296,62 +298,44 @@ private fun LibrarySheetSortSection(
         }
 
         Column(
-            modifier = Modifier
-                .clip(
-                    shape = RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = 20.dp,
-                        bottomStart = 20.dp,
-                        bottomEnd = 20.dp
-                    )
-                ),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
         ) {
-            methodOptions.forEach { option ->
+            methodOptions.forEachIndexed { index, option ->
                 val isSelected = resolvedSelectedOption?.methodKey == option.methodKey
-                val containerColor = remember(isSelected) {
-                    if (isSelected) selectedColor else unselectedColor
-                }
 
-                Surface(
-                    color = containerColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 0.dp)
-                        .clip(
-                            shape = RoundedCornerShape(
-                                topStart = 8.dp,
-                                topEnd = 8.dp,
-                                bottomStart = 8.dp,
-                                bottomEnd = 8.dp
+                SegmentedListItem(
+                    selected = isSelected,
+                    onClick = {
+                        onOptionSelected(option.resolveForDirection(selectedDirection))
+                    },
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = methodOptions.size),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = unselectedColor,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        selectedContainerColor = selectedColor,
+                        selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedTrailingContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    trailingContent = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
-                        )
-                        .selectable(
-                            selected = isSelected,
-                            onClick = {
-                                onOptionSelected(option.resolveForDirection(selectedDirection))
-                            },
-                            role = Role.RadioButton
-                        )
-                        .semantics { this.selected = isSelected }
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { role = Role.RadioButton }
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(option.methodLabelRes),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
-                        )
-                    }
+                    Text(
+                        text = stringResource(option.methodLabelRes),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                    )
                 }
             }
         }
@@ -367,33 +351,49 @@ private fun LibrarySheetSortTargetSwitcher(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
-        ToggleSegmentButton(
-            modifier = Modifier.weight(1f),
-            active = !secondarySelected,
-            activeColor = MaterialTheme.colorScheme.primary,
-            inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
-            activeContentColor = MaterialTheme.colorScheme.onPrimary,
-            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            activeCornerRadius = 32.dp,
-            onClick = { onSecondarySelectedChange(false) },
-            text = primaryLabel
-        )
-        ToggleSegmentButton(
-            modifier = Modifier.weight(1f),
-            active = secondarySelected,
-            activeColor = MaterialTheme.colorScheme.primary,
-            inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
-            activeContentColor = MaterialTheme.colorScheme.onPrimary,
-            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            activeCornerRadius = 32.dp,
-            onClick = { onSecondarySelectedChange(true) },
-            text = secondaryLabel
-        )
+        ToggleButton(
+            checked = !secondarySelected,
+            onCheckedChange = { onSecondarySelectedChange(false) },
+            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+            colors = ToggleButtonDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+        ) {
+            Text(
+                text = primaryLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (!secondarySelected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
+        ToggleButton(
+            checked = secondarySelected,
+            onCheckedChange = { onSecondarySelectedChange(true) },
+            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+            colors = ToggleButtonDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+        ) {
+            Text(
+                text = secondaryLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (secondarySelected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
     }
 }
 
