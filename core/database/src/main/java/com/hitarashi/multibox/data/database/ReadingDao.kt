@@ -24,6 +24,9 @@ interface ReadingDao {
     @Query("SELECT * FROM reading_series WHERE series_key = :seriesKey LIMIT 1")
     suspend fun getSeries(seriesKey: String): ReadingSeriesEntity?
 
+    @Query("SELECT * FROM reading_series WHERE metadata_fetched_at = 0 OR cover_url IS NULL OR cover_url = '' ORDER BY updated_at DESC")
+    suspend fun getSeriesPendingMetadata(): List<ReadingSeriesEntity>
+
     @Query("SELECT * FROM reading_series WHERE series_key IN (:seriesKeys)")
     suspend fun getSeriesByKeys(seriesKeys: List<String>): List<ReadingSeriesEntity>
 
@@ -32,6 +35,9 @@ interface ReadingDao {
 
     @Query("SELECT * FROM reading_chapters WHERE telegram_chat_id = :chatId")
     suspend fun getChaptersForChat(chatId: Long): List<ReadingChapterEntity>
+
+    @Query("SELECT telegram_message_id FROM reading_chapters WHERE telegram_chat_id = :chatId")
+    suspend fun getMessageIdsForChat(chatId: Long): List<Long>
 
     @Query("SELECT * FROM reading_chapters WHERE series_key IN (:seriesKeys)")
     suspend fun getChaptersForSeries(seriesKeys: List<String>): List<ReadingChapterEntity>
@@ -90,6 +96,32 @@ interface ReadingDao {
     @Query("DELETE FROM reading_chapters")
     suspend fun deleteAllChapters()
 
+    @Query("DELETE FROM reading_chapters WHERE local_path IS NULL OR local_path = ''")
+    suspend fun deleteRemoteOnlyChapters()
+
     @Query("DELETE FROM reading_series WHERE series_key NOT IN (SELECT DISTINCT series_key FROM reading_chapters)")
     suspend fun deleteOrphanSeries()
+
+    @Transaction
+    suspend fun reconcileFullSync(activeChatIds: List<Long>) {
+        if (activeChatIds.isEmpty()) {
+            deleteRemoteOnlyChapters()
+        } else {
+            deleteChaptersNotInChats(activeChatIds)
+        }
+        deleteOrphanSeries()
+    }
+
+    @Transaction
+    suspend fun deleteChaptersByMessagesAndPrune(chatId: Long, messageIds: List<Long>) {
+        if (messageIds.isEmpty()) return
+        messageIds.chunked(900).forEach { chunk -> deleteChaptersByMessages(chatId, chunk) }
+        deleteOrphanSeries()
+    }
+
+    @Transaction
+    suspend fun clearRemoteIndex() {
+        deleteRemoteOnlyChapters()
+        deleteOrphanSeries()
+    }
 }

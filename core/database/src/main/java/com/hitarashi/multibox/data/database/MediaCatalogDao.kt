@@ -14,6 +14,19 @@ interface MediaCatalogDao {
     suspend fun upsertTitles(titles: List<MediaTitleEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTitleTokens(tokens: List<MediaTitleTokenEntity>)
+
+    @Transaction
+    suspend fun upsertTitlesWithTokens(titles: List<MediaTitleEntity>) {
+        if (titles.isEmpty()) return
+        upsertTitles(titles)
+        val tokens = titles.flatMap { it.toTokenEntities() }
+        if (tokens.isNotEmpty()) {
+            tokens.chunked(900).forEach { chunk -> upsertTitleTokens(chunk) }
+        }
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEpisodes(episodes: List<MediaEpisodeEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -52,11 +65,36 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_episodes WHERE title_key = :titleKey ORDER BY is_extra ASC, season_number ASC, episode_number ASC, episode_title ASC")
     suspend fun getEpisodesForTitle(titleKey: String): List<MediaEpisodeEntity>
 
+    @Query("SELECT * FROM media_episodes WHERE title_key IN (:titleKeys) ORDER BY is_extra ASC, season_number ASC, episode_number ASC, episode_title ASC")
+    suspend fun getEpisodesForTitles(titleKeys: List<String>): List<MediaEpisodeEntity>
+
+    @Query(
+        """
+        SELECT mt.* FROM media_titles mt
+        INNER JOIN media_title_tokens mtt ON mt.title_key = mtt.title_key
+        WHERE mtt.token IN (:tokens)
+        LIMIT 1
+        """
+    )
+    suspend fun findTitleByAnyToken(tokens: List<String>): MediaTitleEntity?
+
+    @Query(
+        """
+        SELECT DISTINCT mt.* FROM media_titles mt
+        INNER JOIN media_title_tokens mtt ON mt.title_key = mtt.title_key
+        WHERE mtt.token IN (:tokens)
+        """
+    )
+    suspend fun findTitlesByTokens(tokens: List<String>): List<MediaTitleEntity>
+
     @Query("SELECT * FROM media_episodes WHERE episode_key = :episodeKey LIMIT 1")
     suspend fun getEpisodeByKey(episodeKey: String): MediaEpisodeEntity?
 
     @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId ORDER BY telegram_message_id DESC")
     suspend fun getStreamsForChat(chatId: Long): List<TelegramMediaStreamEntity>
+
+    @Query("SELECT telegram_message_id FROM telegram_media_streams WHERE telegram_chat_id = :chatId")
+    suspend fun getMessageIdsForChat(chatId: Long): List<Long>
 
     @Query("SELECT * FROM telegram_media_streams WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
     suspend fun getStreamsByMessages(chatId: Long, messageIds: List<Long>): List<TelegramMediaStreamEntity>
@@ -104,6 +142,40 @@ interface MediaCatalogDao {
 
     @Query("DELETE FROM telegram_media_streams WHERE kind = 'video' AND quality_label LIKE '%MJPEG%'")
     suspend fun deleteImageVideoStreams()
+
+    @Query("DELETE FROM telegram_media_streams WHERE local_path IS NULL OR local_path = ''")
+    suspend fun deleteRemoteOnlyStreams()
+
+    @Transaction
+    suspend fun pruneInvalidAndOrphanRecords(activeChatIds: List<Long>) {
+        if (activeChatIds.isEmpty()) {
+            deleteRemoteOnlyStreams()
+        } else {
+            deleteStreamsNotInChats(activeChatIds)
+        }
+        deleteFontStreams()
+        deleteImageVideoStreams()
+        deleteOrphanEpisodes()
+        deleteOrphanTitles()
+        deleteOrphanCreditsCache()
+    }
+
+    @Transaction
+    suspend fun deleteStreamsByMessagesAndPrune(chatId: Long, messageIds: List<Long>) {
+        if (messageIds.isEmpty()) return
+        messageIds.chunked(900).forEach { chunk -> deleteStreamsByMessages(chatId, chunk) }
+        deleteOrphanEpisodes()
+        deleteOrphanTitles()
+        deleteOrphanCreditsCache()
+    }
+
+    @Transaction
+    suspend fun clearRemoteIndex() {
+        deleteRemoteOnlyStreams()
+        deleteOrphanEpisodes()
+        deleteOrphanTitles()
+        deleteOrphanCreditsCache()
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingScrobble(item: PendingMediaScrobbleEntity): Long

@@ -16,6 +16,7 @@ import com.hitarashi.multibox.data.database.MediaCatalogDao
 import com.hitarashi.multibox.data.database.MultiboxDatabase
 import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.SearchHistoryDao
+import com.hitarashi.multibox.data.database.TelegramChannelSyncDao
 import com.hitarashi.multibox.data.database.TransitionDao
 import com.hitarashi.multibox.data.database.ReadingDao
 import dagger.Module
@@ -111,4 +112,9 @@ object DatabaseModule {
     @Provides
     fun provideReadingDao(database: MultiboxDatabase): ReadingDao =
         database.readingDao()
+
+    @Singleton
+    @Provides
+    fun provideTelegramChannelSyncDao(database: MultiboxDatabase): TelegramChannelSyncDao =
+        database.telegramChannelSyncDao()
 }

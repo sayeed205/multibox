@@ -3,6 +3,7 @@ package com.hitarashi.multibox.data.database
 import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
@@ -65,8 +66,12 @@ data class MediaTitleEntity(
     val malId: String? = null,
     @ColumnInfo(name = "tvdb_id")
     val tvdbId: String? = null,
-    @ColumnInfo(name = "lookup_tokens_csv")
-    val lookupTokensCsv: String = "",
+    @ColumnInfo(name = "kitsu_id")
+    val kitsuId: String? = null,
+    @ColumnInfo(name = "shikimori_id")
+    val shikimoriId: String? = null,
+    @ColumnInfo(name = "bangumi_id")
+    val bangumiId: String? = null,
     @ColumnInfo(name = "is_favorite", defaultValue = "0")
     val isFavorite: Boolean = false,
     @ColumnInfo(name = "is_watchlist", defaultValue = "0")
@@ -75,6 +80,29 @@ data class MediaTitleEntity(
     val metadataFetchedAt: Long = 0L,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "media_title_tokens",
+    primaryKeys = ["title_key", "token"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MediaTitleEntity::class,
+            parentColumns = ["title_key"],
+            childColumns = ["title_key"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["token"]),
+        Index(value = ["title_key"])
+    ]
+)
+data class MediaTitleTokenEntity(
+    @ColumnInfo(name = "title_key")
+    val titleKey: String,
+    @ColumnInfo(name = "token")
+    val token: String
 )
 
 @Entity(

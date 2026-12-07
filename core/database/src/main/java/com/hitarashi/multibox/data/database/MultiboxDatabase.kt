@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.data.database
 
-import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -25,6 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppleTrackEntity::class,
         TelegramTrackVariantEntity::class,
         MediaTitleEntity::class,
+        MediaTitleTokenEntity::class,
         MediaEpisodeEntity::class,
         TelegramMediaStreamEntity::class,
         MediaWatchProgressEntity::class,
@@ -35,23 +35,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PersonProfileCacheEntity::class,
         ReadingSeriesEntity::class,
         ReadingChapterEntity::class,
-        ReadingProgressEntity::class
+        ReadingProgressEntity::class,
+        TelegramChannelSyncStateEntity::class
     ],
-    version = 12,
-    exportSchema = true,
-    autoMigrations = [
-        AutoMigration(from = 1, to = 2),
-        AutoMigration(from = 2, to = 3),
-        AutoMigration(from = 3, to = 4),
-        AutoMigration(from = 4, to = 5),
-        AutoMigration(from = 5, to = 6),
-        AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8),
-        AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 9, to = 10),
-        AutoMigration(from = 10, to = 11),
-        AutoMigration(from = 11, to = 12)
-    ]
+    version = 1,
+    exportSchema = true
 )
 abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun albumArtThemeDao(): AlbumArtThemeDao
@@ -67,6 +55,7 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun appleCatalogDao(): AppleCatalogDao
     abstract fun mediaCatalogDao(): MediaCatalogDao
     abstract fun readingDao(): ReadingDao
+    abstract fun telegramChannelSyncDao(): TelegramChannelSyncDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

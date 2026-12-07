@@ -81,6 +81,22 @@ interface AppleCatalogDao {
     @Query("DELETE FROM telegram_track_variants WHERE telegram_chat_id = :chatId")
     suspend fun deleteVariantsForChat(chatId: Long)
 
+    @Query("DELETE FROM telegram_track_variants WHERE local_path IS NULL OR local_path = ''")
+    suspend fun deleteRemoteOnlyVariants()
+
+    @Transaction
+    suspend fun deleteVariantsByMessagesAndPrune(chatId: Long, messageIds: List<Long>) {
+        if (messageIds.isEmpty()) return
+        messageIds.chunked(900).forEach { chunk -> deleteVariantsByMessages(chatId, chunk) }
+        deleteOrphanAppleTracks()
+    }
+
+    @Transaction
+    suspend fun clearRemoteIndex() {
+        deleteRemoteOnlyVariants()
+        deleteOrphanAppleTracks()
+    }
+
     @Query(
         """
         SELECT t.* FROM apple_tracks t
