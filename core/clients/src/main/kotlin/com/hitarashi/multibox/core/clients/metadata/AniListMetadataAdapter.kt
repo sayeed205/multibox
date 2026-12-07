@@ -16,6 +16,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMerger
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.ReadingDirection
 import com.hitarashi.multibox.core.model.media.ReadingMediaType
@@ -100,7 +101,7 @@ class AniListMetadataAdapter internal constructor(
         val parsed = parseMediaObject(root, ids) ?: return null
         val extraSeasons = collectSequelTvSeasons(root, parsed.seasons)
         return parsed.copy(
-            seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+            seasons = MediaSeasonMerger.merge(
                 listOf(parsed.seasons, extraSeasons)
             )
         )

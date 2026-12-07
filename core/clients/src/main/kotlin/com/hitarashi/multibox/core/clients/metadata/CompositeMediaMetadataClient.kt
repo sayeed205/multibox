@@ -8,6 +8,7 @@ import com.hitarashi.multibox.core.clients.tracker.MdblistClientAdapter
 import com.hitarashi.multibox.core.clients.tracker.SimklClientAdapter
 import com.hitarashi.multibox.core.model.media.MediaExpectedEpisode
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
+import com.hitarashi.multibox.core.model.media.MediaSeasonMerger
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import java.time.LocalDate
@@ -43,12 +44,12 @@ class CompositeMediaMetadataClient @Inject constructor(
             } ?: return@runCatching null
 
             val effectiveIds = MediaExternalIds(
-                tmdb = primary.tmdbId ?: ids.tmdb,
-                imdb = primary.imdbId ?: ids.imdb,
-                anilist = primary.anilistId ?: ids.anilist,
-                mal = primary.malId ?: ids.mal,
-                tvdb = primary.tvdbId ?: ids.tvdb
-            )
+                tmdb = primary.tmdbId,
+                imdb = primary.imdbId,
+                anilist = primary.anilistId,
+                mal = primary.malId,
+                tvdb = primary.tvdbId
+            ).mergeWith(ids)
 
             val (traktSupplement, webSupplement) = coroutineScope {
                 val traktDef = async {
@@ -71,13 +72,13 @@ class CompositeMediaMetadataClient @Inject constructor(
                 traktDef.await() to webDef.await()
             }
 
-            val enrichedIds = MediaExternalIds(
-                tmdb = effectiveIds.tmdb ?: traktSupplement?.tmdbId ?: webSupplement?.resolvedIds?.tmdb,
-                imdb = effectiveIds.imdb ?: traktSupplement?.imdbId ?: webSupplement?.resolvedIds?.imdb,
-                anilist = effectiveIds.anilist ?: webSupplement?.resolvedIds?.anilist,
-                mal = effectiveIds.mal ?: webSupplement?.resolvedIds?.mal,
-                tvdb = effectiveIds.tvdb ?: traktSupplement?.tvdbId ?: webSupplement?.resolvedIds?.tvdb
-            )
+            val enrichedIds = effectiveIds
+                .mergeWith(
+                    traktSupplement?.let {
+                        MediaExternalIds(tmdb = it.tmdbId, imdb = it.imdbId, tvdb = it.tvdbId)
+                    }
+                )
+                .mergeWith(webSupplement?.resolvedIds)
             val bridgedTvdb = enrichedIds.tvdb?.takeIf { it.isNotBlank() }
             val discoveredSkyhook = if (
                 type == VideoMediaType.ANIME &&
@@ -119,7 +120,7 @@ class CompositeMediaMetadataClient @Inject constructor(
                 webSupplement?.artworks?.let(::addAll)
             }.distinctBy { "${it.kind.wireValue}|${it.url}" }
 
-            val baselineSeasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+            val baselineSeasons = MediaSeasonMerger.merge(
                 listOfNotNull(primary.seasons, discoveredSkyhook?.seasons)
             )
             val baselineEpisodes = MultiSourceEnrichmentAdapter.mergeEpisodeMetadata(
@@ -135,7 +136,7 @@ class CompositeMediaMetadataClient @Inject constructor(
                 )
             }
             val traktCanonicalSeasons = if (sanitizedWeb != null) {
-                MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                MediaSeasonMerger.merge(
                     listOf(baselineSeasons, sanitizedWeb.seasons)
                 )
             } else {
@@ -166,7 +167,7 @@ class CompositeMediaMetadataClient @Inject constructor(
                 )
             )
             val mergedSeasons = enrichSeasonsWithEpisodes(
-                seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                seasons = MediaSeasonMerger.merge(
                     listOfNotNull(
                         baselineSeasons,
                         sanitizedTrakt?.seasons,
@@ -312,7 +313,7 @@ class CompositeMediaMetadataClient @Inject constructor(
                         } else {
                             aniMeta.episodes
                         },
-                        seasons = MultiSourceEnrichmentAdapter.mergeSeasonMetadata(
+                        seasons = MediaSeasonMerger.merge(
                             listOf(skyhook.seasons, sanitizedAni.seasons)
                         ),
                         providerRatings = (aniMeta.providerRatings + skyhook.providerRatings)

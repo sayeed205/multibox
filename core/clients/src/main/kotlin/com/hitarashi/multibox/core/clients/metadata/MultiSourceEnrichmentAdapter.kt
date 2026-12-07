@@ -9,6 +9,7 @@ import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.MediaSeasonMerger
 import com.hitarashi.multibox.core.model.media.MediaSeasonMetadata
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 import kotlinx.coroutines.async
@@ -168,7 +169,7 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
         val allRatings = parts.flatMap { it.ratings }.distinctBy { it.provider }
         val allArtworks = parts.flatMap { it.artworks }.distinctBy { "${it.kind.wireValue}|${it.url}" }
         val mergedEpisodes = mergeEpisodeMetadata(parts.map { it.episodes })
-        val mergedSeasons = mergeSeasonMetadata(parts.map { it.seasons })
+        val mergedSeasons = MediaSeasonMerger.merge(parts.map { it.seasons })
         return@coroutineScope EnrichedSupplementalData(
             ratings = allRatings,
             artworks = allArtworks,
@@ -805,36 +806,6 @@ class MultiSourceEnrichmentAdapter @Inject constructor(
             ?.replace(Regex("\\s+"), " ")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-
-        fun mergeSeasonMetadata(
-            layers: List<List<MediaSeasonMetadata>>
-        ): List<MediaSeasonMetadata> {
-            val map = LinkedHashMap<Int, MediaSeasonMetadata>()
-            for (layer in layers) {
-                for (season in layer) {
-                    val prev = map[season.seasonNumber]
-                    map[season.seasonNumber] = if (prev == null) {
-                        season
-                    } else {
-                        prev.copy(
-                            name = prev.name ?: season.name,
-                            overview = prev.overview ?: season.overview,
-                            posterUrl = prev.posterUrl ?: season.posterUrl,
-                            bannerUrl = prev.bannerUrl ?: season.bannerUrl,
-                            airDate = prev.airDate ?: season.airDate,
-                            rating = prev.rating ?: season.rating,
-                            episodeCount = prev.episodeCount ?: season.episodeCount,
-                            episodes = if (prev.episodes.isNotEmpty()) prev.episodes else season.episodes,
-                            providerRatings = (prev.providerRatings + season.providerRatings)
-                                .distinctBy { it.provider },
-                            artworkOptions = (prev.artworkOptions + season.artworkOptions)
-                                .distinctBy { "${it.kind.wireValue}|${it.url}" }
-                        )
-                    }
-                }
-            }
-            return map.values.sortedBy { it.seasonNumber }
-        }
 
         private fun buildEpisodeAverageSeasonRatings(
             provider: String,

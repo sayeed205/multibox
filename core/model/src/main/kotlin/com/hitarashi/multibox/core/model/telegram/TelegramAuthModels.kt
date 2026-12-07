@@ -341,51 +341,10 @@ object BotHandshakeConfigParser {
     }
 }
 
-interface TelegramMediaCatalogGateway {
-    val incomingNewMessages: Flow<TelegramIncomingChannelMessage>
-        get() = emptyFlow()
-
-    val channelMutations: Flow<TelegramChannelMutation>
-        get() = emptyFlow()
-
-    val fileStreamUpdates: Flow<TelegramFileStreamState>
-        get() = emptyFlow()
-
+interface TelegramBotGateway {
     suspend fun listChats(limit: Int = 50): Result<List<TelegramChatSummary>>
-    suspend fun scanChatAudioMessages(chatId: Long, maxMessages: Int = 200): Result<List<TelegramCatalogAudioMessage>>
 
-    suspend fun scanChatAudioHistory(chatId: Long, maxMessages: Int = 2_000): Result<TelegramAudioScanResult> =
-        scanChatAudioMessages(chatId, maxMessages).map { messages ->
-            TelegramAudioScanResult(
-                messages = messages,
-                reachedHistoryEnd = messages.size < maxMessages
-            )
-        }
-
-    suspend fun scanChatAudioSince(
-        chatId: Long,
-        afterMessageId: Long,
-        maxMessages: Int = 200
-    ): Result<TelegramAudioScanResult> =
-        scanChatAudioHistory(chatId, maxMessages).map { scan ->
-            val newer = scan.messages.filter { it.messageId > afterMessageId }
-            scan.copy(messages = newer)
-        }
-
-    suspend fun scanChatMediaHistory(chatId: Long, maxMessages: Int = 2_000): Result<TelegramMediaScanResult> =
-        Result.success(TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true))
-
-    suspend fun scanChatMediaSince(
-        chatId: Long,
-        afterMessageId: Long,
-        maxMessages: Int = 200
-    ): Result<TelegramMediaScanResult> =
-        scanChatMediaHistory(chatId, maxMessages).map { scan ->
-            val newer = scan.messages.filter { it.messageId > afterMessageId }
-            scan.copy(messages = newer)
-        }
-
-    suspend fun listKnownBots(limit: Int = 60): Result<List<TelegramBotSummary>> = Result.success(emptyList())
+    suspend fun listKnownBots(limit: Int = 500): Result<List<TelegramBotSummary>> = Result.success(emptyList())
 
     suspend fun searchBotByUsername(username: String): Result<TelegramBotSummary> =
         Result.failure(UnsupportedOperationException("Bot search is unavailable."))
@@ -399,6 +358,57 @@ interface TelegramMediaCatalogGateway {
         emptyList()
 
     suspend fun deleteChatMessages(chatId: Long, messageIds: LongArray): Boolean = false
+}
+
+interface TelegramChannelFeedGateway {
+    val incomingNewMessages: Flow<TelegramIncomingChannelMessage>
+        get() = emptyFlow()
+
+    val channelMutations: Flow<TelegramChannelMutation>
+        get() = emptyFlow()
+
+    suspend fun scanChatAudio(
+        chatId: Long,
+        afterMessageId: Long? = null,
+        maxMessages: Int = 2_000
+    ): Result<TelegramAudioScanResult> =
+        Result.success(TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true))
+
+    suspend fun scanChatAudioPage(
+        chatId: Long,
+        beforeMessageId: Long? = null,
+        afterMessageId: Long? = null,
+        maxMessages: Int = 500
+    ): Result<TelegramAudioScanResult> =
+        if (beforeMessageId == null) {
+            scanChatAudio(chatId = chatId, afterMessageId = afterMessageId, maxMessages = maxMessages)
+        } else {
+            Result.success(TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true))
+        }
+
+    suspend fun scanChatMedia(
+        chatId: Long,
+        afterMessageId: Long? = null,
+        maxMessages: Int = 2_000
+    ): Result<TelegramMediaScanResult> =
+        Result.success(TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true))
+
+    suspend fun scanChatMediaPage(
+        chatId: Long,
+        beforeMessageId: Long? = null,
+        afterMessageId: Long? = null,
+        maxMessages: Int = 500
+    ): Result<TelegramMediaScanResult> =
+        if (beforeMessageId == null) {
+            scanChatMedia(chatId = chatId, afterMessageId = afterMessageId, maxMessages = maxMessages)
+        } else {
+            Result.success(TelegramMediaScanResult(messages = emptyList(), reachedHistoryEnd = true))
+        }
+}
+
+interface TelegramFileStreamGateway {
+    val fileStreamUpdates: Flow<TelegramFileStreamState>
+        get() = emptyFlow()
 
     suspend fun ensureLocalFile(
         fileId: Int,
@@ -426,16 +436,18 @@ interface TelegramMediaCatalogGateway {
 
     suspend fun cancelFileDownload(fileId: Int): Boolean = false
 
-    suspend fun addProfileAudio(fileId: Int): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
-
-    suspend fun removeProfileAudio(fileId: Int): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
-
     suspend fun awaitFileBytes(
         fileId: Int,
         position: Long,
         timeoutMs: Long = 20_000L
     ): Result<TelegramFileStreamState> =
         Result.failure(UnsupportedOperationException("Progressive file streaming is unavailable."))
+}
+
+interface TelegramProfileAudioGateway {
+    suspend fun addProfileAudio(fileId: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
+
+    suspend fun removeProfileAudio(fileId: Int): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Telegram profile audio is unavailable."))
 }

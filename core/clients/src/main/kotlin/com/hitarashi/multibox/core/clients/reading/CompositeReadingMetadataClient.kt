@@ -7,6 +7,7 @@ import com.hitarashi.multibox.core.clients.metadata.AniListMetadataAdapter
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
+import com.hitarashi.multibox.core.model.media.PersonNameNormalizer
 import com.hitarashi.multibox.core.model.media.ReadingMediaType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -26,29 +27,8 @@ class CompositeReadingMetadataClient @Inject constructor(
     private val openLibraryAdapter: OpenLibraryMetadataAdapter,
     private val comicVineAdapter: ComicVineMetadataAdapter,
     private val metronAdapter: MetronMetadataAdapter,
-    private val wikipediaChaptersAdapter: WikipediaReadingChaptersAdapter?
+    private val wikipediaChaptersAdapter: WikipediaReadingChaptersAdapter? = null
 ) : ReadingMetadataClient {
-
-    constructor(
-        aniListAdapter: AniListMetadataAdapter,
-        mangaDexAdapter: MangaDexMetadataAdapter,
-        mangaUpdatesAdapter: MangaUpdatesMetadataAdapter,
-        jikanAdapter: JikanReadingMetadataAdapter,
-        kitsuAdapter: KitsuReadingMetadataAdapter,
-        openLibraryAdapter: OpenLibraryMetadataAdapter,
-        comicVineAdapter: ComicVineMetadataAdapter,
-        metronAdapter: MetronMetadataAdapter
-    ) : this(
-        aniListAdapter = aniListAdapter,
-        mangaDexAdapter = mangaDexAdapter,
-        mangaUpdatesAdapter = mangaUpdatesAdapter,
-        jikanAdapter = jikanAdapter,
-        kitsuAdapter = kitsuAdapter,
-        openLibraryAdapter = openLibraryAdapter,
-        comicVineAdapter = comicVineAdapter,
-        metronAdapter = metronAdapter,
-        wikipediaChaptersAdapter = null
-    )
 
     override suspend fun resolveReading(
         type: ReadingMediaType,
@@ -107,7 +87,7 @@ class CompositeReadingMetadataClient @Inject constructor(
         } else {
             null
         }
-        val bridgedIds = mergeIds(ids, mdFirst?.ids)
+        val bridgedIds = ids.mergeWith(mdFirst?.ids)
         val effectiveHint = titleHint ?: mdFirst?.title
 
         val alDef = async {
@@ -226,7 +206,7 @@ class CompositeReadingMetadataClient @Inject constructor(
         val primary = sources.first()
         var mergedIds = seedIds
         for (src in sources) {
-            mergedIds = mergeIds(mergedIds, src.ids)
+            mergedIds = mergedIds.mergeWith(src.ids)
         }
         val ratings: List<MediaProviderRating> = sources
             .flatMap { it.providerRatings }
@@ -252,8 +232,8 @@ class CompositeReadingMetadataClient @Inject constructor(
             endYear = sources.firstNotNullOfOrNull { it.endYear },
             coverUrl = sources.firstNotNullOfOrNull { it.coverUrl },
             bannerUrl = sources.firstNotNullOfOrNull { it.bannerUrl },
-            authors = dedupePersonNames(sources.flatMap { it.authors }),
-            artists = dedupePersonNames(sources.flatMap { it.artists }),
+            authors = PersonNameNormalizer.dedupe(sources.flatMap { it.authors }),
+            artists = PersonNameNormalizer.dedupe(sources.flatMap { it.artists }),
             publishers = sources.flatMap { it.publishers }.distinct(),
             genres = sources.flatMap { it.genres }.distinct(),
             tags = sources.flatMap { it.tags }.distinct(),
@@ -266,55 +246,6 @@ class CompositeReadingMetadataClient @Inject constructor(
             providerRatings = ratings,
             artworkOptions = artworks,
             chapterTitles = chapterTitles
-        )
-    }
-
-    private fun dedupePersonNames(names: List<String>): List<String> {
-        if (names.isEmpty()) return emptyList()
-        val chosenByKey = LinkedHashMap<String, String>()
-        for (raw in names) {
-            val cleaned = raw.replace(Regex("\\s+"), " ").trim()
-            if (cleaned.isBlank()) continue
-            val tokens = cleaned
-                .lowercase(java.util.Locale.ROOT)
-                .replace(",", " ")
-                .replace(".", " ")
-                .split(Regex("\\s+"))
-                .filter { it.isNotBlank() }
-                .sorted()
-            if (tokens.isEmpty()) continue
-            val key = tokens.joinToString(" ")
-            val current = chosenByKey[key]
-            if (current == null || creatorPreferenceScore(cleaned) > creatorPreferenceScore(current)) {
-                chosenByKey[key] = cleaned
-            }
-        }
-        return chosenByKey.values.toList()
-    }
-
-    private fun creatorPreferenceScore(name: String): Int {
-        val hasLower = name.any { it.isLowerCase() }
-        val hasUpper = name.any { it.isUpperCase() }
-        val mixedCase = if (hasLower && hasUpper) 2 else 0
-        val noComma = if (!name.contains(',')) 1 else 0
-        return mixedCase + noComma
-    }
-
-    private fun mergeIds(base: MediaExternalIds, extra: MediaExternalIds?): MediaExternalIds {
-        if (extra == null) return base
-        return base.copy(
-            anilist = base.anilist ?: extra.anilist,
-            mal = base.mal ?: extra.mal,
-            kitsu = base.kitsu ?: extra.kitsu,
-            mu = base.mu ?: extra.mu,
-            md = base.md ?: extra.md,
-            cv = base.cv ?: extra.cv,
-            metron = base.metron ?: extra.metron,
-            nu = base.nu ?: extra.nu,
-            shikimori = base.shikimori ?: extra.shikimori,
-            bangumi = base.bangumi ?: extra.bangumi,
-            isbn = base.isbn ?: extra.isbn,
-            ol = base.ol ?: extra.ol
         )
     }
 }

@@ -114,6 +114,27 @@ data class MediaExternalIds(
         shikimori?.trim()?.takeIf { it.isNotEmpty() }?.let { add("shikimori:$it") }
         bangumi?.trim()?.takeIf { it.isNotEmpty() }?.let { add("bangumi:$it") }
     }
+
+    fun mergeWith(extra: MediaExternalIds?): MediaExternalIds {
+        if (extra == null) return this
+        return MediaExternalIds(
+            tmdb = tmdb ?: extra.tmdb,
+            imdb = imdb ?: extra.imdb,
+            anilist = anilist ?: extra.anilist,
+            mal = mal ?: extra.mal,
+            tvdb = tvdb ?: extra.tvdb,
+            kitsu = kitsu ?: extra.kitsu,
+            mu = mu ?: extra.mu,
+            md = md ?: extra.md,
+            cv = cv ?: extra.cv,
+            metron = metron ?: extra.metron,
+            nu = nu ?: extra.nu,
+            shikimori = shikimori ?: extra.shikimori,
+            bangumi = bangumi ?: extra.bangumi,
+            isbn = isbn ?: extra.isbn,
+            ol = ol ?: extra.ol
+        )
+    }
 }
 
 @Serializable

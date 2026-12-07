@@ -181,7 +181,8 @@ class ReadingMetadataClientsTest {
             kitsuAdapter = KitsuReadingMetadataAdapter(okHttp, json, "$baseUrl/kitsu"),
             openLibraryAdapter = OpenLibraryMetadataAdapter(okHttp, json, "$baseUrl/ol", "$baseUrl/ol-covers"),
             comicVineAdapter = ComicVineMetadataAdapter(okHttp, json, ComicVineApiKeyProvider { "" }, "$baseUrl/cv"),
-            metronAdapter = MetronMetadataAdapter(okHttp, json, MetronCredentialsProvider { MetronCredentials() }, "$baseUrl/metron")
+            metronAdapter = MetronMetadataAdapter(okHttp, json, MetronCredentialsProvider { MetronCredentials() }, "$baseUrl/metron"),
+            wikipediaChaptersAdapter = null
         )
 
         val resolved = composite.resolveReading(
@@ -290,7 +291,8 @@ class ReadingMetadataClientsTest {
             kitsuAdapter = KitsuReadingMetadataAdapter(okHttp, json, "$baseUrl/kitsu"),
             openLibraryAdapter = ol,
             comicVineAdapter = cv,
-            metronAdapter = metron
+            metronAdapter = metron,
+            wikipediaChaptersAdapter = null
         )
         val comic = comicComposite.resolveReading(
             ReadingMediaType.COMIC,
