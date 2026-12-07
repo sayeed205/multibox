@@ -80,5 +80,9 @@ fun SmartMixHost(
         )
     }
 
-    SnackbarHost(hostState = snackbarState, modifier = modifier)
+    MultiboxSnackbarHost(
+        hostState = snackbarState,
+        modifier = modifier,
+        applyBottomOverlayPadding = false
+    )
 }

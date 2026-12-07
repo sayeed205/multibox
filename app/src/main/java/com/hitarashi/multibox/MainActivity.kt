@@ -1552,5 +1552,9 @@ private fun TelegramUploadSnackbarHost(
         }
     }
 
-    SnackbarHost(hostState = snackbarHostState, modifier = modifier)
+    com.hitarashi.multibox.presentation.components.MultiboxSnackbarHost(
+        hostState = snackbarHostState,
+        modifier = modifier,
+        applyBottomOverlayPadding = false
+    )
 }
