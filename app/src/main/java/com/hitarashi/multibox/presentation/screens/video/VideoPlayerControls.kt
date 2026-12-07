@@ -99,14 +99,6 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/**
- * Full-screen gesture surface for the video player:
- * - Single tap: toggle controls (or flash unlock prompt when locked)
- * - Double tap left/center/right: -10s / play-pause / +10s
- * - Long press: 2.0x temporary speed boost while held
- * - Vertical drag left/right: brightness & volume pill HUD
- * - Horizontal drag: interactive scrub seek preview with delta badge
- */
 @Composable
 fun BoxScope.VideoPlayerGestureSurface(
     isLocked: Boolean,
@@ -880,9 +872,6 @@ fun formatEndsAtLabel(
     return "Ends at $formatted"
 }
 
-/**
- * Chapter entry parsed from embedded container metadata (e.g., Matroska / MP4 chapters).
- */
 data class VideoChapter(
     val title: String,
     val startTimeMs: Long,
@@ -987,9 +976,6 @@ fun extractChaptersFromTracks(tracks: Tracks): List<VideoChapter> {
     return chapters.sortedBy { it.startTimeMs }
 }
 
-/**
- * Subtle vertical boundary markers & segment highlights aligned over the seekbar.
- */
 @Composable
 fun ChapterSeekBarTicks(
     chapters: List<VideoChapter>,
@@ -1147,9 +1133,6 @@ fun VideoChaptersSheet(
     }
 }
 
-/**
- * Embedded subtitle track exposed by Media3 from an `.mks`/`.mkv` container.
- */
 data class PlayerSubtitleTrack(
     val trackGroup: TrackGroup,
     val trackIndex: Int,

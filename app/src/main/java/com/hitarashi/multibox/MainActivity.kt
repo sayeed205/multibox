@@ -175,31 +175,26 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-
 @Immutable
 data class BottomNavItem(
-    /** Shown as the tab label and content description, so it follows the app language. */
     @StringRes val labelResId: Int,
     @DrawableRes val iconResId: Int,
     @DrawableRes val selectedIconResId: Int? = null,
     val screen: Screen
 )
 
-/** Top-level destinations for Music (default floating bar / rail). */
 internal val MainNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
     BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
     BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
 )
 
-/** Top-level destinations for episodic Spaces (Series & Anime). */
 internal val WatchNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.WatchHome),
     BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.WatchSearch),
     BottomNavItem(R.string.tab_library, R.drawable.rounded_video_library_24, R.drawable.rounded_video_library_24, Screen.WatchLibrary)
 )
 
-/** Top-level destinations for the Readings space (Manga, Comics, Webtoons, Light Novels). */
 internal val ReadingsNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.ReadingsHome),
     BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.ReadingsSearch),
@@ -248,7 +243,6 @@ class MainActivity : ComponentActivity() {
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingDeepLinkRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
-    /** Flips when the system splash view is removed; MultiboxSplash starts animating then. */
     private val systemSplashGone = mutableStateOf(false)
 
     private val requestAllFilesAccessLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
@@ -1363,7 +1357,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onStart() {
         super.onStart()
@@ -1415,7 +1408,6 @@ class MainActivity : ComponentActivity() {
         }
         return super.dispatchKeyEvent(event)
     }
-
 
 }
 

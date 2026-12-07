@@ -12,9 +12,6 @@ import java.util.Locale
  */
 object LocalMetadataHeuristics {
 
-    // ---- Metadata completion -------------------------------------------------------------
-
-    /** Cleans the provided fields and infers a genre. Returns the METADATA JSON object string. */
     fun completeMetadata(prompt: String): String {
         val title = smartCase(cleanWhitespace(extractField(prompt, "title")))
         val artist = smartCase(cleanWhitespace(extractField(prompt, "artist")))
@@ -35,7 +32,6 @@ object LocalMetadataHeuristics {
         }
     }
 
-    /** Best-effort genre guess from strong textual signals; falls back to "Unknown". */
     private fun inferGenre(vararg fields: String): String {
         val haystack = NlpText.normalize(fields.joinToString(" "))
         if (haystack.isBlank()) return "Unknown"
@@ -45,9 +41,6 @@ object LocalMetadataHeuristics {
         return "Unknown"
     }
 
-    // ---- Tagging -------------------------------------------------------------------------
-
-    /** Derives 6–10 hyphenated, lowercase descriptor tags from the prompt fields. */
     fun generateTags(prompt: String): String {
         val genre = NlpText.normalize(extractField(prompt, "genre"))
         val durationMs = parseDurationMs(extractField(prompt, "duration"))
@@ -85,11 +78,6 @@ object LocalMetadataHeuristics {
         return listOf("melodic", "mid-tempo", "clean-vocals")
     }
 
-    // ---- Mood analysis -------------------------------------------------------------------
-
-    /**
-     * Derives an approximate mood vector from genre + duration + (optional) measured BPM.
-     */
     fun analyzeMood(prompt: String): String {
         val genre = NlpText.normalize(extractField(prompt, "genre"))
         val durationMs = parseDurationMs(extractField(prompt, "duration"))
@@ -153,8 +141,6 @@ object LocalMetadataHeuristics {
         valence <= 0.4 -> "Melancholic"
         else -> "Calm"
     }
-
-    // ---- Shared helpers ------------------------------------------------------------------
 
     private fun extractField(text: String, tag: String): String {
         val regex = "<$tag>(.*?)</$tag>".toRegex(RegexOption.DOT_MATCHES_ALL)
@@ -237,7 +223,7 @@ object LocalMetadataHeuristics {
     // "no evidence to exclude on", so thin coverage is what let aggressive subgenres (hardcore,
     // deathcore, djent, …) slip into a chillout request.
     private val GENRE_MOOD_VECTORS: List<Pair<String, MoodVector>> = listOf(
-        // --- Chill / low-energy families (must precede hip hop / rock / electronic below) ---
+        // Chill / low-energy families must precede hip hop / rock / electronic below.
         "lo-fi" to MoodVector(0.25, 0.55, 0.45, 0.70),
         "lofi" to MoodVector(0.25, 0.55, 0.45, 0.70),
         "chill" to MoodVector(0.28, 0.55, 0.40, 0.60),
@@ -248,7 +234,7 @@ object LocalMetadataHeuristics {
         "meditation" to MoodVector(0.12, 0.50, 0.10, 0.92),
         "post-rock" to MoodVector(0.48, 0.45, 0.30, 0.45),
         "shoegaze" to MoodVector(0.50, 0.45, 0.35, 0.35),
-        // --- Aggressive / high-energy families not caught by the "metal" signal ---
+        // Aggressive / high-energy families not caught by the "metal" signal.
         "deathcore" to MoodVector(0.97, 0.30, 0.50, 0.02),
         "grindcore" to MoodVector(0.97, 0.30, 0.50, 0.02),
         "metalcore" to MoodVector(0.95, 0.35, 0.52, 0.03),

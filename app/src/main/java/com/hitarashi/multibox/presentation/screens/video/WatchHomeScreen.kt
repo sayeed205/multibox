@@ -58,10 +58,6 @@ import com.hitarashi.multibox.presentation.components.MultiboxSpaceTopBar
 import com.hitarashi.multibox.presentation.viewmodel.VideoHubViewModel
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
-/**
- * Reefin-inspired Material 3 Expressive Episodic Home screen for Series & Anime.
- * Uses the user's wallpaper/Material You theme on Home while matching Reefin's visual hierarchy.
- */
 @Composable
 fun WatchHomeScreen(
     paddingValuesParent: PaddingValues,

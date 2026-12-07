@@ -140,8 +140,6 @@ class MixSuggestionEngineTest {
         assertTrue(rows.flatten().all { it is MixSuggestion.Moment })
     }
 
-    // ---- Every shipped label must produce a mix in the offline engine, in every language. ----
-
     private fun resource(locale: String): String = sequenceOf(
         File("src/main/res/$locale/strings_smart_mix.xml"),
         File("app/src/main/res/$locale/strings_smart_mix.xml"),

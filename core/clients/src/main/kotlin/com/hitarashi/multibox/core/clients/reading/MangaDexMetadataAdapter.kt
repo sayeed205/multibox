@@ -24,10 +24,6 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless MangaDex API v5 metadata & search adapter (works with UUID `md` or title search),
- * extracting cover art, creators, cross-linked IDs (`anilist`, `mal`, `kitsu`, `mu`), and Bayesian rating.
- */
 @Singleton
 class MangaDexMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

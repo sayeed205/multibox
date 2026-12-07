@@ -73,7 +73,6 @@ class DebugPerformanceReportCollector @Inject constructor(
                 .filter { AudioMetaUtils.mimeTypeToFormat(it.mimeType) in losslessFormats }
                 .sumOf { it.count }
 
-            // Read playback-related settings once.
             val crossfadeEnabled = userPreferencesRepository.isCrossfadeEnabledFlow.first()
             val crossfadeDuration = userPreferencesRepository.crossfadeDurationFlow.first()
             val audioOutputMode = userPreferencesRepository.audioOutputModeFlow.first().storageKey

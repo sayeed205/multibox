@@ -980,8 +980,6 @@ class LyricsRepositoryImpl @Inject constructor(
         return "${query.title.lowercase(Locale.ROOT)}|${query.artist.lowercase(Locale.ROOT)}|${query.durationSeconds}|$preferWordSynced|$providerKeys"
     }
 
-    // ---- LRCLIB Adapter + Scoring ----
-
     private inner class LrcLibRemoteProviderAdapter : RemoteLyricsProvider {
         override val id: LyricsProviderId = LyricsProviderId.LRCLIB
 

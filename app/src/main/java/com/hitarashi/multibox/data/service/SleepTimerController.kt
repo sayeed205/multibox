@@ -52,10 +52,6 @@ internal class SleepTimerController(
         stopCountedPlay(restoreRepeatMode = false)
     }
 
-    // ------------------------
-    // Duration
-    // ------------------------
-
     fun setDurationTimer(minutes: Int) {
         cancelTimer()
         if (minutes <= 0) return
@@ -78,7 +74,6 @@ internal class SleepTimerController(
         Timber.tag(TAG).d("Duration sleep timer set for %d minutes", minutes)
     }
 
-    /** The countdown or the backstop alarm ran out, whichever came first. */
     fun onDurationExpired() {
         if (session.timer.value !is Timer.Duration) return
         Timber.tag(TAG).d("Duration sleep timer expired. Pausing playback.")
@@ -86,10 +81,6 @@ internal class SleepTimerController(
         sessionPlayer().pause()
         session.emit(Event.DurationExpired)
     }
-
-    // ------------------------
-    // End of track
-    // ------------------------
 
     fun setEndOfTrackTimer(enabled: Boolean) {
         if (!enabled) {
@@ -119,10 +110,6 @@ internal class SleepTimerController(
         applyEngineHold()
     }
 
-    // ------------------------
-    // Counted play
-    // ------------------------
-
     fun startCountedPlay(count: Int) {
         val player = sessionPlayer()
         val songId = player.currentMediaItem?.mediaId ?: return
@@ -148,10 +135,6 @@ internal class SleepTimerController(
             sessionPlayer().repeatMode = previousRepeatMode
         }
     }
-
-    // ------------------------
-    // Player events (forwarded from MusicService's session-player listener)
-    // ------------------------
 
     fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val newSongId = mediaItem?.mediaId

@@ -52,9 +52,6 @@ data class MediaSearchHit(
     val ids: MediaExternalIds
 )
 
-/**
- * Deep seam for movie/show/anime metadata lookup across Radarr, Sonarr SkyHook, Trakt, and AniList.
- */
 interface MediaMetadataClient {
     suspend fun resolveMedia(
         type: VideoMediaType,

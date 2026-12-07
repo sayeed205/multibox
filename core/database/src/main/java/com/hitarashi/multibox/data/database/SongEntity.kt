@@ -20,7 +20,6 @@ object SourceType {
     const val LOCAL = 0
     const val TELEGRAM = 1
 
-    /** Derive source type from a content URI string. */
     fun fromContentUri(uri: String): Int =
         if (uri.startsWith("tg://", ignoreCase = true)) TELEGRAM else LOCAL
 }
@@ -139,9 +138,6 @@ fun SongEntity.toSong(): Song {
     return toSongInternal(artists = artists)
 }
 
-/**
- * Parses the artists_json column back into a list of ArtistRef.
- */
 private fun parseArtistsJson(json: String?): List<ArtistRef> {
     if (json.isNullOrBlank()) return emptyList()
     return try {
@@ -159,9 +155,6 @@ private fun parseArtistsJson(json: String?): List<ArtistRef> {
     }
 }
 
-/**
- * Serializes a list of ArtistRef to JSON for storage in artists_json column.
- */
 fun serializeArtistRefs(artists: List<ArtistRef>): String {
     val arr = JSONArray()
     artists.forEach { ref ->
@@ -174,9 +167,6 @@ fun serializeArtistRefs(artists: List<ArtistRef>): String {
     return arr.toString()
 }
 
-/**
- * Converts a SongEntity to Song with artists from the junction table.
- */
 fun SongEntity.toSongWithArtistRefs(artists: List<ArtistEntity>, crossRefs: List<SongArtistCrossRef>): Song {
     val crossRefByArtistId = crossRefs.associateBy { it.artistId }
     val artistRefs = artists.map { artist ->
@@ -223,7 +213,6 @@ fun Song.toEntity(filePathFromMediaStore: String, parentDirFromMediaStore: Strin
     )
 }
 
-/** Lightweight projection for backup song matching. */
 data class SongSummary(
     val id: Long,
     val title: String,

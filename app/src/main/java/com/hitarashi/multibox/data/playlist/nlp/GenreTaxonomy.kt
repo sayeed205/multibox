@@ -76,7 +76,6 @@ object GenreTaxonomy {
      * text it contains. The ordering constraints that matter are called out inline.
      */
     private val ENTRIES: List<Entry> = listOf(
-        // --- Specific forms that must beat a broader family they textually contain -----------
         Entry(GenreFamily.GUITAR, 0.45, listOf("post-rock", "post rock"), listOf("post-rock", "post rock")),
         Entry(GenreFamily.LATIN, 0.78, listOf("trap latino", "trap latin", "latin trap"), listOf("trap latino", "latin trap")), // before "trap"/"rap"
         Entry(GenreFamily.LATIN, 0.80, listOf("reggaeton", "reggaetón", "perreo"), listOf("reggaeton", "perreo")), // before "reggae"
@@ -84,7 +83,6 @@ object GenreTaxonomy {
         Entry(GenreFamily.CHILL_AMBIENT, 0.25, listOf("lo-fi", "lofi", "lo fi"), listOf("lofi", "lo-fi", "lo fi")), // before "hip hop"
         Entry(GenreFamily.CHILL_AMBIENT, 0.40, listOf("trip hop", "triphop", "trip-hop"), listOf("trip hop", "triphop")),
 
-        // --- Urban -------------------------------------------------------------------------
         Entry(GenreFamily.URBAN, 0.70, listOf("hip hop", "hip-hop", "hiphop"), listOf("hip hop", "hip-hop", "hiphop")),
         Entry(GenreFamily.URBAN, 0.78, listOf("trap"), listOf("trap")), // before "rap"
         Entry(GenreFamily.URBAN, 0.80, listOf("phonk"), listOf("phonk")),
@@ -92,7 +90,7 @@ object GenreTaxonomy {
         Entry(GenreFamily.URBAN, 0.80, listOf("grime"), listOf("grime")),
         Entry(GenreFamily.URBAN, 0.72, listOf("rap"), listOf("rap")),
 
-        // --- Guitar (aggressive first so "death metal" etc. keep their energy) --------------
+        // Aggressive guitar subgenres first so "death metal" etc. keep their energy.
         *listOf("metalcore", "deathcore", "grindcore", "thrash", "djent", "screamo", "mathcore")
             .map { Entry(GenreFamily.GUITAR, 0.96, listOf(it), listOf(it)) }.toTypedArray(),
         // "heavy" is a query alias here because in a music library it names this family and
@@ -110,7 +108,7 @@ object GenreTaxonomy {
         Entry(GenreFamily.GUITAR, 0.80, listOf("rock"), listOf("rock")), // catches hard/classic/indie/alt rock, rock en español
         Entry(GenreFamily.GUITAR, 0.60, listOf("alternative", "alt rock", "indie"), listOf("alternative", "indie")),
 
-        // --- Electronic (before "dub"/"reggae": "dubstep" contains "dub") -------------------
+        // Must precede "dub"/"reggae" because "dubstep" contains "dub".
         Entry(GenreFamily.ELECTRONIC, 0.90, listOf("dubstep"), listOf("dubstep")),
         Entry(GenreFamily.ELECTRONIC, 0.90, listOf("drum and bass", "drum & bass", "drum n bass", "dnb"),
             listOf("drum and bass", "drum n bass", "dnb")),
@@ -125,30 +123,28 @@ object GenreTaxonomy {
         Entry(GenreFamily.ELECTRONIC, 0.85, listOf("electronic", "electronica", "electrónica", "electro"),
             listOf("electronic", "electronica", "electro")),
 
-        // --- Reggae ------------------------------------------------------------------------
         Entry(GenreFamily.REGGAE, 0.50, listOf("dub"), emptyList()), // "dub" as a word is ambiguous; song-side only
         Entry(GenreFamily.REGGAE, 0.60, listOf("reggae"), listOf("reggae")),
         Entry(GenreFamily.REGGAE, 0.75, listOf("ska"), listOf("ska")),
 
-        // --- Pop (specific before generic "pop") -------------------------------------------
+        // Specific pop forms must precede generic "pop".
         Entry(GenreFamily.POP, 0.65, listOf("synthpop", "synth pop"), listOf("synthpop")),
         Entry(GenreFamily.POP, 0.75, listOf("k-pop", "kpop", "j-pop", "jpop", "c-pop", "cpop"), listOf("kpop", "k-pop", "jpop", "j-pop")),
         Entry(GenreFamily.POP, 0.70, listOf("pop"), listOf("pop")),
 
-        // --- R&B / Soul (before "blues": "rhythm and blues" contains "blues") ---------------
+        // Must precede "blues" because "rhythm and blues" contains "blues".
         Entry(GenreFamily.RNB_SOUL, 0.55, listOf("r&b", "rnb", "r and b", "rhythm and blues"), listOf("rnb", "r&b")),
         Entry(GenreFamily.RNB_SOUL, 0.50, listOf("neo soul", "neo-soul"), listOf("neo soul")),
         Entry(GenreFamily.RNB_SOUL, 0.55, listOf("soul", "motown"), listOf("soul", "motown")),
         Entry(GenreFamily.RNB_SOUL, 0.70, listOf("funk"), listOf("funk")),
         Entry(GenreFamily.RNB_SOUL, 0.60, listOf("gospel"), listOf("gospel")),
 
-        // --- Jazz --------------------------------------------------------------------------
         Entry(GenreFamily.JAZZ, 0.45, listOf("blues"), listOf("blues")),
         Entry(GenreFamily.JAZZ, 0.35, listOf("bossa nova", "bossa"), listOf("bossa nova", "bossa")),
         Entry(GenreFamily.JAZZ, 0.55, listOf("swing", "bebop", "big band", "dixieland"), listOf("swing", "bebop")),
         Entry(GenreFamily.JAZZ, 0.45, listOf("jazz"), listOf("jazz")),
 
-        // --- Latin (banda sonora = ES "soundtrack", must beat "banda") ----------------------
+        // "banda sonora" (Spanish for soundtrack) must beat "banda".
         Entry(GenreFamily.CLASSICAL, 0.45, listOf("banda sonora", "banda de sonido"), emptyList()),
         Entry(GenreFamily.LATIN, 0.75, listOf("salsa"), listOf("salsa")),
         Entry(GenreFamily.LATIN, 0.60, listOf("bachata"), listOf("bachata")),
@@ -159,18 +155,15 @@ object GenreTaxonomy {
             listOf("banda", "corridos", "corrido", "mariachi", "ranchera", "norteno", "vallenato")),
         Entry(GenreFamily.LATIN, 0.72, listOf("latin", "latino", "latina", "latín"), listOf("latin", "latino")),
 
-        // --- World -------------------------------------------------------------------------
         Entry(GenreFamily.WORLD, 0.60, listOf("flamenco"), listOf("flamenco")),
         Entry(GenreFamily.WORLD, 0.70, listOf("afrobeat", "afrobeats", "afro"), listOf("afrobeat", "afrobeats")),
         Entry(GenreFamily.WORLD, 0.70, listOf("amapiano"), listOf("amapiano")),
 
-        // --- Classical ---------------------------------------------------------------------
         Entry(GenreFamily.CLASSICAL, 0.35, listOf("classical", "clasica", "clásica", "clasico", "orchestr", "orquesta", "symphony", "sinfonia", "concerto", "concierto", "sonata", "opera", "ópera", "baroque", "barroco"),
             listOf("classical", "clasica", "orchestral", "opera")),
         Entry(GenreFamily.CLASSICAL, 0.30, listOf("piano"), listOf("piano")),
         Entry(GenreFamily.CLASSICAL, 0.45, listOf("soundtrack", "score", "cinematic", "banda sonora"), listOf("soundtrack", "cinematic")),
 
-        // --- Chill / ambient (mostly mood-owned: few query aliases) ------------------------
         Entry(GenreFamily.CHILL_AMBIENT, 0.18, listOf("new age"), listOf("new age")),
         Entry(GenreFamily.CHILL_AMBIENT, 0.25, listOf("ambient"), listOf("ambient")),
         Entry(GenreFamily.CHILL_AMBIENT, 0.30, listOf("downtempo"), listOf("downtempo")),
@@ -178,7 +171,6 @@ object GenreTaxonomy {
         Entry(GenreFamily.CHILL_AMBIENT, 0.28, listOf("chillout", "chill out", "chillhop", "chillstep", "chillwave", "chill"), emptyList()),
         Entry(GenreFamily.CHILL_AMBIENT, 0.12, listOf("meditation", "meditacion", "meditación"), emptyList()),
 
-        // --- Folk / country / acoustic -----------------------------------------------------
         Entry(GenreFamily.FOLK_COUNTRY, 0.40, listOf("folk"), listOf("folk")),
         Entry(GenreFamily.FOLK_COUNTRY, 0.55, listOf("country"), listOf("country")),
         Entry(GenreFamily.FOLK_COUNTRY, 0.55, listOf("bluegrass"), listOf("bluegrass")),

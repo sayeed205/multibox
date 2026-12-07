@@ -23,10 +23,6 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless Jikan v4 (MyAnimeList REST) metadata & search adapter for Manga, Manhwa, Manhua,
- * Light Novels, and One-shots.
- */
 @Singleton
 class JikanReadingMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

@@ -62,9 +62,6 @@ import com.hitarashi.multibox.presentation.viewmodel.VideoDetailViewModel
 import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.coroutines.launch
 
-/**
- * Season-scoped detail screen showing the season poster, metadata, episode list, and extras.
- */
 @Composable
 fun VideoSeasonDetailScreen(
     onBackClick: () -> Unit,

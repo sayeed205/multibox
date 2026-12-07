@@ -135,9 +135,6 @@ fun formatEpisodicDate(rawDate: String?): String? {
     }.getOrDefault(clean)
 }
 
-/**
- * Full-bleed Reefin-style hero pager at the top of Series & Anime Home that fades into surface background.
- */
 @Composable
 fun EpisodicReefinHeroPager(
     items: List<MediaTitleWithStreams>,
@@ -312,9 +309,6 @@ fun EpisodicReefinHeroPager(
     }
 }
 
-/**
- * Signature Reefin Watch CTA: full pill with contrasting circular Play icon badge inside the left edge.
- */
 @Composable
 fun ReefinPillCtaButton(
     label: String,
@@ -385,10 +379,6 @@ data class ReefinActionSpec(
     val onClick: () -> Unit
 )
 
-/**
- * Material 3 Expressive [ButtonGroup] action row of [FilledTonalIconToggleButton] controls that
- * morph shapes (`circle <-> squircle`) on press/selection and expand gently within the group.
- */
 @Composable
 fun ReefinQuickActionsBar(
     actions: List<ReefinActionSpec>,
@@ -437,9 +427,6 @@ fun ReefinQuickActionsBar(
     }
 }
 
-/**
- * Borderless Reefin Continue Watching / Next Up widescreen 16:9 rail with progress pill.
- */
 @Composable
 fun EpisodicContinueRail(
     title: String,
@@ -563,9 +550,6 @@ internal fun formatContinueSubLine(
     }
 }
 
-/**
- * Reefin section header with circular tonal `>` chevron on the right and horizontal poster cards.
- */
 @Composable
 fun EpisodicPosterRail(
     title: String,
@@ -862,20 +846,12 @@ fun EpisodicSeasonPosterCard(
     }
 }
 
-/**
- * Soft vertical gradient used behind the reveal loader so it stays legible over bright hero art
- * without creating a hard horizontal cut line.
- */
 fun episodicHeroPullRevealBrush(backgroundColor: Color): Brush = Brush.verticalGradient(
     0.0f to backgroundColor.copy(alpha = 0.78f),
     0.55f to backgroundColor.copy(alpha = 0.36f),
     1.0f to Color.Transparent
 )
 
-/**
- * Full-bleed hero artwork anchored at y = 0 that expands and zooms gently on pull-to-refresh
- * while parallax-clipping cleanly away as the user scrolls down the page.
- */
 @Composable
 fun EpisodicPinnedHeroBackdrop(
     artworkUrl: String?,
@@ -993,9 +969,6 @@ fun EpisodicDetailTopBar(
     }
 }
 
-/**
- * Centered M3E morphing icon toggle action + caption underneath (e.g. Watched it?, Favorite, Watchlist, Download).
- */
 @Composable
 fun ReefinCircularAction(
     icon: ImageVector,
@@ -1075,9 +1048,6 @@ fun EpisodicOverviewBox(
     }
 }
 
-/**
- * Clean borderless Reefin-style episode row: 16:9 thumbnail on left, S:E + title + date/runtime/rating on right.
- */
 @Composable
 fun EpisodicEpisodeRow(
     episode: MediaEpisodeGroup,
@@ -1115,7 +1085,6 @@ fun EpisodicEpisodeRow(
     val isDark = com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme.current
     val thumbOutlineColor = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
 
-    // Concentric radius: 18dp outer - 6dp padding = 12dp inner thumbnail radius
     Row(
         modifier = modifier
             .fillMaxWidth()

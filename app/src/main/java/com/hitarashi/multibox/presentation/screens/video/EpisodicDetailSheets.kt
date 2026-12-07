@@ -507,9 +507,6 @@ private enum class DownloadScopeOption(val label: String) {
     ALL_SEASONS("All Seasons")
 }
 
-/**
- * Interactive Download dialog/sheet asking what scope, video quality, audio, and subtitle tracks to download.
- */
 @Composable
 fun EpisodicDownloadOptionsSheet(
     media: MediaTitleWithStreams,
@@ -810,9 +807,6 @@ fun EpisodicDownloadOptionsSheet(
     }
 }
 
-/**
- * 3-dot Artwork Picker bottom sheet for choosing Primary Poster, Banner, Backdrop, Logo, or Thumb.
- */
 @Composable
 fun EpisodicArtworkPickerSheet(
     media: MediaTitleWithStreams,
@@ -1004,9 +998,6 @@ fun EpisodicArtworkPickerSheet(
     }
 }
 
-/**
- * Multi-provider ratings footer: brand icon + score only, colored from the logo palette, clickable to open provider page.
- */
 @Composable
 fun EpisodicProviderRatingsSection(
     title: MediaTitleEntity,

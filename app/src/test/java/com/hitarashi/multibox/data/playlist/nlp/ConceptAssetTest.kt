@@ -94,8 +94,6 @@ class ConceptAssetTest {
         }
     }
 
-    // --- end to end, with the real asset ----------------------------------------------------
-
     private fun song(id: String, artist: String, genre: String): Song =
         Song.emptySong().copy(id = id, title = id, artist = artist, genre = genre)
 

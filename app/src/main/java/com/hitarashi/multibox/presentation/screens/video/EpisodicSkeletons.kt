@@ -69,7 +69,6 @@ internal fun PersonProfileSkeleton(modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Biography card placeholder
         Surface(
             shape = AbsoluteSmoothCornerShape(20.dp, 60),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -86,7 +85,6 @@ internal fun PersonProfileSkeleton(modifier: Modifier = Modifier) {
             }
         }
 
-        // Quick-facts segmented list placeholder
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             repeat(3) { index ->
                 val shape = ListItemDefaults.segmentedShapes(index = index, count = 3).shape
@@ -116,7 +114,6 @@ internal fun PersonProfileSkeleton(modifier: Modifier = Modifier) {
             }
         }
 
-        // Credits & filmography rail placeholder
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SkeletonBar(widthFraction = 0.42f, height = 18.dp)
             Row(
@@ -200,7 +197,6 @@ private fun EpisodicScreenSkeletonScaffold(
                 }
             }
 
-            // Breathable primary CTA pill (matches ReefinPillCtaButton 60.dp)
             ShimmerBox(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -208,7 +204,6 @@ private fun EpisodicScreenSkeletonScaffold(
                     .clip(CircleShape)
             )
 
-            // Synopsis block
             Surface(
                 shape = AbsoluteSmoothCornerShape(18.dp, 60),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,

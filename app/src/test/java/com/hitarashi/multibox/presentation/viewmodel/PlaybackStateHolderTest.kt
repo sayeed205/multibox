@@ -194,8 +194,6 @@ class PlaybackStateHolderTest {
         assertEquals(0L, holder.currentPosition.value)
     }
 
-    // --- Auto-play on skip and Previous ---
-
     private fun connectedController(
         playWhenReady: Boolean = false,
         hasNext: Boolean = true,
@@ -419,8 +417,6 @@ class PlaybackStateHolderTest {
         }
     }
 
-    // --- Owner-scoped teardown ---
-
     // Separate Job so each owner has its own identity, while still running on the test
     // dispatcher that advanceTimeBy drives.
     private fun TestScope.ownerScope(): CoroutineScope = CoroutineScope(coroutineContext + Job())
@@ -532,8 +528,6 @@ class PlaybackStateHolderTest {
         assertEquals(7_000L, holder.currentPosition.value)
         externalPlayerOwner.cancel()
     }
-
-    // --- Playlist tags across a shuffle rebuild ---
 
     private fun song(id: String) = Song(
         id = id,

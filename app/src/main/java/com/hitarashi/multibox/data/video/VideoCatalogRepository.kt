@@ -309,11 +309,6 @@ data class VideoSeasonDisplayResult(
     val missingCount: Int
 )
 
-/**
- * Computes missing positive integer episodes for [seasonNumber] across start gaps,
- * in-between gaps, and aired API-known trailing episodes while avoiding false positives
- * on multi-part/split episode uploads.
- */
 fun buildVideoSeasonEpisodeDisplayList(
     seasonNumber: Int,
     uploadedEpisodes: List<MediaEpisodeGroup>,
@@ -387,11 +382,6 @@ fun buildVideoSeasonEpisodeDisplayList(
     )
 }
 
-/**
- * Coordinates split-media Telegram channel scanning (`video`, `audio`, `subtitle`), JSON caption
- * indexing, cross-ID grouping into unified Movies/Shows/Anime items, metadata hydration, and
- * Jellyfin-style sticky stream selection & watch-progress persistence.
- */
 @Singleton
 class VideoCatalogRepository @Inject constructor(
     private val telegramGateway: TelegramMediaCatalogGateway,
@@ -696,10 +686,6 @@ class VideoCatalogRepository @Inject constructor(
             }
         }
 
-    /**
-     * Delta-only sync for background/foreground open: fetches only messages newer than the
-     * latest synced message ID per channel, falling back to full history only for empty channels.
-     */
     suspend fun syncIncrementalVideoChannels(maxMessagesPerChannel: Int = 2_000): Result<VideoSyncReport> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -758,9 +744,6 @@ class VideoCatalogRepository @Inject constructor(
             }
         }
 
-    /**
-     * Directly ingests newly arrived TDLib channel messages without refetching chat history from Telegram.
-     */
     suspend fun ingestIncomingMediaMessages(
         messages: List<TelegramCatalogMediaMessage>
     ): Result<Int> = withContext(Dispatchers.IO) {
@@ -1911,7 +1894,6 @@ class VideoCatalogRepository @Inject constructor(
             }
         }
 
-        /** Human-readable binary file size matching Telegram's MiB/GiB display (e.g. `2.62 GB`, `145 MB`). */
         fun formatStreamFileSize(bytes: Long): String? {
             if (bytes <= 0L) return null
             val kib = 1024.0

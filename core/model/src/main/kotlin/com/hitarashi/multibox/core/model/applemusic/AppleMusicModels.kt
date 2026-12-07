@@ -6,13 +6,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
-/** Normalized caption payload parsed from a Telegram media message. */
 data class ParsedTrackCaption(
     val trackId: String,
     val codec: String
 )
 
-/** One downloadable/streamable Telegram audio message variant for an Apple Music [appleTrackId]. */
 data class AppleMusicAudioVariant(
     val appleTrackId: String,
     val codec: String,
@@ -31,7 +29,6 @@ data class AppleMusicAudioVariant(
         get() = AudioCodecVariantSelector.displayLabel(codec)
 }
 
-/** Cached Apple Music catalog metadata scraped via MusicKit web developer token. */
 data class AppleMusicTrackMetadata(
     val trackId: String,
     val title: String,
@@ -66,7 +63,6 @@ data class AppleMusicTrackMetadata(
     }
 }
 
-/** Logical library entry combining cached Apple Music metadata and all Telegram codec variants. */
 data class AppleMusicTrackWithVariants(
     val appleTrackId: String,
     val metadata: AppleMusicTrackMetadata?,
@@ -74,7 +70,6 @@ data class AppleMusicTrackWithVariants(
     val preferredVariant: AppleMusicAudioVariant?
 )
 
-/** Parses `{"codec": "alac|ec-3|aac", "track_id": "xxxx"}` payloads from Telegram captions. */
 object TrackCaptionParser {
     private val lenientJson = Json { isLenient = true; ignoreUnknownKeys = true }
     private val trackIdRegex = Regex("^[A-Za-z0-9._-]{1,64}$")
@@ -126,9 +121,6 @@ enum class TelegramPreferredCodec(
     }
 }
 
-/**
- * Selects the optimal playback/download variant matching device capability and user codec preference.
- */
 object AudioCodecVariantSelector {
     private val DOLBY_CODECS = setOf("ec-3", "e-ac-3", "dolby", "dolby-atmos", "atmos")
 
@@ -159,10 +151,6 @@ object AudioCodecVariantSelector {
             ?: variants.maxByOrNull { preferenceScore(it.codec) }
     }
 
-    /**
-     * Selects the best playable variant, prioritizing an already-downloaded variant when one matches
-     * the user's codec preference (or any valid offline download when [preferredCodec] is [TelegramPreferredCodec.AUTO]).
-     */
     fun selectPreferredForPlayback(
         variants: List<AppleMusicAudioVariant>,
         dolbySupported: Boolean,

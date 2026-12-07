@@ -355,7 +355,6 @@ fun AccountOverviewDialog(
                         }
                     }
 
-                    // Official M3E FilledTonalButton as the single action
                     FilledTonalButton(
                         onClick = {
                             onDismiss()

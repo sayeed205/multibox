@@ -9,7 +9,6 @@ object SettingsRegistry {
 
     val allSettings: List<SettingSpec> by lazy {
         listOf(
-            // --- LIBRARY CATEGORY ---
             SettingSpec(
                 id = "library_excluded_directories",
                 itemKey = "item_library_excluded_directories",
@@ -225,7 +224,6 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setExternalLyricsEnabled(checked) }
             ),
 
-            // --- LYRICS SUBSCREEN (grouped under Playback) ---
             SettingSpec(
                 id = "playback_lyrics_subscreen",
                 itemKey = "item_playback_lyrics_subscreen",
@@ -345,7 +343,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("reset lyrics", "imported lyrics", "clear", "remove", "delete lyrics")
             ),
 
-            // --- ACCOUNTS (grouped under Library) ---
             SettingSpec(
                 id = "accounts_hub",
                 itemKey = "item_accounts_hub",
@@ -403,7 +400,6 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setAutoDownloadWifiOnly(checked) }
             ),
 
-            // --- APPEARANCE CATEGORY ---
             SettingSpec(
                 id = "appearance_app_language",
                 itemKey = "item_appearance_app_language",
@@ -633,7 +629,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("library tabs", "pill", "navigation mode", "tab row")
             ),
 
-            // --- PLAYBACK CATEGORY ---
             SettingSpec(
                 id = "playback_keep_playing",
                 itemKey = "item_playback_keep_playing",
@@ -793,7 +788,6 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setShowQueueHistory(checked) }
             ),
 
-            // --- BEHAVIOR CATEGORY ---
             SettingSpec(
                 id = "behavior_folder_back_gesture",
                 itemKey = "item_behavior_folder_back_gesture",
@@ -885,7 +879,6 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setHapticsEnabled(checked) }
             ),
 
-            // --- BACKUP & RESTORE CATEGORY ---
             SettingSpec(
                 id = "backup_export",
                 itemKey = "item_backup_export",
@@ -906,7 +899,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("restore", "import", "backup", "recover")
             ),
 
-            // --- DEVELOPER CATEGORY ---
             SettingSpec(
                 id = "developer_experimental",
                 itemKey = "item_developer_experimental",
@@ -968,7 +960,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("crash", "test", "diagnostics", "debug")
             ),
 
-            // --- VIDEO, READINGS & AUDIO BOOKMARKS ---
             SettingSpec(
                 id = "video_playback_main",
                 itemKey = "item_video_playback",
@@ -1001,7 +992,6 @@ object SettingsRegistry {
                 onAction = { nav -> nav.navigateSafely(Screen.AudioBookmarks.route) }
             ),
 
-            // --- EQUALIZER & DEVICE ---
             SettingSpec(
                 id = "equalizer_main",
                 itemKey = "item_equalizer_main",
@@ -1033,7 +1023,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("performance", "diagnostics", "lag", "stall", "report", "beta", "debug")
             ),
 
-            // --- ABOUT ---
             SettingSpec(
                 id = "about_app",
                 itemKey = "item_about_app",

@@ -17,8 +17,6 @@ class ConceptTableTest {
     private fun song(id: String, artist: String, genre: String): Song =
         Song.emptySong().copy(id = id, title = id, artist = artist, genre = genre)
 
-    // --- format ---------------------------------------------------------------------------
-
     @Test
     fun `parses families, moods and sparse fields`() {
         val parsed = table(
@@ -80,8 +78,6 @@ class ConceptTableTest {
         assertThat(ConceptTable.parse(sequenceOf("garbage", "")).lookupWord("heavy")).isNull()
         assertThat(ConceptTable.EMPTY.lookupWord("heavy")).isNull()
     }
-
-    // --- gap filling in the parser ----------------------------------------------------------
 
     private val library = listOf(
         song("metal", "Gojira", "Death Metal"),

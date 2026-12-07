@@ -77,9 +77,6 @@ internal data class RichChannelUploadSpec(
     val chapterKey: String? = null
 )
 
-/**
- * In-app UI notification emitted when new Telegram uploads are synced while the app is open.
- */
 data class TelegramUploadUiEvent(
     val id: Long,
     val title: String,
@@ -93,15 +90,6 @@ data class TelegramUploadUiEvent(
     val chapterKey: String? = null
 )
 
-/**
- * Coordinates foreground-only Telegram catalog auto-sync and in-app upload announcements.
- *
- * - Runs no background listener or foreground service when the app is closed or backgrounded.
- * - Posts no Android system notifications on new uploads.
- * - Auto-syncs assigned channels whenever the app enters the foreground with TDLib ready.
- * - Listens live for incoming posts/edits/deletions while in the foreground, syncs Room so
- *   screens update immediately, and emits [uploadUiEvents] for in-app UI feedback.
- */
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
 class TelegramChannelNotificationCoordinator @Inject constructor(
@@ -156,26 +144,15 @@ class TelegramChannelNotificationCoordinator @Inject constructor(
     private var isReadingsDebounceSyncing = false
     private val syncingMusicChats = mutableSetOf<Long>()
 
-    /**
-     * Marks the app as foregrounded, enabling live Telegram upload listening and triggering an
-     * auto-sync pass for any assigned channels.
-     */
     fun onAppForeground() {
         isAppInForegroundFlow.value = true
     }
 
-    /**
-     * Marks the app as backgrounded, immediately stopping live Telegram listeners and cancelling
-     * pending debounced foreground sync work.
-     */
     fun onAppBackground() {
         isAppInForegroundFlow.value = false
         cancelPendingDebounceJobsSync()
     }
 
-    /**
-     * Starts observing foreground state, bot bindings, and TDLib readiness inside [scope].
-     */
     fun start(scope: CoroutineScope) {
         if (started) return
         started = true

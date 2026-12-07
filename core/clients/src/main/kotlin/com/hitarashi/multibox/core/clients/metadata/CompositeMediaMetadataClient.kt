@@ -19,14 +19,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Deep implementation behind [MediaMetadataClient] orchestrating:
- * - **Anime:** AniList GraphQL (+ Sonarr SkyHook episode/still enrichment when TVDB is known), Trakt fallback.
- * - **Movies:** Radarr (`api.radarr.video`) -> Trakt (`extended=full`).
- * - **Shows:** Sonarr SkyHook (`skyhook.sonarr.tv`, bridging missing `tvdbId` via Trakt) -> Trakt (`extended=full`).
- * - **Enrichment:** Cinemeta (IMDb), TVmaze, Jikan (MAL), Kitsu, Bangumi, Shikimori, ARM/Yuna IDs,
- *   plus Simkl & MDBList public ratings when authenticated.
- */
 @Singleton
 class CompositeMediaMetadataClient @Inject constructor(
     private val radarrAdapter: RadarrMetadataAdapter,

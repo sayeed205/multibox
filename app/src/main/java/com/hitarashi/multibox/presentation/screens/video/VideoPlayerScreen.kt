@@ -186,7 +186,6 @@ fun VideoPlayerScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
     var transientStatusText by remember { mutableStateOf<String?>(null) }
 
-    // Gesture overlay state
     var doubleTapSeekDeltaMs by remember { mutableLongStateOf(0L) }
     var doubleTapPulseId by remember { mutableIntStateOf(0) }
     var isScrubbingGesture by remember { mutableStateOf(false) }
@@ -216,7 +215,6 @@ fun VideoPlayerScreen(
         onPauseMusic()
     }
 
-    // Default video playback to immersive sensor-landscape & restore phone portrait lock cleanly.
     DisposableEffect(activity) {
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -504,7 +502,6 @@ fun VideoPlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gesture capture layer beneath HUD controls
         VideoPlayerGestureSurface(
             isLocked = isLocked,
             durationMs = durationMs,
@@ -605,7 +602,6 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Brightness & Volume vertical gesture HUDs
         VerticalMeterPill(
             visible = showBrightnessHud,
             fraction = brightnessFraction,
@@ -628,7 +624,6 @@ fun VideoPlayerScreen(
                 .padding(end = 24.dp)
         )
 
-        // Transient feedback badges (2x hold speed, double-tap seek, horizontal scrub preview, aspect ratio)
         AnimatedVisibility(
             visible = isSpeedBoostActive || transientStatusText != null || isScrubbingGesture,
             enter = fadeIn(),
@@ -666,7 +661,6 @@ fun VideoPlayerScreen(
             DoubleTapSeekIndicator(deltaMs = doubleTapSeekDeltaMs)
         }
 
-        // Lock-mode minimal unlock pill
         AnimatedVisibility(
             visible = isLocked && showLockedPrompt,
             enter = fadeIn(),
@@ -688,7 +682,6 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Reefin-style player HUD overlay
         val pillContainerColor = Color.Black.copy(alpha = 0.64f)
         val epGroup = uiState.episode
         val activeBundle = uiState.bundle
@@ -707,7 +700,6 @@ fun VideoPlayerScreen(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.28f))
             ) {
-                // Top Bar: Back button + Title / Ends at timer on left; grouped controls pill on right
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -845,7 +837,6 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // Bottom Reefin Dock: Wavy Seekbar -> [Time & ±10s] | [Prev | Play/Pause | Next] | [Video | Speed | Audio | Sub]
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -859,7 +850,6 @@ fun VideoPlayerScreen(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Full-width Reefin wavy progress bar with chapter ticks & segment highlights
                     val safeDurationFloat = durationMs.coerceAtLeast(1L).toFloat()
                     Box(
                         modifier = Modifier
@@ -898,13 +888,11 @@ fun VideoPlayerScreen(
                         )
                     }
 
-                    // Three-group Reefin bottom toolbar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Left Pill: Elapsed / Total + ±10s seek
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = pillContainerColor,
@@ -953,7 +941,6 @@ fun VideoPlayerScreen(
                             }
                         }
 
-                        // Center Transport: Expressive Music-Player Morphing Controls
                         val prevEp = uiState.previousEpisode
                         val nextEp = uiState.nextEpisode
                         val transportAnimationSpec = remember {
@@ -1010,7 +997,6 @@ fun VideoPlayerScreen(
                             }
                         }
 
-                        // Right Pill: Separate Video, Speed, Audio, Subtitles pickers
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = pillContainerColor,
@@ -1071,7 +1057,6 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Always-accessible floating Skip Segment / Skip Chapter pill (glides above bottom dock when HUD is shown)
         val anySheetOpen = showQualitySheet || showSpeedSheet || showAudioSheet || showSubtitleSheet || showChaptersSheet
         val skipBottomPadding by animateDpAsState(
             targetValue = if (showControls) 128.dp else 24.dp,

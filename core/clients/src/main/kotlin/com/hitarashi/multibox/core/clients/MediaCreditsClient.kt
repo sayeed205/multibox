@@ -6,10 +6,6 @@ import com.hitarashi.multibox.core.model.media.MediaPersonIds
 import com.hitarashi.multibox.core.model.media.PersonProfile
 import com.hitarashi.multibox.core.model.media.VideoMediaType
 
-/**
- * Deep seam for resolving series/movie, season-scoped, episode-scoped cast & crew credits,
- * plus full person biographies and filmographies across Trakt and AniList.
- */
 interface MediaCreditsClient {
     suspend fun getTitleCredits(
         type: VideoMediaType,

@@ -13,15 +13,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.Locale
 
-/**
- * TDLib-agnostic authentication states surfaced to onboarding, settings, and offline guards.
- */
 sealed interface TelegramAuthState {
     data object Initializing : TelegramAuthState
 
-    /**
-     * Build-time TG_API_ID / TG_API_HASH were omitted and no runtime override has been saved yet.
-     */
     data class WaitingForApiCredentials(val message: String? = null) : TelegramAuthState
 
     data object WaitingForPhoneNumber : TelegramAuthState
@@ -46,9 +40,6 @@ sealed interface TelegramAuthState {
     data object Closed : TelegramAuthState
 }
 
-/**
- * API credentials used to initialize TDLib Parameters when build-time keys are absent or overridden.
- */
 data class TelegramApiCredentials(
     val apiId: Int,
     val apiHash: String
@@ -57,9 +48,6 @@ data class TelegramApiCredentials(
         get() = apiId > 0 && apiHash.isNotBlank()
 }
 
-/**
- * Authenticated Telegram account summary for display on Setup and Settings screens.
- */
 data class TelegramSessionUser(
     val id: Long,
     val firstName: String,
@@ -73,9 +61,6 @@ data class TelegramSessionUser(
             .ifBlank { username?.let { "@$it" } ?: phoneNumber ?: "Telegram User" }
 }
 
-/**
- * Deep seam hiding TDLib initialization, state machine updates, and session auth from feature UI.
- */
 interface TelegramAuthGateway {
     val authState: StateFlow<TelegramAuthState>
     val currentUser: StateFlow<TelegramSessionUser?>
@@ -215,10 +200,6 @@ data class TelegramIncomingChannelMessage(
     val mediaMessage: TelegramCatalogMediaMessage? = null
 )
 
-/**
- * Live mutation observed from TDLib for an existing channel post (caption/content edit or
- * permanent server-side deletion).
- */
 sealed interface TelegramChannelMutation {
     val chatId: Long
 

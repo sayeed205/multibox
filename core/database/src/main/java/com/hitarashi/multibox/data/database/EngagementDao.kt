@@ -7,10 +7,6 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
-/**
- * DAO for song engagement statistics.
- * Provides efficient database operations for tracking play counts and durations.
- */
 @Dao
 interface EngagementDao {
 
@@ -41,10 +37,6 @@ interface EngagementDao {
     @Query("DELETE FROM song_engagements")
     suspend fun clearAllEngagements()
 
-    /**
-     * Increments play count and updates last played timestamp atomically.
-     * More efficient than read-modify-write pattern.
-     */
     @Query("""
         INSERT INTO song_engagements (song_id, play_count, total_play_duration_ms, last_played_timestamp)
         VALUES (:songId, 1, :durationMs, :timestamp)
@@ -55,15 +47,9 @@ interface EngagementDao {
     """)
     suspend fun recordPlay(songId: String, durationMs: Long, timestamp: Long)
 
-    /**
-     * Get top songs by play count for quick access.
-     */
     @Query("SELECT * FROM song_engagements ORDER BY play_count DESC LIMIT :limit")
     suspend fun getTopPlayedSongs(limit: Int): List<SongEngagementEntity>
 
-    /**
-     * Get recently played songs ordered by last played timestamp.
-     */
     @Query("SELECT * FROM song_engagements WHERE last_played_timestamp > 0 ORDER BY last_played_timestamp DESC LIMIT :limit")
     suspend fun getRecentlyPlayedSongs(limit: Int): List<SongEngagementEntity>
 

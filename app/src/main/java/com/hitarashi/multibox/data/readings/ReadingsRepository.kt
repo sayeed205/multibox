@@ -125,10 +125,6 @@ data class ReadingChapterDisplayResult(
     val missingCount: Int
 )
 
-/**
- * Computes missing integer chapters (start gaps, in-between gaps, and API-known trailing chapters)
- * and interleaves dimmed placeholder entries cleanly with uploaded chapters.
- */
 fun buildReadingChapterDisplayList(series: ReadingSeriesUiModel): ReadingChapterDisplayResult {
     val coveredIntegers = HashSet<Int>()
     var maxUploadedInt = 0
@@ -364,11 +360,6 @@ class ReadingsRepository @Inject constructor(
             }
         }
 
-    /**
-     * Re-runs the bot handshake for the currently connected Multibox bot, updating assigned
-     * channels (e.g., newly registered `readings` channel), muting, and refreshing the Telegram
-     * "Multibox" chat folder.
-     */
     suspend fun resyncBotAndFolder(): Result<BotHandshakeOutcome> = withContext(Dispatchers.IO) {
         runCatching {
             val binding = tokenStore.observeBotBinding().first()
@@ -388,7 +379,6 @@ class ReadingsRepository @Inject constructor(
         }
     }
 
-    /** Refreshes remote metadata (AniList, MangaDex, MangaUpdates, Jikan, etc.) for one series. */
     suspend fun refreshSeriesMetadata(seriesKey: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val existing = readingDao.getSeries(seriesKey) ?: return@runCatching
@@ -546,10 +536,6 @@ class ReadingsRepository @Inject constructor(
             }
         }
 
-    /**
-     * Delta-only sync for background/foreground open: fetches only messages newer than the
-     * latest synced message ID per channel, falling back to full history only for empty channels.
-     */
     suspend fun syncIncrementalReadingChannels(maxMessagesPerChannel: Int = 2_000): Result<ReadingSyncReport> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -585,9 +571,6 @@ class ReadingsRepository @Inject constructor(
             }
         }
 
-    /**
-     * Directly ingests newly received TDLib channel posts without refetching chat history from Telegram.
-     */
     suspend fun ingestIncomingReadingMessages(
         messages: List<TelegramCatalogMediaMessage>
     ): Result<ReadingSyncReport> = withContext(Dispatchers.IO) {
@@ -603,9 +586,6 @@ class ReadingsRepository @Inject constructor(
         }
     }
 
-    /**
-     * Reconciles a live TDLib deletion or edit mutation in Room without rescanning Telegram history.
-     */
     suspend fun applyChannelMutation(mutation: TelegramChannelMutation): Boolean =
         withContext(Dispatchers.IO) {
             syncMutex.withLock {

@@ -56,12 +56,6 @@ data class MusicPostNotificationSummary(
     val albumId: Long? = null
 )
 
-/**
- * Coordinates Telegram audio channel scanning, live edit/delete reconciliation, caption JSON parsing
- * (`codec` + `track_id`), Room caching, batched on-device Apple Music catalog scraping, and
- * projection into [MusicDao] so synced tracks appear natively across Home, Songs, Albums, Artists,
- * and Search.
- */
 @Singleton
 class AppleCatalogRepository internal constructor(
     private val telegramCatalogGateway: TelegramMediaCatalogGateway,
@@ -217,10 +211,6 @@ class AppleCatalogRepository internal constructor(
         }
     }
 
-    /**
-     * Delta-only sync for background/foreground open: fetches only audio messages newer than
-     * the latest synced message ID, falling back to full sync only when the chat is empty.
-     */
     suspend fun syncIncrementalTelegramChat(
         chatId: Long,
         chatTitle: String,
@@ -249,9 +239,6 @@ class AppleCatalogRepository internal constructor(
         }
     }
 
-    /**
-     * Directly ingests newly received TDLib audio channel posts without refetching chat history.
-     */
     suspend fun ingestIncomingAudioMessages(
         chatId: Long,
         chatTitle: String,
@@ -348,18 +335,14 @@ class AppleCatalogRepository internal constructor(
 
                 val variants = buildVariantsFromMessages(messages, existingByTrackCodec)
 
-                // Reconcile edits/deletions within the scanned window (or entire chat when complete).
                 val newKeys = variants.mapTo(HashSet()) { it.appleTrackId to it.codec }
                 val oldestScanned = scanResult.oldestScannedMessageId
                 val removedVariants = existingForChat.filter { old ->
                     val keyStillActive = (old.appleTrackId to old.codec) in newKeys
                     if (keyStillActive) return@filter false
                     when {
-                        // Case 1: message still exists in channel but caption/codec changed or became non-music.
                         old.telegramMessageId in scannedMessageIds -> true
-                        // Case 2: complete history scanned -> any missing message was deleted from channel.
                         scanResult.reachedHistoryEnd -> true
-                        // Case 3: within partial scan window -> message inside scanned ID range is gone.
                         oldestScanned != null && old.telegramMessageId >= oldestScanned -> true
                         else -> false
                     }
@@ -393,10 +376,6 @@ class AppleCatalogRepository internal constructor(
         }
     }
 
-    /**
-     * Reconciles a live TDLib [TelegramChannelMutation] (channel message deletion or content/caption edit).
-     * Under strict-mirror mode, deleted or de-cataloged posts also remove their downloaded offline files.
-     */
     suspend fun applyChannelMutation(mutation: TelegramChannelMutation): Boolean = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             when (mutation) {
@@ -524,11 +503,6 @@ class AppleCatalogRepository internal constructor(
             )
         }
 
-    /**
-     * Projects synced Telegram music variants + Apple Music metadata into [MusicDao] (`songs`,
-     * `albums`, `artists`, `song_artist_cross_ref`) with [SourceType.TELEGRAM] and deterministic
-     * negative IDs so synced tracks appear natively alongside local music.
-     */
     suspend fun refreshMusicLibraryProjection() = withContext(Dispatchers.IO) {
         val allVariants = appleCatalogDao.getAllVariants()
         val existingTelegramSongIds = musicDao.getSongIdsBySourceType(SourceType.TELEGRAM)

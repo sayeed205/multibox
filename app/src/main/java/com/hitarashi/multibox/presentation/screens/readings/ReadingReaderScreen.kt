@@ -384,7 +384,6 @@ fun ReadingReaderScreen(
             }
         }
 
-        // Top Scrim Bar
         AnimatedVisibility(
             visible = showControls,
             enter = fadeIn() + slideInVertically { -it / 2 },
@@ -449,7 +448,6 @@ fun ReadingReaderScreen(
             }
         }
 
-        // M3 Expressive Floating Pill Scrubber Toolbar
         AnimatedVisibility(
             visible = showControls && uiState.pages.isNotEmpty(),
             enter = fadeIn() + slideInVertically { it / 2 },

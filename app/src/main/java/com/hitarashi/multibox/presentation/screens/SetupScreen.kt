@@ -464,50 +464,9 @@ fun SetupScreen(
                                 uiState = uiState,
                                 onModeSelected = setupViewModel::setAppThemeMode
                             )
-                            // Kept in codebase while temporarily excluded from active setup pages.
                             SetupPage.DirectorySelection,
                             SetupPage.LibraryLayout,
                             SetupPage.NavBarLayout -> Unit
-                            /*
-                            SetupPage.DirectorySelection -> DirectorySelectionPage(
-                                uiState = uiState,
-                                currentPath = currentPath,
-                                directoryChildren = directoryChildren,
-                                availableStorages = availableStorages,
-                                selectedStorageIndex = selectedStorageIndex,
-                                isExplorerPriming = isExplorerPriming,
-                                isExplorerReady = isExplorerReady,
-                                isCurrentDirectoryResolved = isCurrentDirectoryResolved,
-                                isAtRoot = setupViewModel.isAtRoot(),
-                                explorerRoot = setupViewModel.explorerRoot(),
-                                onOpenExplorer = setupViewModel::openExplorer,
-                                onNavigateTo = setupViewModel::loadDirectory,
-                                onNavigateUp = setupViewModel::navigateUp,
-                                onRefresh = setupViewModel::refreshCurrentDirectory,
-                                onPrimeExplorer = setupViewModel::primeExplorer,
-                                onSkip = {
-                                    navigateToPage(pagerState.currentPage + 1)
-                                },
-                                onToggleAllowed = setupViewModel::toggleDirectoryAllowed,
-                                onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
-                                onStorageSelected = setupViewModel::selectStorage
-                            )
-                            SetupPage.LibraryLayout -> LibraryLayoutPage(
-                                uiState = uiState,
-                                onModeSelected = setupViewModel::setLibraryNavigationMode,
-                                onSkip = {
-                                    navigateToPage(pagerState.currentPage + 1)
-                                }
-                            )
-                            SetupPage.NavBarLayout -> NavBarLayoutPage(
-                                uiState = uiState,
-                                onModeSelected = setupViewModel::setNavBarStyle,
-                                onCustomizeRadius = { showCornerRadiusOverlay = true },
-                                onSkip = {
-                                    navigateToPage(pagerState.currentPage + 1)
-                                }
-                            )
-                            */
                         }
                     }
                 }

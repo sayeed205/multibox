@@ -41,15 +41,10 @@ data class Artist(
         )
     }
 
-    /** Returns the image URL/path to use, preferring the user's custom image. */
     val effectiveImageUrl: String?
         get() = customImageUri?.takeIf { it.isNotBlank() } ?: imageUrl?.takeIf { it.isNotBlank() }
 }
 
-/**
- * Represents a simplified artist reference for multi-artist support.
- * Used when displaying multiple artists for a song.
- */
 data class ArtistRef(
     val id: Long,
     val name: String,

@@ -241,7 +241,6 @@ private fun EpisodicCreditPersonCard(
         label = "personCardScale"
     )
 
-    // Concentric radius: 18dp card shell around 4dp padding -> 14dp portrait frame
     Column(
         modifier = Modifier
             .width(108.dp)

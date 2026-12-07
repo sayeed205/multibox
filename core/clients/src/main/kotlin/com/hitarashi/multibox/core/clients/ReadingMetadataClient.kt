@@ -44,7 +44,6 @@ data class ReadingSearchHit(
     val ids: MediaExternalIds
 )
 
-/** Optional ComicVine API key provider for Western comics metadata. */
 fun interface ComicVineApiKeyProvider {
     fun getApiKey(): String
 }
@@ -57,15 +56,10 @@ data class MetronCredentials(
         get() = username.isNotBlank() && password.isNotBlank()
 }
 
-/** Optional Metron API credentials provider for Western comics metadata. */
 fun interface MetronCredentialsProvider {
     fun getCredentials(): MetronCredentials
 }
 
-/**
- * Deep seam for manga/manhwa/manhua/webtoon/comic/novel metadata resolution & search across
- * AniList, MangaDex, MangaUpdates, Jikan (MAL), Kitsu, OpenLibrary, ComicVine, and Metron.
- */
 interface ReadingMetadataClient {
     suspend fun resolveReading(
         type: ReadingMediaType,

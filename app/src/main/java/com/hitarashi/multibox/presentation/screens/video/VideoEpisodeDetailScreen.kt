@@ -69,10 +69,6 @@ import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
 import java.io.File
 import java.util.Locale
 
-/**
- * Dedicated Reefin-aligned Episode (or Extra) Detail screen showing the hero still frame,
- * episode overview, action controls, video/audio/subtitle selectors, and play CTA.
- */
 @Composable
 fun VideoEpisodeDetailScreen(
     onBackClick: () -> Unit,

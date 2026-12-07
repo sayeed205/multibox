@@ -29,10 +29,6 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * TDLib implementation for bot handshake, folder/mute automation, chat listing,
- * live channel notifications, and audio caption scanning.
- */
 @Singleton
 internal class TdlibMediaCatalogGateway @Inject constructor(
     private val authGateway: TdlibAuthGateway

@@ -12,10 +12,6 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless Wikipedia MediaWiki chapter-list fallback (`en.wikipedia.org/w/api.php`) for licensed
- * manga/comics whose chapters are absent from MangaDex/Kitsu feeds.
- */
 @Singleton
 class WikipediaReadingChaptersAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

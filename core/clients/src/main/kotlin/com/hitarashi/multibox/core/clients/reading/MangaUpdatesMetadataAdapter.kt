@@ -27,9 +27,6 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless MangaUpdates REST v1 series lookup & search adapter.
- */
 @Singleton
 class MangaUpdatesMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

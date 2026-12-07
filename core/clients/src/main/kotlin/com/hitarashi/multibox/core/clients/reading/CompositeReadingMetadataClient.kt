@@ -16,10 +16,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Deep implementation of [ReadingMetadataClient] coordinating parallel enrichment across
- * AniList Manga, MangaDex, MangaUpdates, Jikan (MAL), Kitsu, OpenLibrary, ComicVine, and Metron.
- */
 @Singleton
 class CompositeReadingMetadataClient @Inject constructor(
     private val aniListAdapter: AniListMetadataAdapter,

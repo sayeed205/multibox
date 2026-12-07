@@ -22,9 +22,6 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless Kitsu JSON:API manga/novel lookup & search adapter (`https://kitsu.app/api/edge/manga`).
- */
 @Singleton
 class KitsuReadingMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

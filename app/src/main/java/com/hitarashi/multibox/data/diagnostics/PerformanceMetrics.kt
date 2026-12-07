@@ -140,8 +140,6 @@ object PerformanceMetrics {
     var widgetActive: Boolean = false
         private set
 
-    // ---- Producers -----------------------------------------------------------
-
     fun recordTiming(name: String, durationMs: Long) {
         if (durationMs < 0) return
         timings.computeIfAbsent(name) { TimingStat() }.record(durationMs.toDouble())
@@ -239,8 +237,6 @@ object PerformanceMetrics {
     fun setWidgetActive(active: Boolean) {
         widgetActive = active
     }
-
-    // ---- Consumer ------------------------------------------------------------
 
     fun snapshot(): Snapshot {
         val timingSnap = timings.entries

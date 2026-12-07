@@ -149,8 +149,6 @@ class PlaylistIntentEngineTest {
         assertThat(result).isNotEmpty()
     }
 
-    // ---- Tempo/energy scoring (BPM slider + mood conflicts) ----------------------------
-
     @Test
     fun `chillout with low bpm target excludes heavy metal even when metal dominates play counts`() {
         // Regression: this exact query shape (UI appends the BPM directive) once degenerated

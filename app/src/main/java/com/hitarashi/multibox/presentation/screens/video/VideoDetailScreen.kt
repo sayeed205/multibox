@@ -84,9 +84,6 @@ import com.hitarashi.multibox.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
-/**
- * Reefin-aligned Detail Screen wrapped in dynamic Material You colors extracted from the Show/Anime artwork.
- */
 @Composable
 fun VideoDetailScreen(
     onBackClick: () -> Unit,

@@ -1622,7 +1622,6 @@ private fun formatTimelineLabelForRange(
  * If nothing matches the original trimmed label is returned unchanged.
  */
 private fun convertHourLabel(label: String, use24Hour: Boolean): String {
-    // --- attempt 1: "H am/pm" or "H:MM am/pm" ---
     val amPmMatch = Regex("(?i)^(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)$").matchEntire(label)
     if (amPmMatch != null) {
         val hour12 = amPmMatch.groupValues[1].toIntOrNull() ?: return label
@@ -1641,7 +1640,6 @@ private fun convertHourLabel(label: String, use24Hour: Boolean): String {
         }
     }
 
-    // --- attempt 2: already "HH:MM" 24h format ---
     val h24Match = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(label)
     if (h24Match != null) {
         val hour24 = h24Match.groupValues[1].toIntOrNull() ?: return label
@@ -1654,7 +1652,6 @@ private fun convertHourLabel(label: String, use24Hour: Boolean): String {
         }
     }
 
-    // --- attempt 3: bare integer hour, e.g. "7" or "19" ---
     val bareHour = label.toIntOrNull()
     if (bareHour != null && bareHour in 0..23) {
         return if (use24Hour) {

@@ -28,9 +28,6 @@ import okhttp3.Request
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Keyless OpenLibrary metadata adapter (`isbn` / `ol` work ID / book search) for Novels & Light Novels.
- */
 @Singleton
 class OpenLibraryMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,
@@ -141,9 +138,6 @@ class OpenLibraryMetadataAdapter internal constructor(
     }
 }
 
-/**
- * ComicVine volume metadata adapter for Western Comics (uses optional [ComicVineApiKeyProvider]).
- */
 @Singleton
 class ComicVineMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,
@@ -282,9 +276,6 @@ class ComicVineMetadataAdapter internal constructor(
     }
 }
 
-/**
- * Metron REST API series metadata adapter for Western Comics (uses optional [MetronCredentialsProvider]).
- */
 @Singleton
 class MetronMetadataAdapter internal constructor(
     private val okHttpClient: OkHttpClient,

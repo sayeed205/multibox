@@ -145,10 +145,8 @@ fun ExpressivePullToRefreshBox(
                 onRefresh = handleRefresh
             )
     ) {
-        // 0. Optional pinned hero backdrop anchored at the top edge behind pushed foreground UI.
         pinnedBackdrop?.invoke(this, offsetPx, pullFraction)
 
-        // 1. Pushed-down screen content (translates cleanly downward; zero overlap).
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -156,7 +154,6 @@ fun ExpressivePullToRefreshBox(
             content = content
         )
 
-        // 2. Top reveal slot opening above all pushed UI as the screen pulls down.
         if (offsetPx > 1f) {
             val revealAlpha = (pullFraction / 0.35f).coerceIn(0f, 1f)
             val revealScale = 0.45f + 0.55f * pullFraction.coerceIn(0f, 1f)
