@@ -106,7 +106,7 @@ fun WatchSearchScreen(
     val label = when (uiState.activeExperience) {
         AppExperience.ANIME -> "Anime"
         AppExperience.MOVIES -> "Movies"
-        else -> "Series"
+        else -> "Shows"
     }
     val bottomPadding = paddingValuesParent.calculateBottomPadding() + 132.dp
 

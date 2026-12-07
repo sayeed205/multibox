@@ -65,7 +65,7 @@ import java.io.File
 private fun AppExperience.topBarLabelAndIcon(): Pair<String, ImageVector> = when (this) {
     AppExperience.MUSIC -> "Music" to Icons.Rounded.MusicNote
     AppExperience.MOVIES -> "Movies" to Icons.Rounded.Movie
-    AppExperience.SHOWS -> "Series" to Icons.Rounded.Tv
+    AppExperience.SHOWS -> "Shows" to Icons.Rounded.Tv
     AppExperience.ANIME -> "Anime" to Icons.Rounded.AutoAwesome
     AppExperience.READINGS -> "Readings" to Icons.AutoMirrored.Rounded.MenuBook
 }
@@ -79,7 +79,7 @@ private val SpaceOrder = listOf(
 )
 
 /**
- * Shared top chrome across all Multibox experiences (Music, Movies, Series, Anime, Readings):
+ * Shared top chrome across all Multibox experiences (Music, Movies, Shows, Anime, Readings):
  * an M3E space-switcher pill on the left and the Telegram account avatar button on the right,
  * backing both the M3E space switcher bottom sheet and [AccountOverviewDialog].
  */

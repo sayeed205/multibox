@@ -622,7 +622,7 @@ private fun PersonLibraryCreditRow(
                 val typeBadge = when (entry.matchedLibraryMediaType?.let(VideoMediaType::fromWire) ?: entry.mediaType) {
                     VideoMediaType.MOVIE -> "Movie"
                     VideoMediaType.ANIME -> "Anime"
-                    VideoMediaType.SHOW -> "Series"
+                    VideoMediaType.SHOW -> "Show"
                 }
                 Surface(
                     shape = RoundedCornerShape(6.dp),

@@ -245,7 +245,7 @@ fun AppNavigation(
                         navigateToExperienceHome(navController, target)
                     },
                     onOpenSettings = { navController.navigateSafely(Screen.Settings.route) },
-                    onOpenSeriesSpace = {
+                    onOpenShowsSpace = {
                         videoVm.switchExperience(AppExperience.SHOWS)
                         navController.navigateToRootSafely(Screen.WatchHome.route, saveAndRestoreState = false)
                     },

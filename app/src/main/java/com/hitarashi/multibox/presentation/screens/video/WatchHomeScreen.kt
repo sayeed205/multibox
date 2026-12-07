@@ -306,8 +306,8 @@ private fun EpisodicOnboardingCard(
             "Assign Telegram channels for Anime, match metadata via AniList/Sonarr/Trakt, and pick up every episode right where you left off."
         AppExperience.MOVIES -> "Movies" to
             "Assign Telegram channels for Movies, match metadata via Radarr/Trakt/TMDb, and pick up every film right where you left off."
-        else -> "Series" to
-            "Assign Telegram channels for Series, match metadata via Sonarr/Trakt, and pick up every episode right where you left off."
+        else -> "Shows" to
+            "Assign Telegram channels for Shows, match metadata via Sonarr/Trakt, and pick up every episode right where you left off."
     }
     Card(
         shape = AbsoluteSmoothCornerShape(26.dp, 60),

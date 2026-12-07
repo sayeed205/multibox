@@ -41,7 +41,7 @@ fun SpaceComingSoonScreen(
     experience: AppExperience,
     onSwitchExperience: (AppExperience) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSeriesSpace: () -> Unit,
+    onOpenShowsSpace: () -> Unit,
     onOpenAnimeSpace: () -> Unit
 ) {
     val isMovies = experience == AppExperience.MOVIES
@@ -119,10 +119,10 @@ fun SpaceComingSoonScreen(
                             Spacer(Modifier.size(6.dp))
                             Text("Anime")
                         }
-                        OutlinedButton(onClick = onOpenSeriesSpace, shape = CircleShape) {
+                        OutlinedButton(onClick = onOpenShowsSpace, shape = CircleShape) {
                             Icon(Icons.Rounded.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(6.dp))
-                            Text("Series")
+                            Text("Shows")
                         }
                     }
                 }
