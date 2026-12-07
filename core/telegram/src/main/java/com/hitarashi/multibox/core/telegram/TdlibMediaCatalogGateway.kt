@@ -5,15 +5,18 @@ import com.hitarashi.multibox.core.model.telegram.BotHandshakeOutcome
 import com.hitarashi.multibox.core.model.telegram.ParsedBotConnectReply
 import com.hitarashi.multibox.core.model.telegram.TelegramAssignedChannel
 import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
+import com.hitarashi.multibox.core.model.telegram.TelegramBotGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramBotSummary
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramCatalogMediaMessage
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.core.model.telegram.TelegramChatSummary
+import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamState
 import com.hitarashi.multibox.core.model.telegram.TelegramIncomingChannelMessage
-import com.hitarashi.multibox.core.model.telegram.TelegramMediaCatalogGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramMediaScanResult
+import com.hitarashi.multibox.core.model.telegram.TelegramProfileAudioGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -32,7 +35,10 @@ import javax.inject.Singleton
 @Singleton
 internal class TdlibMediaCatalogGateway @Inject constructor(
     private val authGateway: TdlibAuthGateway
-) : TelegramMediaCatalogGateway {
+) : TelegramBotGateway,
+    TelegramChannelFeedGateway,
+    TelegramFileStreamGateway,
+    TelegramProfileAudioGateway {
 
     override val incomingNewMessages: Flow<TelegramIncomingChannelMessage> = authGateway.updates
         .filterIsInstance<TdApi.UpdateNewMessage>()
@@ -116,12 +122,11 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     override suspend fun listKnownBots(limit: Int): Result<List<TelegramBotSummary>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val safeLimit = limit.coerceIn(1, 200)
-                warmMainChatList(safeLimit)
-                val chats = authGateway.sendRequest<TdApi.Chats>(
-                    TdApi.GetChats(TdApi.ChatListMain(), safeLimit)
-                )
-                (chats.chatIds ?: LongArray(0)).toList().mapNotNull { chatId ->
+                val safeLimit = limit.coerceIn(1, 500)
+                val mainIds = loadChatIdsAcrossBatches(TdApi.ChatListMain(), safeLimit, allowEmptyOnFailure = false)
+                val archiveIds = loadChatIdsAcrossBatches(TdApi.ChatListArchive(), safeLimit, allowEmptyOnFailure = true)
+                val allChatIds = (mainIds + archiveIds).distinct()
+                allChatIds.mapNotNull { chatId ->
                     runCatching {
                         val chat = authGateway.sendRequest<TdApi.Chat>(TdApi.GetChat(chatId))
                         val privateChat = chat.type as? TdApi.ChatTypePrivate ?: return@mapNotNull null
@@ -232,158 +237,100 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             }
         }
 
-    override suspend fun scanChatAudioMessages(
+    override suspend fun scanChatAudio(
         chatId: Long,
+        afterMessageId: Long?,
         maxMessages: Int
-    ): Result<List<TelegramCatalogAudioMessage>> =
-        scanChatAudioHistory(chatId, maxMessages).map { it.messages }
-
-    override suspend fun scanChatAudioHistory(
-        chatId: Long,
-        maxMessages: Int
-    ): Result<TelegramAudioScanResult> = scanChatHistoryItems(chatId, maxMessages, ::extractAudioMessage)
-        .map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
-            TelegramAudioScanResult(
-                messages = messages,
-                reachedHistoryEnd = reachedHistoryEnd,
-                oldestScannedMessageId = oldestSeenMessageId
-            )
-        }
-
-    override suspend fun scanChatAudioSince(
-        chatId: Long,
-        afterMessageId: Long,
-        maxMessages: Int
-    ): Result<TelegramAudioScanResult> = scanChatHistorySinceItems(
+    ): Result<TelegramAudioScanResult> = scanChatAudioPage(
         chatId = chatId,
+        beforeMessageId = null,
         afterMessageId = afterMessageId,
         maxMessages = maxMessages
-    ) { cid, msg -> extractAudioMessage(cid, msg) }.map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
-        TelegramAudioScanResult(
-            messages = messages,
-            reachedHistoryEnd = reachedHistoryEnd,
-            oldestScannedMessageId = oldestSeenMessageId
-        )
-    }
+    )
 
-    override suspend fun scanChatMediaHistory(
+    override suspend fun scanChatAudioPage(
         chatId: Long,
+        beforeMessageId: Long?,
+        afterMessageId: Long?,
         maxMessages: Int
-    ): Result<TelegramMediaScanResult> = withContext(Dispatchers.IO) {
-        val opened = runCatching {
-            authGateway.sendRequest<TdApi.Ok>(TdApi.OpenChat(chatId))
-        }.isSuccess
-        try {
-            // Query server-backed document index so edited captions are always refreshed
-            // even when TDLib already cached older GetChatHistory pages locally.
-            val freshDocs = fetchFreshDocumentMessages(chatId, maxMessages)
-            scanChatHistoryItems(chatId, maxMessages) { cid, msg ->
-                extractMediaMessage(cid, freshDocs[msg.id] ?: msg)
-            }.map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
-                TelegramMediaScanResult(
+    ): Result<TelegramAudioScanResult> =
+        scanChatItems(chatId, afterMessageId, maxMessages, beforeMessageId, ::extractAudioMessage)
+            .map { (messages, reachedHistoryEnd, oldestSeenMessageId) ->
+                TelegramAudioScanResult(
                     messages = messages,
                     reachedHistoryEnd = reachedHistoryEnd,
                     oldestScannedMessageId = oldestSeenMessageId
                 )
             }
+
+    override suspend fun scanChatMedia(
+        chatId: Long,
+        afterMessageId: Long?,
+        maxMessages: Int
+    ): Result<TelegramMediaScanResult> = scanChatMediaPage(
+        chatId = chatId,
+        beforeMessageId = null,
+        afterMessageId = afterMessageId,
+        maxMessages = maxMessages
+    )
+
+    override suspend fun scanChatMediaPage(
+        chatId: Long,
+        beforeMessageId: Long?,
+        afterMessageId: Long?,
+        maxMessages: Int
+    ): Result<TelegramMediaScanResult> = withContext(Dispatchers.IO) {
+        val opened = if (afterMessageId == null) {
+            runCatching { authGateway.sendRequest<TdApi.Ok>(TdApi.OpenChat(chatId)) }.isSuccess
+        } else {
+            false
+        }
+        try {
+            // Query server-backed document index on full head scans so edited captions refresh
+            // even when TDLib already cached older GetChatHistory pages locally.
+            val freshDocs = if (afterMessageId == null && beforeMessageId == null) {
+                fetchFreshDocumentMessages(chatId, maxMessages)
+            } else {
+                emptyMap()
+            }
+            val rawResult = scanChatItems(chatId, afterMessageId, maxMessages, beforeMessageId) { _, msg -> msg }
+            rawResult.map { (rawMsgs, reachedHistoryEnd, oldestSeenMessageId) ->
+                if (rawMsgs.isEmpty()) {
+                    TelegramMediaScanResult(
+                        messages = emptyList(),
+                        reachedHistoryEnd = reachedHistoryEnd,
+                        oldestScannedMessageId = oldestSeenMessageId
+                    )
+                } else {
+                    val idsNeedingFresh = rawMsgs.mapNotNull { raw ->
+                        if (raw.id in freshDocs) null else raw.id
+                    }
+                    val freshById = HashMap<Long, TdApi.Message>(rawMsgs.size).apply {
+                        putAll(freshDocs)
+                    }
+                    idsNeedingFresh.chunked(100).forEach { idChunk ->
+                        runCatching {
+                            authGateway.sendRequest<TdApi.Messages>(
+                                TdApi.GetMessages(chatId, idChunk.toLongArray())
+                            )
+                        }.getOrNull()?.messages.orEmpty().filterNotNull().forEach { freshMsg ->
+                            freshById[freshMsg.id] = freshMsg
+                        }
+                    }
+                    val extracted = rawMsgs.mapNotNull { raw ->
+                        extractMediaMessage(chatId, freshById[raw.id] ?: raw)
+                    }
+                    TelegramMediaScanResult(
+                        messages = extracted,
+                        reachedHistoryEnd = reachedHistoryEnd,
+                        oldestScannedMessageId = oldestSeenMessageId
+                    )
+                }
+            }
         } finally {
             if (opened) {
                 runCatching { authGateway.sendRequest<TdApi.Ok>(TdApi.CloseChat(chatId)) }
             }
-        }
-    }
-
-    override suspend fun scanChatMediaSince(
-        chatId: Long,
-        afterMessageId: Long,
-        maxMessages: Int
-    ): Result<TelegramMediaScanResult> = withContext(Dispatchers.IO) {
-        val rawResult = scanChatHistorySinceItems(
-            chatId = chatId,
-            afterMessageId = afterMessageId,
-            maxMessages = maxMessages
-        ) { _, msg -> msg }
-        rawResult.map { (rawMsgs, reachedHistoryEnd, oldestSeenMessageId) ->
-            if (rawMsgs.isEmpty()) {
-                TelegramMediaScanResult(
-                    messages = emptyList(),
-                    reachedHistoryEnd = reachedHistoryEnd,
-                    oldestScannedMessageId = oldestSeenMessageId
-                )
-            } else {
-                val freshById = HashMap<Long, TdApi.Message>(rawMsgs.size)
-                rawMsgs.map { it.id }.chunked(100).forEach { idChunk ->
-                    runCatching {
-                        authGateway.sendRequest<TdApi.Messages>(
-                            TdApi.GetMessages(chatId, idChunk.toLongArray())
-                        )
-                    }.getOrNull()?.messages.orEmpty().filterNotNull().forEach { freshMsg ->
-                        freshById[freshMsg.id] = freshMsg
-                    }
-                }
-                val extracted = rawMsgs.mapNotNull { raw ->
-                    extractMediaMessage(chatId, freshById[raw.id] ?: raw)
-                }
-                TelegramMediaScanResult(
-                    messages = extracted,
-                    reachedHistoryEnd = reachedHistoryEnd,
-                    oldestScannedMessageId = oldestSeenMessageId
-                )
-            }
-        }
-    }
-
-    private suspend fun <T> scanChatHistorySinceItems(
-        chatId: Long,
-        afterMessageId: Long,
-        maxMessages: Int,
-        extractor: (Long, TdApi.Message) -> T?
-    ): Result<HistoryScanPageResult<T>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val collected = mutableListOf<T>()
-            val seenIds = HashSet<Long>()
-            var fromMessageId = 0L
-            var remaining = maxMessages.coerceIn(1, 10_000)
-            var reachedBoundary = false
-            var oldestSeenMessageId: Long? = null
-
-            while (remaining > 0) {
-                val pageLimit = minOf(remaining, 100)
-                val page = authGateway.sendRequest<TdApi.Messages>(
-                    TdApi.GetChatHistory(chatId, fromMessageId, 0, pageLimit, false)
-                )
-                val msgs = page.messages
-                if (msgs.isNullOrEmpty()) {
-                    reachedBoundary = true
-                    break
-                }
-
-                var newlySeen = 0
-                for (msg in msgs) {
-                    oldestSeenMessageId = oldestSeenMessageId?.let { minOf(it, msg.id) } ?: msg.id
-                    if (msg.id <= afterMessageId) {
-                        reachedBoundary = true
-                        continue
-                    }
-                    if (seenIds.add(msg.id)) {
-                        newlySeen++
-                        extractor(chatId, msg)?.let(collected::add)
-                    }
-                }
-
-                val oldestId = msgs.last().id
-                if (reachedBoundary || oldestId == fromMessageId || newlySeen == 0) {
-                    reachedBoundary = true
-                    break
-                }
-                fromMessageId = oldestId
-                remaining -= newlySeen
-            }
-            HistoryScanPageResult(
-                items = collected,
-                reachedHistoryEnd = reachedBoundary,
-                oldestSeenMessageId = oldestSeenMessageId
-            )
         }
     }
 
@@ -393,7 +340,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     ): Map<Long, TdApi.Message> {
         val fresh = HashMap<Long, TdApi.Message>()
         var fromMessageId = 0L
-        var remaining = maxMessages.coerceIn(1, 10_000)
+        var remaining = maxMessages.coerceAtLeast(1)
         while (remaining > 0) {
             val pageLimit = minOf(remaining, 100)
             val found = runCatching {
@@ -427,17 +374,21 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
         val oldestSeenMessageId: Long?
     )
 
-    private suspend fun <T> scanChatHistoryItems(
+    private suspend fun <T> scanChatItems(
         chatId: Long,
+        afterMessageId: Long?,
         maxMessages: Int,
+        beforeMessageId: Long? = null,
         extractor: (Long, TdApi.Message) -> T?
     ): Result<HistoryScanPageResult<T>> = withContext(Dispatchers.IO) {
         runCatching {
             val collected = mutableListOf<T>()
-            val seenIds = HashSet<Long>()
-            var fromMessageId = 0L
-            var remaining = maxMessages.coerceIn(1, 10_000)
-            var reachedHistoryEnd = false
+            val seenIds = HashSet<Long>().apply {
+                if (beforeMessageId != null) add(beforeMessageId)
+            }
+            var fromMessageId = beforeMessageId ?: 0L
+            var remaining = maxMessages.coerceAtLeast(1)
+            var reachedBoundary = false
             var oldestSeenMessageId: Long? = null
 
             while (remaining > 0) {
@@ -447,13 +398,17 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 )
                 val msgs = page.messages
                 if (msgs.isNullOrEmpty()) {
-                    reachedHistoryEnd = true
+                    reachedBoundary = true
                     break
                 }
 
                 var newlySeen = 0
-                msgs.forEach { msg ->
+                for (msg in msgs) {
                     oldestSeenMessageId = oldestSeenMessageId?.let { minOf(it, msg.id) } ?: msg.id
+                    if (afterMessageId != null && msg.id <= afterMessageId) {
+                        reachedBoundary = true
+                        continue
+                    }
                     if (seenIds.add(msg.id)) {
                         newlySeen++
                         extractor(chatId, msg)?.let(collected::add)
@@ -461,8 +416,8 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 }
 
                 val oldestId = msgs.last().id
-                if (oldestId == fromMessageId || newlySeen == 0) {
-                    reachedHistoryEnd = true
+                if (reachedBoundary || oldestId == fromMessageId || newlySeen == 0) {
+                    reachedBoundary = true
                     break
                 }
                 fromMessageId = oldestId
@@ -470,7 +425,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             }
             HistoryScanPageResult(
                 items = collected,
-                reachedHistoryEnd = reachedHistoryEnd,
+                reachedHistoryEnd = reachedBoundary,
                 oldestSeenMessageId = oldestSeenMessageId
             )
         }
@@ -593,7 +548,7 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
             }
 
             throw IllegalStateException(
-                "Telegram file $fileId (chat=$chatId, msg=$messageId) has no playable audio stream."
+                "Telegram file $fileId (chat=$chatId, msg=$messageId) has no playable file."
             )
         }
     }
@@ -713,6 +668,36 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
                 TdApi.LoadChats(TdApi.ChatListMain(), safeLimit)
             )
         }
+    }
+
+    private suspend fun loadChatIdsAcrossBatches(
+        chatList: TdApi.ChatList,
+        maxChats: Int,
+        allowEmptyOnFailure: Boolean
+    ): List<Long> {
+        var lastCount = -1
+        repeat(12) {
+            val loaded = runCatching {
+                authGateway.sendRequest<TdApi.Ok>(TdApi.LoadChats(chatList, 100))
+            }
+            if (loaded.isFailure) return@repeat
+            val current = runCatching {
+                authGateway.sendRequest<TdApi.Chats>(TdApi.GetChats(chatList, maxChats))
+            }.getOrNull()?.chatIds ?: return emptyList()
+            if (current.size >= maxChats || current.size <= lastCount) {
+                return current.toList()
+            }
+            lastCount = current.size
+        }
+        val chatsResult = runCatching {
+            authGateway.sendRequest<TdApi.Chats>(TdApi.GetChats(chatList, maxChats))
+        }
+        val chats = if (allowEmptyOnFailure) {
+            chatsResult.getOrNull() ?: return emptyList()
+        } else {
+            chatsResult.getOrThrow()
+        }
+        return (chats.chatIds ?: LongArray(0)).toList()
     }
 
     private suspend fun awaitBotConnectReply(

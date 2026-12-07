@@ -141,10 +141,10 @@ class TdlibMediaCatalogGatewayTest {
         } returns TdApi.Messages(0, emptyArray())
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
-        val result = gateway.scanChatAudioMessages(chatId = -1001L, maxMessages = 10)
+        val result = gateway.scanChatAudio(chatId = -1001L, maxMessages = 10)
 
         assertThat(result.isSuccess).isTrue()
-        val list = result.getOrThrow()
+        val list = result.getOrThrow().messages
         assertThat(list).hasSize(2)
         assertThat(list[0].fileName).isEqualTo("Fallback Title")
         assertThat(list[0].fileSizeBytes).isEqualTo(3000L)
@@ -194,10 +194,10 @@ class TdlibMediaCatalogGatewayTest {
         } returns TdApi.Messages(0, emptyArray())
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
-        val result = gateway.scanChatAudioMessages(chatId = -1001L, maxMessages = 150)
+        val result = gateway.scanChatAudio(chatId = -1001L, maxMessages = 150)
 
         assertThat(result.isSuccess).isTrue()
-        val messages = result.getOrThrow()
+        val messages = result.getOrThrow().messages
         assertThat(messages).hasSize(101)
         assertThat(messages[1].fileName).isEqualTo("track_999")
         assertThat(messages.last().fileName).isEqualTo("bonus.m4a")
@@ -237,6 +237,51 @@ class TdlibMediaCatalogGatewayTest {
             id = 200L; title = "Human"; type = TdApi.ChatTypePrivate(200L)
         }
         assertThat(gateway.searchBotByUsername("@human").isFailure).isTrue()
+    }
+
+    @Test
+    fun `listKnownBots paginates LoadChats and includes bots from Archive chat list`() = runTest {
+        val authGateway = stubAuthGateway()
+        coEvery {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.LoadChats && it.chatList is TdApi.ChatListMain })
+        } returnsMany listOf(TdApi.Ok(), TdApi.Ok())
+        coEvery {
+            authGateway.sendRequest<TdApi.Chats>(match { it is TdApi.GetChats && it.chatList is TdApi.ChatListMain })
+        } returnsMany listOf(
+            TdApi.Chats(1, longArrayOf(100L)),
+            TdApi.Chats(2, longArrayOf(100L, 101L)),
+            TdApi.Chats(2, longArrayOf(100L, 101L))
+        )
+        coEvery {
+            authGateway.sendRequest<TdApi.Ok>(match { it is TdApi.LoadChats && it.chatList is TdApi.ChatListArchive })
+        } returns TdApi.Ok()
+        coEvery {
+            authGateway.sendRequest<TdApi.Chats>(match { it is TdApi.GetChats && it.chatList is TdApi.ChatListArchive })
+        } returns TdApi.Chats(1, longArrayOf(300L))
+
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat && it.chatId == 100L }) } returns TdApi.Chat().apply {
+            id = 100L; title = "Main Bot 1"; type = TdApi.ChatTypePrivate(100L)
+        }
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat && it.chatId == 101L }) } returns TdApi.Chat().apply {
+            id = 101L; title = "Main Bot 2"; type = TdApi.ChatTypePrivate(101L)
+        }
+        coEvery { authGateway.sendRequest<TdApi.Chat>(match { it is TdApi.GetChat && it.chatId == 300L }) } returns TdApi.Chat().apply {
+            id = 300L; title = "Archived Bot"; type = TdApi.ChatTypePrivate(300L)
+        }
+        coEvery { authGateway.sendRequest<TdApi.User>(match { it is TdApi.GetUser && it.userId == 100L }) } returns TdApi.User().apply {
+            id = 100L; firstName = "Main One"; type = TdApi.UserTypeBot()
+        }
+        coEvery { authGateway.sendRequest<TdApi.User>(match { it is TdApi.GetUser && it.userId == 101L }) } returns TdApi.User().apply {
+            id = 101L; firstName = "Main Two"; type = TdApi.UserTypeBot()
+        }
+        coEvery { authGateway.sendRequest<TdApi.User>(match { it is TdApi.GetUser && it.userId == 300L }) } returns TdApi.User().apply {
+            id = 300L; firstName = "Archive Bot"; type = TdApi.UserTypeBot()
+        }
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val bots = gateway.listKnownBots().getOrThrow()
+
+        assertThat(bots.map { it.botUserId }).containsExactly(100L, 101L, 300L).inOrder()
     }
 
     @Test
@@ -454,7 +499,7 @@ class TdlibMediaCatalogGatewayTest {
         )
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
-        val result = gateway.scanChatMediaHistory(chatId = -1001L, maxMessages = 50).getOrThrow()
+        val result = gateway.scanChatMedia(chatId = -1001L, maxMessages = 50).getOrThrow()
 
         assertThat(result.messages).hasSize(1)
         assertThat(result.messages.single().caption).contains(""""subs":["ENG: Full"]""")
@@ -491,9 +536,48 @@ class TdlibMediaCatalogGatewayTest {
         } returns TdApi.Messages(0, emptyArray())
 
         val gateway = TdlibMediaCatalogGateway(authGateway)
-        val result = gateway.scanChatMediaHistory(chatId = -1001L, maxMessages = 100).getOrThrow()
+        val result = gateway.scanChatMedia(chatId = -1001L, maxMessages = 100).getOrThrow()
 
         assertThat(result.reachedHistoryEnd).isTrue()
         assertThat(result.messages.map { it.messageId }).containsExactly(200L, 100L).inOrder()
+    }
+
+    @Test
+    fun `scanChatMediaPage resumes strictly below beforeMessageId without triggering SearchChatMessages`() = runTest {
+        val authGateway = mockk<TdlibAuthGateway>(relaxed = true)
+        fun docMsg(idVal: Long): TdApi.Message = TdApi.Message().apply {
+            id = idVal
+            chatId = -1001L
+            date = 1_700_000_000
+            content = TdApi.MessageDocument().apply {
+                document = TdApi.Document().apply {
+                    fileName = "ep_$idVal.mks"
+                    mimeType = "application/octet-stream"
+                    this.document = makeRemoteFile(id = idVal.toInt(), uniqueId = "u$idVal")
+                }
+                caption = TdApi.FormattedText().apply {
+                    text = """{"type":"show","ids":{"tmdb":1396},"s":1,"e":1,"kind":"sub","lang":"eng"}"""
+                }
+            }
+        }
+        val msg300 = docMsg(300L)
+        val msg200 = docMsg(200L)
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.OpenChat>()) } returns TdApi.Ok()
+        coEvery { authGateway.sendRequest<TdApi.Ok>(any<TdApi.CloseChat>()) } returns TdApi.Ok()
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 300L })
+        } returns TdApi.Messages(2, arrayOf(msg300, msg200))
+        coEvery {
+            authGateway.sendRequest<TdApi.Messages>(match { it is TdApi.GetChatHistory && it.fromMessageId == 200L })
+        } returns TdApi.Messages(0, emptyArray())
+
+        val gateway = TdlibMediaCatalogGateway(authGateway)
+        val result = gateway.scanChatMediaPage(chatId = -1001L, beforeMessageId = 300L, maxMessages = 500).getOrThrow()
+
+        assertThat(result.reachedHistoryEnd).isTrue()
+        assertThat(result.messages.map { it.messageId }).containsExactly(200L)
+        io.mockk.coVerify(exactly = 0) {
+            authGateway.sendRequest<TdApi.FoundChatMessages>(any<TdApi.SearchChatMessages>())
+        }
     }
 }
