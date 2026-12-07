@@ -3,6 +3,7 @@ package com.hitarashi.multibox.data.readings
 import android.content.Context
 import com.hitarashi.multibox.core.clients.ReadingMetadataClient
 import com.hitarashi.multibox.core.clients.ReadingScrobbleEvent
+import com.hitarashi.multibox.core.clients.ReadingSearchHit
 import com.hitarashi.multibox.core.clients.ResolvedReadingMetadata
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
@@ -38,9 +39,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -49,9 +53,12 @@ import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 
 data class ReadingSyncReport(
     val syncedSeries: Int,
@@ -76,7 +83,9 @@ data class ReadingSeriesUiModel(
     val downloadedCount: Int,
     val readChaptersCount: Int,
     val totalChaptersCount: Int,
-    val latestProgress: ReadingProgressEntity?
+    val latestProgress: ReadingProgressEntity?,
+    val chapterTitles: Map<String, String> = emptyMap(),
+    val isAvailableInLibrary: Boolean = true
 ) {
     val continueChapter: ReadingChapterItem?
         get() {
@@ -87,6 +96,108 @@ data class ReadingSeriesUiModel(
             val firstUnread = chapters.firstOrNull { ch -> !(ch.progress?.isRead ?: false) }
             return firstUnread ?: chapters.firstOrNull()
         }
+}
+
+sealed interface ReadingChapterListEntry {
+    val stableKey: String
+    val sortOrder: Float
+
+    data class Available(val item: ReadingChapterItem) : ReadingChapterListEntry {
+        override val stableKey: String get() = item.entity.chapterKey
+        override val sortOrder: Float get() = item.sortChapter
+    }
+
+    data class Missing(
+        val chapterNumber: Int,
+        val title: String?
+    ) : ReadingChapterListEntry {
+        override val stableKey: String get() = "missing_$chapterNumber"
+        override val sortOrder: Float get() = chapterNumber.toFloat()
+        val compactCodeLabel: String get() = "C$chapterNumber"
+        val compactRowTitle: String
+            get() = title?.trim()?.takeIf { it.isNotBlank() }?.let { "$compactCodeLabel · $it" } ?: compactCodeLabel
+    }
+}
+
+data class ReadingChapterDisplayResult(
+    val allItems: List<ReadingChapterListEntry>,
+    val missingNumbers: List<Int>,
+    val missingCount: Int
+)
+
+/**
+ * Computes missing integer chapters (start gaps, in-between gaps, and API-known trailing chapters)
+ * and interleaves dimmed placeholder entries cleanly with uploaded chapters.
+ */
+fun buildReadingChapterDisplayList(series: ReadingSeriesUiModel): ReadingChapterDisplayResult {
+    val coveredIntegers = HashSet<Int>()
+    var maxUploadedInt = 0
+
+    for (ch in series.chapters) {
+        val e = ch.entity
+        if (e.extraName != null) continue
+        val start = e.chapterRangeStart
+        val end = e.chapterRangeEnd
+        if (start != null && end != null) {
+            val lo = ceil(start.toDouble()).toInt().coerceAtLeast(1)
+            val hi = floor(end.toDouble()).toInt()
+            if (hi >= lo) {
+                for (n in lo..hi) coveredIntegers += n
+                if (hi > maxUploadedInt) maxUploadedInt = hi
+            }
+        } else {
+            val chNum = e.chapterNumber
+            if (chNum != null && chNum >= 1f && chNum == floor(chNum)) {
+                val n = chNum.toInt()
+                coveredIntegers += n
+                if (n > maxUploadedInt) maxUploadedInt = n
+            }
+        }
+    }
+
+    val maxApiTitleInt = series.chapterTitles.keys.mapNotNull { raw ->
+        raw.trim().toIntOrNull()?.takeIf { it >= 1 }
+    }.maxOrNull() ?: 0
+    val apiCount = series.entity.chaptersCount?.takeIf { it >= 1 } ?: 0
+    val apiTargetMax = maxOf(apiCount, maxApiTitleInt)
+
+    val includeTrailingFromApi = series.chapters.isEmpty() ||
+        (apiTargetMax > maxUploadedInt && series.totalChaptersCount < apiTargetMax)
+    val expectedMax = if (includeTrailingFromApi) {
+        maxOf(maxUploadedInt, apiTargetMax)
+    } else {
+        maxUploadedInt
+    }
+
+    val missingNumbers = if (expectedMax >= 1) {
+        (1..expectedMax).filter { n -> n !in coveredIntegers }
+    } else {
+        emptyList()
+    }
+
+    val missingEntries = missingNumbers.map { num ->
+        ReadingChapterListEntry.Missing(
+            chapterNumber = num,
+            title = series.chapterTitles[num.toString()]
+        )
+    }
+
+    val unreadUploaded = series.chapters
+        .filter { it.progress?.isRead != true }
+        .map { ReadingChapterListEntry.Available(it) }
+    val readUploaded = series.chapters
+        .filter { it.progress?.isRead == true }
+        .map { ReadingChapterListEntry.Available(it) }
+
+    val activeOrdered = (unreadUploaded + missingEntries).sortedWith(
+        compareBy<ReadingChapterListEntry> { it.sortOrder }.thenBy { it is ReadingChapterListEntry.Missing }
+    )
+
+    return ReadingChapterDisplayResult(
+        allItems = activeOrdered + readUploaded,
+        missingNumbers = missingNumbers,
+        missingCount = missingNumbers.size
+    )
 }
 
 @Immutable
@@ -143,6 +254,8 @@ class ReadingsRepository @Inject constructor(
     private val syncMutex = Mutex()
     private val _pendingSearchTag = MutableStateFlow<String?>(null)
     val pendingSearchTag: StateFlow<String?> = _pendingSearchTag.asStateFlow()
+    private val previewHitsByKey = ConcurrentHashMap<String, ReadingSearchHit>()
+    private val onlinePreviewsFlow = MutableStateFlow<Map<String, ReadingSeriesUiModel>>(emptyMap())
 
     fun requestSearchTag(tag: String) {
         val clean = tag.trim()
@@ -155,6 +268,28 @@ class ReadingsRepository @Inject constructor(
         _pendingSearchTag.value = null
     }
 
+    fun cacheOnlinePreviewHit(hit: ReadingSearchHit): String {
+        val seriesKey = hit.ids.canonicalReadingKey(hit.type)
+        previewHitsByKey[seriesKey] = hit
+        if (onlinePreviewsFlow.value[seriesKey] == null) {
+            val initial = buildPreviewUiModel(
+                seriesKey = seriesKey,
+                type = hit.type,
+                ids = hit.ids,
+                fallbackTitle = hit.title,
+                initialOverview = hit.overview,
+                initialYear = hit.releaseYear,
+                initialCoverUrl = hit.coverUrl,
+                initialChaptersCount = hit.chaptersCount,
+                initialRating = hit.rating,
+                initialAuthors = hit.authors,
+                resolved = null
+            )
+            onlinePreviewsFlow.update { it + (seriesKey to initial) }
+        }
+        return seriesKey
+    }
+
     fun observeCatalogSeries(): Flow<List<ReadingSeriesUiModel>> =
         readingDao.observeAllSeriesWithDetails().map { list ->
             list.map { it.toUiModel() }
@@ -162,6 +297,72 @@ class ReadingsRepository @Inject constructor(
 
     fun observeSeries(seriesKey: String): Flow<ReadingSeriesUiModel?> =
         readingDao.observeSeriesWithDetails(seriesKey).map { it?.toUiModel() }.flowOn(Dispatchers.IO)
+
+    fun observeSeriesOrPreview(seriesKey: String): Flow<ReadingSeriesUiModel?> =
+        combine(
+            readingDao.observeSeriesWithDetails(seriesKey),
+            onlinePreviewsFlow
+        ) { local, previews ->
+            local?.toUiModel() ?: previews[seriesKey]
+        }.onStart {
+            if (readingDao.getSeries(seriesKey) == null) {
+                refreshOnlinePreview(seriesKey, force = false)
+            }
+        }.flowOn(Dispatchers.IO)
+
+    suspend fun refreshOnlinePreview(seriesKey: String, force: Boolean = true): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (readingDao.getSeries(seriesKey) != null) return@runCatching
+                val cachedHit = previewHitsByKey[seriesKey]
+                val existingPreview = onlinePreviewsFlow.value[seriesKey]
+                if (!force && existingPreview != null && existingPreview.chapterTitles.isNotEmpty()) {
+                    return@runCatching
+                }
+                val (fallbackType, fallbackIds) = parseSeriesKeyFallback(seriesKey)
+                val type = cachedHit?.type ?: existingPreview?.type ?: fallbackType
+                val ids = cachedHit?.ids ?: existingPreview?.ids ?: fallbackIds
+                val titleHint = cachedHit?.title ?: existingPreview?.entity?.title
+
+                if (existingPreview == null && cachedHit == null && ids == MediaExternalIds()) {
+                    return@runCatching
+                }
+
+                if (existingPreview == null) {
+                    val optimistic = buildPreviewUiModel(
+                        seriesKey = seriesKey,
+                        type = type,
+                        ids = ids,
+                        fallbackTitle = titleHint ?: "Loading…",
+                        initialOverview = cachedHit?.overview,
+                        initialYear = cachedHit?.releaseYear,
+                        initialCoverUrl = cachedHit?.coverUrl,
+                        initialChaptersCount = cachedHit?.chaptersCount,
+                        initialRating = cachedHit?.rating,
+                        initialAuthors = cachedHit?.authors.orEmpty(),
+                        resolved = null
+                    )
+                    onlinePreviewsFlow.update { it + (seriesKey to optimistic) }
+                }
+
+                val resolved = readingMetadataClient.resolveReading(type, ids, titleHint).getOrNull()
+                    ?: return@runCatching
+                val merged = buildPreviewUiModel(
+                    seriesKey = seriesKey,
+                    type = type,
+                    ids = mergeIds(ids, resolved.ids),
+                    fallbackTitle = titleHint ?: resolved.title,
+                    initialOverview = cachedHit?.overview ?: existingPreview?.entity?.overview,
+                    initialYear = cachedHit?.releaseYear ?: existingPreview?.entity?.releaseYear,
+                    initialCoverUrl = cachedHit?.coverUrl ?: existingPreview?.entity?.coverUrl,
+                    initialChaptersCount = cachedHit?.chaptersCount ?: existingPreview?.entity?.chaptersCount,
+                    initialRating = cachedHit?.rating ?: existingPreview?.entity?.rating,
+                    initialAuthors = cachedHit?.authors ?: existingPreview?.authors.orEmpty(),
+                    resolved = resolved
+                )
+                onlinePreviewsFlow.update { it + (seriesKey to merged) }
+            }
+        }
 
     /**
      * Re-runs the bot handshake for the currently connected Multibox bot, updating assigned
@@ -970,8 +1171,108 @@ class ReadingsRepository @Inject constructor(
             downloadedCount = sortedChapters.count { it.isDownloaded },
             readChaptersCount = sortedChapters.count { it.progress?.isRead == true },
             totalChaptersCount = sortedChapters.size,
-            latestProgress = progress.maxByOrNull { it.lastReadAt }
+            latestProgress = progress.maxByOrNull { it.lastReadAt },
+            chapterTitles = decodeChapterTitles(series.chapterTitlesJson),
+            isAvailableInLibrary = true
         )
+    }
+
+    private fun buildPreviewUiModel(
+        seriesKey: String,
+        type: ReadingMediaType,
+        ids: MediaExternalIds,
+        fallbackTitle: String,
+        initialOverview: String?,
+        initialYear: Int?,
+        initialCoverUrl: String?,
+        initialChaptersCount: Int?,
+        initialRating: Float?,
+        initialAuthors: List<String>,
+        resolved: ResolvedReadingMetadata?
+    ): ReadingSeriesUiModel {
+        val finalIds = mergeIds(ids, resolved?.ids)
+        val authors = dedupePersonNames(resolved?.authors?.takeIf { it.isNotEmpty() } ?: initialAuthors)
+        val artists = dedupePersonNames(resolved?.artists.orEmpty())
+        val publishers = resolved?.publishers.orEmpty()
+        val genres = resolved?.genres.orEmpty()
+        val tags = resolved?.tags.orEmpty()
+        val direction = resolved?.recommendedDirection ?: type.defaultDirection
+        val title = resolved?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        val chapterTitles = resolved?.chapterTitles.orEmpty()
+        val entity = ReadingSeriesEntity(
+            seriesKey = seriesKey,
+            readingType = type.wireValue,
+            anilistId = finalIds.anilist,
+            malId = finalIds.mal,
+            kitsuId = finalIds.kitsu,
+            muId = finalIds.mu,
+            mdId = finalIds.md,
+            cvId = finalIds.cv,
+            metronId = finalIds.metron,
+            nuId = finalIds.nu,
+            shikimoriId = finalIds.shikimori,
+            bangumiId = finalIds.bangumi,
+            isbn = finalIds.isbn,
+            olId = finalIds.ol,
+            title = title,
+            originalTitle = resolved?.originalTitle,
+            overview = resolved?.overview ?: initialOverview,
+            releaseYear = resolved?.releaseYear ?: initialYear,
+            endYear = resolved?.endYear,
+            coverUrl = resolved?.coverUrl ?: initialCoverUrl,
+            bannerUrl = resolved?.bannerUrl,
+            authorsCsv = authors.joinToString("|"),
+            artistsCsv = artists.joinToString("|"),
+            publishersCsv = publishers.joinToString("|"),
+            genresCsv = genres.joinToString("|"),
+            tagsCsv = tags.joinToString("|"),
+            status = resolved?.status,
+            chaptersCount = resolved?.chaptersCount ?: initialChaptersCount,
+            volumesCount = resolved?.volumesCount,
+            rating = resolved?.rating ?: initialRating,
+            recommendedDirection = direction.wireValue
+        )
+        return ReadingSeriesUiModel(
+            entity = entity,
+            type = type,
+            ids = finalIds,
+            authors = authors,
+            artists = artists,
+            publishers = publishers,
+            genres = genres,
+            tags = tags,
+            providerRatings = resolved?.providerRatings.orEmpty(),
+            artworkOptions = resolved?.artworkOptions.orEmpty(),
+            effectiveDirection = direction,
+            chapters = emptyList(),
+            downloadedCount = 0,
+            readChaptersCount = 0,
+            totalChaptersCount = 0,
+            latestProgress = null,
+            chapterTitles = chapterTitles,
+            isAvailableInLibrary = false
+        )
+    }
+
+    private fun parseSeriesKeyFallback(seriesKey: String): Pair<ReadingMediaType, MediaExternalIds> {
+        val parts = seriesKey.split(':', limit = 3)
+        if (parts.size == 3 && parts[0] == "reading") {
+            val idVal = parts[2].trim().takeIf { it.isNotEmpty() }
+            return when (parts[1]) {
+                "anilist" -> ReadingMediaType.MANGA to MediaExternalIds(anilist = idVal)
+                "mal" -> ReadingMediaType.MANGA to MediaExternalIds(mal = idVal)
+                "md" -> ReadingMediaType.MANGA to MediaExternalIds(md = idVal)
+                "mu" -> ReadingMediaType.MANGA to MediaExternalIds(mu = idVal)
+                "kitsu" -> ReadingMediaType.MANGA to MediaExternalIds(kitsu = idVal)
+                "cv" -> ReadingMediaType.COMIC to MediaExternalIds(cv = idVal)
+                "metron" -> ReadingMediaType.COMIC to MediaExternalIds(metron = idVal)
+                "nu" -> ReadingMediaType.LIGHT_NOVEL to MediaExternalIds(nu = idVal)
+                "isbn" -> ReadingMediaType.NOVEL to MediaExternalIds(isbn = idVal)
+                "ol" -> ReadingMediaType.NOVEL to MediaExternalIds(ol = idVal)
+                else -> ReadingMediaType.MANGA to MediaExternalIds()
+            }
+        }
+        return ReadingMediaType.MANGA to MediaExternalIds()
     }
 
     private fun dedupePersonNames(names: List<String>): List<String> {

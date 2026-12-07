@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +51,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
@@ -81,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,7 +105,10 @@ import coil.request.ImageRequest
 import com.hitarashi.multibox.core.model.media.MediaArtworkKind
 import com.hitarashi.multibox.core.model.media.MediaArtworkOption
 import com.hitarashi.multibox.data.readings.ReadingChapterItem
+import com.hitarashi.multibox.data.readings.ReadingChapterListEntry
 import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
+import com.hitarashi.multibox.data.readings.buildReadingChapterDisplayList
+import kotlinx.coroutines.launch
 import com.hitarashi.multibox.presentation.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.presentation.components.MultiboxSnackbarHost
 import com.hitarashi.multibox.presentation.components.rememberArtworkColorScheme
@@ -139,12 +147,13 @@ fun ReadingDetailScreen(
     val isDark = LocalMultiboxDarkTheme.current
     val coverOutline = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
 
-    val seriesFlow = remember(seriesKey) { viewModel.observeSeries(seriesKey) }
+    val seriesFlow = remember(seriesKey) { viewModel.observeSeriesDetail(seriesKey) }
     val series by seriesFlow.collectAsStateWithLifecycle(initialValue = null)
     val isRefreshingMetadata by viewModel.isRefreshingMetadataState.collectAsStateWithLifecycle()
     val downloadingChapters by viewModel.downloadingChaptersState.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessageState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(statusMessage) {
         val msg = statusMessage
@@ -190,15 +199,17 @@ fun ReadingDetailScreen(
                     }
                     EpisodicDetailTopBar(onBackClick = onBackClick, scrimAlpha = 0f)
                 } else {
-                    val orderedChapters = remember(current.chapters, chapterFilter) {
-                        val base = when (chapterFilter) {
-                            ChapterFilter.ALL -> current.chapters
-                            ChapterFilter.UNREAD -> current.chapters.filter { !(it.progress?.isRead ?: false) }
-                            ChapterFilter.DOWNLOADED -> current.chapters.filter { it.isDownloaded }
+                    val displayChapters = remember(current) { buildReadingChapterDisplayList(current) }
+                    val orderedRows = remember(displayChapters, current.chapters, chapterFilter) {
+                        when (chapterFilter) {
+                            ChapterFilter.ALL -> displayChapters.allItems
+                            ChapterFilter.UNREAD -> current.chapters
+                                .filter { !(it.progress?.isRead ?: false) }
+                                .map { ReadingChapterListEntry.Available(it) }
+                            ChapterFilter.DOWNLOADED -> current.chapters
+                                .filter { it.isDownloaded }
+                                .map { ReadingChapterListEntry.Available(it) }
                         }
-                        val unread = base.filter { it.progress?.isRead != true }
-                        val read = base.filter { it.progress?.isRead == true }
-                        unread + read
                     }
 
                     val allTags = remember(current.publishers, current.genres, current.tags) {
@@ -244,13 +255,12 @@ fun ReadingDetailScreen(
                         },
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = 96.dp, bottom = 104.dp),
+                            contentPadding = PaddingValues(top = 96.dp, bottom = 104.dp + navBottom),
                             verticalArrangement = Arrangement.Top,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding()
+                            modifier = Modifier.fillMaxSize()
                         ) {
                             item(key = "header") {
                                 Column(
@@ -355,34 +365,36 @@ fun ReadingDetailScreen(
                                         }
                                     }
 
-                                    ReefinQuickActionsBar(
-                                        actions = listOf(
-                                            ReefinActionSpec(
-                                                icon = if (current.entity.isInLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                                label = "Reading List",
-                                                active = current.entity.isInLibrary,
-                                                onClick = { viewModel.toggleLibrary(seriesKey) }
-                                            ),
-                                            ReefinActionSpec(
-                                                icon = if (current.entity.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                label = "Favorite",
-                                                active = current.entity.isFavorite,
-                                                onClick = { viewModel.toggleFavorite(seriesKey) }
-                                            ),
-                                            ReefinActionSpec(
-                                                icon = if (current.entity.userRating != null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                                label = current.entity.userRating?.let { "Rated $it/10" } ?: "Rate",
-                                                active = current.entity.userRating != null,
-                                                onClick = { showRatingDialog = true }
-                                            ),
-                                            ReefinActionSpec(
-                                                icon = Icons.Rounded.Download,
-                                                label = if (current.downloadedCount > 0) "Offline (${current.downloadedCount})" else "Download",
-                                                active = current.downloadedCount > 0,
-                                                onClick = { showDownloadSheet = true }
+                                    if (current.isAvailableInLibrary) {
+                                        ReefinQuickActionsBar(
+                                            actions = listOf(
+                                                ReefinActionSpec(
+                                                    icon = if (current.entity.isInLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                    label = "Reading List",
+                                                    active = current.entity.isInLibrary,
+                                                    onClick = { viewModel.toggleLibrary(seriesKey) }
+                                                ),
+                                                ReefinActionSpec(
+                                                    icon = if (current.entity.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    label = "Favorite",
+                                                    active = current.entity.isFavorite,
+                                                    onClick = { viewModel.toggleFavorite(seriesKey) }
+                                                ),
+                                                ReefinActionSpec(
+                                                    icon = if (current.entity.userRating != null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                                    label = current.entity.userRating?.let { "Rated $it/10" } ?: "Rate",
+                                                    active = current.entity.userRating != null,
+                                                    onClick = { showRatingDialog = true }
+                                                ),
+                                                ReefinActionSpec(
+                                                    icon = Icons.Rounded.Download,
+                                                    label = if (current.downloadedCount > 0) "Offline (${current.downloadedCount})" else "Download",
+                                                    active = current.downloadedCount > 0,
+                                                    onClick = { showDownloadSheet = true }
+                                                )
                                             )
                                         )
-                                    )
+                                    }
                                 }
                             }
 
@@ -452,131 +464,227 @@ fun ReadingDetailScreen(
                                 }
                             }
 
-                            item(key = "chapters_header") {
-                                Column(
-                                    modifier = Modifier
-                                        .padding(horizontal = 16.dp)
-                                        .padding(bottom = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                            if (!current.isAvailableInLibrary) {
+                                item(key = "not_available_yet") {
+                                    Column(
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        val nextLabel = nextChapter?.let { "Next ${it.compactCodeLabel}" } ?: "Completed"
+                                        val countPrefix = current.entity.chaptersCount?.let { "$it Chapters · " }.orEmpty()
                                         Text(
-                                            text = "${current.totalChaptersCount} Chapters · $nextLabel",
+                                            text = "${countPrefix}Not available yet",
                                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.Bold
                                         )
-                                    }
-
-                                    val filters = ChapterFilter.entries
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                                    ) {
-                                        filters.forEachIndexed { index, filter ->
-                                            val selected = chapterFilter == filter
-                                            ToggleButton(
-                                                checked = selected,
-                                                onCheckedChange = { chapterFilter = filter },
-                                                shapes = when (index) {
-                                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                                    filters.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                                },
-                                                colors = ToggleButtonDefaults.colors(
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                ),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(40.dp)
-                                            ) {
-                                                Text(
-                                                    text = filter.label,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (orderedChapters.isEmpty()) {
-                                item(key = "chapters_empty") {
-                                    Surface(
-                                        shape = AbsoluteSmoothCornerShape(22.dp, 60),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(22.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        Surface(
+                                            shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(52.dp)
-                                                    .background(MaterialTheme.colorScheme.primaryContainer, ShapeCache.expressiveHero),
-                                                contentAlignment = Alignment.Center
+                                            Column(
+                                                modifier = Modifier.padding(20.dp),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.WarningAmber,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Not available yet",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "This title isn't in your library yet. Refresh library to check again.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                            }
-                                            Text(
-                                                text = "No chapters in ${chapterFilter.label}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            if (chapterFilter != ChapterFilter.ALL) {
                                                 FilledTonalButton(
-                                                    onClick = { chapterFilter = ChapterFilter.ALL },
+                                                    onClick = { viewModel.refreshSeriesMetadata(seriesKey) },
+                                                    enabled = !isRefreshingMetadata,
                                                     shape = CircleShape
                                                 ) {
-                                                    Text("Show All Chapters")
+                                                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Refresh Library")
                                                 }
                                             }
                                         }
                                     }
                                 }
                             } else {
-                                itemsIndexed(
-                                    items = orderedChapters,
-                                    key = { _, ch -> ch.entity.chapterKey },
-                                    contentType = { _, _ -> "reading_chapter" }
-                                ) { idx, chapter ->
-                                    ReadingChapterRow(
-                                        chapter = chapter,
-                                        index = idx,
-                                        totalCount = orderedChapters.size,
-                                        isDownloading = chapter.entity.chapterKey in downloadingChapters,
-                                        onClick = { onOpenChapterReader(seriesKey, chapter.entity.chapterKey) },
-                                        onToggleRead = {
-                                            val nextRead = !(chapter.progress?.isRead ?: false)
-                                            viewModel.markChapterRead(seriesKey, chapter.entity.chapterKey, nextRead)
-                                        },
-                                        onDownloadClick = {
-                                            if (chapter.isDownloaded) viewModel.removeDownload(chapter.entity.chapterKey)
-                                            else viewModel.downloadChapter(chapter.entity.chapterKey)
-                                        },
+                                item(key = "chapters_header") {
+                                    Column(
                                         modifier = Modifier
                                             .padding(horizontal = 16.dp)
-                                            .padding(bottom = if (idx < orderedChapters.lastIndex) 2.dp else 0.dp)
-                                    )
+                                            .padding(bottom = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val statusText = if (displayChapters.missingCount > 0) {
+                                                val n = displayChapters.missingCount
+                                                "$n missing chapter${if (n == 1) "" else "s"}"
+                                            } else {
+                                                nextChapter?.let { "Next ${it.compactCodeLabel}" } ?: "Completed"
+                                            }
+                                            Text(
+                                                text = "${current.totalChaptersCount} Chapters · $statusText",
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (displayChapters.missingCount > 0) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onBackground
+                                                }
+                                            )
+                                        }
+
+                                        val filters = ChapterFilter.entries
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                                        ) {
+                                            filters.forEachIndexed { index, filter ->
+                                                val selected = chapterFilter == filter
+                                                ToggleButton(
+                                                    checked = selected,
+                                                    onCheckedChange = { chapterFilter = filter },
+                                                    shapes = when (index) {
+                                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                        filters.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                                    },
+                                                    colors = ToggleButtonDefaults.colors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(40.dp)
+                                                ) {
+                                                    Text(
+                                                        text = filter.label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (orderedRows.isEmpty()) {
+                                    item(key = "chapters_empty") {
+                                        Surface(
+                                            shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(22.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .background(MaterialTheme.colorScheme.primaryContainer, ShapeCache.expressiveHero),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "No chapters in ${chapterFilter.label}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                if (chapterFilter != ChapterFilter.ALL) {
+                                                    FilledTonalButton(
+                                                        onClick = { chapterFilter = ChapterFilter.ALL },
+                                                        shape = CircleShape
+                                                    ) {
+                                                        Text("Show All Chapters")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(
+                                        items = orderedRows,
+                                        key = { _, entry -> entry.stableKey },
+                                        contentType = { _, entry ->
+                                            when (entry) {
+                                                is ReadingChapterListEntry.Available -> "reading_chapter"
+                                                is ReadingChapterListEntry.Missing -> "missing_chapter"
+                                            }
+                                        }
+                                    ) { idx, entry ->
+                                        val rowMod = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = if (idx < orderedRows.lastIndex) 2.dp else 0.dp)
+                                        when (entry) {
+                                            is ReadingChapterListEntry.Available -> {
+                                                val chapter = entry.item
+                                                ReadingChapterRow(
+                                                    chapter = chapter,
+                                                    index = idx,
+                                                    totalCount = orderedRows.size,
+                                                    isDownloading = chapter.entity.chapterKey in downloadingChapters,
+                                                    onClick = { onOpenChapterReader(seriesKey, chapter.entity.chapterKey) },
+                                                    onToggleRead = {
+                                                        val nextRead = !(chapter.progress?.isRead ?: false)
+                                                        viewModel.markChapterRead(seriesKey, chapter.entity.chapterKey, nextRead)
+                                                    },
+                                                    onDownloadClick = {
+                                                        if (chapter.isDownloaded) viewModel.removeDownload(chapter.entity.chapterKey)
+                                                        else viewModel.downloadChapter(chapter.entity.chapterKey)
+                                                    },
+                                                    modifier = rowMod
+                                                )
+                                            }
+
+                                            is ReadingChapterListEntry.Missing -> {
+                                                MissingReadingChapterRow(
+                                                    chapter = entry,
+                                                    index = idx,
+                                                    totalCount = orderedRows.size,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar("Chapter ${entry.compactCodeLabel} is missing / not available yet")
+                                                        }
+                                                    },
+                                                    modifier = rowMod
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -584,11 +692,11 @@ fun ReadingDetailScreen(
 
                     EpisodicDetailTopBar(
                         onBackClick = onBackClick,
-                        onChangeArtworkClick = { showArtworkSheet = true },
+                        onChangeArtworkClick = if (current.isAvailableInLibrary) ({ showArtworkSheet = true }) else null,
                         scrimAlpha = if (pullFraction > 0f) 0f else (scrollUpPx / 180f).coerceIn(0f, 1f)
                     )
 
-                    if (nextChapter != null) {
+                    if (current.isAvailableInLibrary && nextChapter != null) {
                         val fabLabel = if (current.latestProgress != null) {
                             "Resume ${nextChapter.compactCodeLabel}"
                         } else {
@@ -870,6 +978,61 @@ private fun ReadingChapterRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MissingReadingChapterRow(
+    chapter: ReadingChapterListEntry.Missing,
+    index: Int,
+    totalCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rowShape = ListItemDefaults.segmentedShapes(index = index, count = totalCount).shape
+    Surface(
+        onClick = onClick,
+        shape = rowShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = chapter.compactRowTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Missing chapter · Not available yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = "Missing chapter",
+                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

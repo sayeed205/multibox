@@ -3,6 +3,7 @@ package com.hitarashi.multibox.data.readings
 import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.ReadingMetadataClient
+import com.hitarashi.multibox.core.clients.ReadingSearchHit
 import com.hitarashi.multibox.core.clients.ResolvedReadingMetadata
 import com.hitarashi.multibox.core.model.media.MediaExternalIds
 import com.hitarashi.multibox.core.model.media.MediaProviderRating
@@ -26,6 +27,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -409,4 +411,162 @@ class ReadingsRepositoryTitlePriorityTest {
         coVerify(exactly = 0) { gateway.scanChatMediaHistory(any(), any()) }
     }
 
+    @Test
+    fun `buildReadingChapterDisplayList flags start middle trailing gaps while respecting packed ranges and specials guard`() {
+        fun sampleChapter(
+            key: String,
+            num: Float? = null,
+            rangeStart: Float? = null,
+            rangeEnd: Float? = null,
+            extraName: String? = null
+        ) = ReadingChapterItem(
+            entity = ReadingChapterEntity(
+                chapterKey = key,
+                seriesKey = "reading:anilist:1",
+                telegramChatId = 1L,
+                telegramMessageId = key.hashCode().toLong(),
+                telegramFileId = key.hashCode(),
+                fileName = "$key.cbz",
+                readingType = "manga",
+                chapterNumber = num,
+                chapterRangeStart = rangeStart,
+                chapterRangeEnd = rangeEnd,
+                extraName = extraName
+            ),
+            progress = null,
+            sortChapter = rangeStart ?: num ?: 0f,
+            isDownloaded = false
+        )
+
+        fun sampleSeries(
+            chapters: List<ReadingChapterItem>,
+            chaptersCount: Int? = null,
+            totalChaptersCount: Int = chapters.size,
+            chapterTitles: Map<String, String> = emptyMap()
+        ) = ReadingSeriesUiModel(
+            entity = ReadingSeriesEntity(
+                seriesKey = "reading:anilist:1",
+                readingType = "manga",
+                title = "Sample Manga",
+                chaptersCount = chaptersCount
+            ),
+            type = ReadingMediaType.MANGA,
+            ids = MediaExternalIds(anilist = "1"),
+            authors = emptyList(),
+            artists = emptyList(),
+            publishers = emptyList(),
+            genres = emptyList(),
+            tags = emptyList(),
+            providerRatings = emptyList(),
+            artworkOptions = emptyList(),
+            effectiveDirection = ReadingDirection.RTL,
+            chapters = chapters,
+            downloadedCount = 0,
+            readChaptersCount = 0,
+            totalChaptersCount = totalChaptersCount,
+            latestProgress = null,
+            chapterTitles = chapterTitles
+        )
+
+        // Start gap (missing 1), middle gap (missing 3), packed range 5-7, trailing API gap (missing 8..9)
+        val gappedSeries = sampleSeries(
+            chapters = listOf(
+                sampleChapter("c2", num = 2f),
+                sampleChapter("c4", num = 4f),
+                sampleChapter("c5-7", rangeStart = 5f, rangeEnd = 7f)
+            ),
+            chaptersCount = 9,
+            totalChaptersCount = 5,
+            chapterTitles = mapOf("3" to "The Missing Third", "8" to "Finale Part 1")
+        )
+        val gappedResult = buildReadingChapterDisplayList(gappedSeries)
+        assertThat(gappedResult.missingNumbers).containsExactly(1, 3, 8, 9).inOrder()
+        assertThat(gappedResult.missingCount).isEqualTo(4)
+        assertThat(
+            gappedResult.allItems.map {
+                when (it) {
+                    is ReadingChapterListEntry.Available -> "A:${it.item.entity.chapterKey}"
+                    is ReadingChapterListEntry.Missing -> "M:${it.chapterNumber}:${it.title.orEmpty()}"
+                }
+            }
+        ).containsExactly(
+            "M:1:",
+            "A:c2",
+            "M:3:The Missing Third",
+            "A:c4",
+            "A:c5-7",
+            "M:8:Finale Part 1",
+            "M:9:"
+        ).inOrder()
+
+        // Bleach-like special chapters guard: uploaded chapters exceed API target (1,2 + 2 specials = 4 >= API 3)
+        // Must NOT flag C3 as trailing missing chapter.
+        val bleachLikeSeries = sampleSeries(
+            chapters = listOf(
+                sampleChapter("c1", num = 1f),
+                sampleChapter("c2", num = 2f),
+                sampleChapter("sp1", num = 1.5f),
+                sampleChapter("sp2", extraName = "Omake")
+            ),
+            chaptersCount = 3,
+            totalChaptersCount = 4
+        )
+        val bleachResult = buildReadingChapterDisplayList(bleachLikeSeries)
+        assertThat(bleachResult.missingNumbers).isEmpty()
+        assertThat(bleachResult.missingCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `cacheOnlinePreviewHit and observeSeriesOrPreview expose full non-library metadata without chapters`() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        val dao = mockk<ReadingDao>(relaxed = true)
+        val tokenStore = mockk<AppleMusicTokenStore>(relaxed = true)
+        val gateway = mockk<TelegramMediaCatalogGateway>(relaxed = true)
+        val metadataClient = mockk<ReadingMetadataClient>()
+        val scrobbler = mockk<MediaScrobbleCoordinator>(relaxed = true)
+        val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        val targetKey = "reading:anilist:999"
+        every { dao.observeSeriesWithDetails(targetKey) } returns flowOf(null)
+        coEvery { dao.getSeries(targetKey) } returns null
+        coEvery { metadataClient.resolveReading(ReadingMediaType.MANGA, any(), any()) } returns Result.success(
+            ResolvedReadingMetadata(
+                ids = MediaExternalIds(anilist = "999", mal = "888"),
+                title = "Vagabond",
+                overview = "A fictionalized retelling of the life of Miyamoto Musashi.",
+                releaseYear = 1998,
+                authors = listOf("Takehiko Inoue"),
+                genres = listOf("Action", "Drama"),
+                tags = listOf("Samurai", "Historical"),
+                chaptersCount = 327,
+                rating = 9.2f,
+                providerRatings = listOf(MediaProviderRating("AniList", "9.2", 9.2f))
+            )
+        )
+
+        val repo = ReadingsRepository(context, dao, tokenStore, gateway, metadataClient, scrobbler, json)
+        val hit = ReadingSearchHit(
+            type = ReadingMediaType.MANGA,
+            title = "Vagabond",
+            releaseYear = 1998,
+            coverUrl = "https://example.com/vagabond.jpg",
+            overview = "Short overview",
+            authors = listOf("Takehiko Inoue"),
+            chaptersCount = 327,
+            volumesCount = 37,
+            rating = 9.2f,
+            ids = MediaExternalIds(anilist = "999")
+        )
+        val cachedKey = repo.cacheOnlinePreviewHit(hit)
+        assertThat(cachedKey).isEqualTo(targetKey)
+
+        val detail = repo.observeSeriesOrPreview(targetKey).first { it != null && it.genres.isNotEmpty() }
+        assertThat(detail).isNotNull()
+        assertThat(detail!!.isAvailableInLibrary).isFalse()
+        assertThat(detail.entity.title).isEqualTo("Vagabond")
+        assertThat(detail.authors).containsExactly("Takehiko Inoue")
+        assertThat(detail.genres).containsExactly("Action", "Drama").inOrder()
+        assertThat(detail.tags).containsExactly("Samurai", "Historical").inOrder()
+        assertThat(detail.chapters).isEmpty()
+    }
 }

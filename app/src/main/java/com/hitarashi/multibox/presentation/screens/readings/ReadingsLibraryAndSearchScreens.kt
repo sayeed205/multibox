@@ -335,7 +335,6 @@ fun ReadingsSearchScreen(
     val searchBarState = rememberContainedSearchBarState()
     val textFieldState = rememberTextFieldState(initialText = query)
     val scope = rememberCoroutineScope()
-    var previewHit by remember { mutableStateOf<ReadingSearchHit?>(null) }
 
     LaunchedEffect(pendingTag) {
         val tag = pendingTag?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -451,8 +450,8 @@ fun ReadingsSearchScreen(
             },
             onOpenOnlineHit = { hit, local ->
                 scope.launch { searchBarState.animateToCollapsed() }
-                if (local != null) onOpenSeriesDetail(local.entity.seriesKey)
-                else previewHit = hit
+                val targetKey = local?.entity?.seriesKey ?: viewModel.openOnlineSearchHit(hit)
+                onOpenSeriesDetail(targetKey)
             }
         )
     }
@@ -595,8 +594,8 @@ fun ReadingsSearchScreen(
                                     index = idx,
                                     totalCount = onlineHits.size,
                                     onClick = {
-                                        if (localMatch != null) onOpenSeriesDetail(localMatch.entity.seriesKey)
-                                        else previewHit = hit
+                                        val targetKey = localMatch?.entity?.seriesKey ?: viewModel.openOnlineSearchHit(hit)
+                                        onOpenSeriesDetail(targetKey)
                                     }
                                 )
                             }
@@ -641,18 +640,6 @@ fun ReadingsSearchScreen(
                 }
             }
         }
-    }
-
-    previewHit?.let { hit ->
-        OnlineReadingPreviewSheet(
-            hit = hit,
-            isSyncing = uiState.isSyncing,
-            onRefreshReadings = {
-                viewModel.syncCatalog()
-                previewHit = null
-            },
-            onDismiss = { previewHit = null }
-        )
     }
 }
 
@@ -930,130 +917,4 @@ private fun SearchReadingSegmentedItem(
             )
         }
     )
-}
-
-@Composable
-private fun OnlineReadingPreviewSheet(
-    hit: ReadingSearchHit,
-    isSyncing: Boolean,
-    onRefreshReadings: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val isDark = LocalMultiboxDarkTheme.current
-    val outline = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(84.dp)
-                        .aspectRatio(0.68f)
-                        .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .border(0.8.dp, outline, AbsoluteSmoothCornerShape(14.dp, 60))
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(hit.coverUrl).crossfade(true).build(),
-                        contentDescription = hit.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = hit.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (hit.authors.isNotEmpty()) {
-                        Text(
-                            text = hit.authors.take(2).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = buildList {
-                            add(hit.type.displayLabel)
-                            hit.releaseYear?.let { add(it.toString()) }
-                            hit.chaptersCount?.let { add("$it chapters") }
-                            hit.rating?.let { add("★ %.1f".format(Locale.US, it)) }
-                        }.joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            hit.overview?.takeIf { it.isNotBlank() }?.let { overview ->
-                Text(
-                    text = overview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Surface(
-                shape = AbsoluteSmoothCornerShape(16.dp, 60),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Not in your library yet. Add chapters and refresh to start reading.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onRefreshReadings,
-                    enabled = !isSyncing,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).height(46.dp)
-                ) {
-                    Icon(Icons.Rounded.Sync, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Refresh Library")
-                }
-                FilledTonalButton(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    modifier = Modifier.height(46.dp)
-                ) {
-                    Text("Close")
-                }
-            }
-        }
-    }
 }

@@ -159,6 +159,10 @@ class ReadingsHubViewModel @Inject constructor(
 
     fun observeSeries(seriesKey: String) = readingsRepository.observeSeries(seriesKey)
 
+    fun observeSeriesDetail(seriesKey: String) = readingsRepository.observeSeriesOrPreview(seriesKey)
+
+    fun openOnlineSearchHit(hit: ReadingSearchHit): String = readingsRepository.cacheOnlinePreviewHit(hit)
+
     fun switchExperience(experience: AppExperience) {
         viewModelScope.launch {
             userPreferencesRepository.setActiveExperience(experience)
@@ -303,9 +307,23 @@ class ReadingsHubViewModel @Inject constructor(
         viewModelScope.launch {
             _isRefreshingMetadata.value = true
             try {
-                readingsRepository.refreshSeriesMetadata(seriesKey)
-                    .onSuccess { _statusMessage.value = "Metadata refreshed" }
-                    .onFailure { err -> _statusMessage.value = err.message ?: "Unable to refresh metadata" }
+                val isLocal = readingsRepository.observeSeries(seriesKey).first() != null
+                if (isLocal) {
+                    readingsRepository.refreshSeriesMetadata(seriesKey)
+                        .onSuccess { _statusMessage.value = "Metadata refreshed" }
+                        .onFailure { err -> _statusMessage.value = err.message ?: "Unable to refresh metadata" }
+                } else {
+                    readingsRepository.syncAssignedReadingChannels()
+                    val nowLocal = readingsRepository.observeSeries(seriesKey).first() != null
+                    if (!nowLocal) {
+                        readingsRepository.refreshOnlinePreview(seriesKey, force = true)
+                    }
+                    _statusMessage.value = if (nowLocal) {
+                        "Found uploaded chapters in library"
+                    } else {
+                        "Metadata refreshed · Not uploaded yet"
+                    }
+                }
             } finally {
                 _isRefreshingMetadata.value = false
             }
