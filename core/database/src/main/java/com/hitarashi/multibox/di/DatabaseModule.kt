@@ -39,6 +39,7 @@ object DatabaseModule {
             "multibox_database"
         )
             .addCallback(MultiboxDatabase.createRuntimeArtifactsCallback())
+            .addMigrations(MultiboxDatabase.MIGRATION_1_2)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
 
         if (BuildConfig.DEBUG) {

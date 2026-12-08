@@ -22,6 +22,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ListenBrainzPendingListenEntity::class,
         AudioBookmarkEntity::class,
         AppleTrackEntity::class,
+        AppleArtistEntity::class,
+        AppleAlbumEntity::class,
         TelegramTrackVariantEntity::class,
         MediaTitleEntity::class,
         MediaTitleTokenEntity::class,
@@ -38,7 +40,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReadingProgressEntity::class,
         TelegramChannelSyncStateEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class MultiboxDatabase : RoomDatabase() {
@@ -58,6 +60,71 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun telegramChannelSyncDao(): TelegramChannelSyncDao
 
     companion object {
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE apple_tracks ADD COLUMN url TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS apple_artists (
+                        artist_id TEXT NOT NULL PRIMARY KEY,
+                        projection_artist_id INTEGER NOT NULL DEFAULT 0,
+                        name TEXT NOT NULL,
+                        artwork_url_template TEXT,
+                        artwork_bg_color TEXT,
+                        artwork_text_color TEXT,
+                        genres_json TEXT NOT NULL DEFAULT '[]',
+                        bio TEXT,
+                        editorial_notes_short TEXT,
+                        editorial_notes_standard TEXT,
+                        origin TEXT,
+                        url TEXT,
+                        storefront TEXT NOT NULL DEFAULT 'us',
+                        fetched_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_apple_artists_name ON apple_artists(name)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_apple_artists_projection_artist_id ON apple_artists(projection_artist_id)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS apple_albums (
+                        album_id TEXT NOT NULL PRIMARY KEY,
+                        projection_album_id INTEGER NOT NULL DEFAULT 0,
+                        title TEXT NOT NULL,
+                        artist_name TEXT NOT NULL,
+                        artist_catalog_ids_json TEXT NOT NULL DEFAULT '[]',
+                        artwork_url_template TEXT,
+                        artwork_bg_color TEXT,
+                        artwork_text_color TEXT,
+                        release_date TEXT,
+                        track_count INTEGER NOT NULL DEFAULT 0,
+                        genres_json TEXT NOT NULL DEFAULT '[]',
+                        record_label TEXT,
+                        copyright TEXT,
+                        editorial_notes_short TEXT,
+                        editorial_notes_standard TEXT,
+                        audio_traits_json TEXT NOT NULL DEFAULT '[]',
+                        is_single INTEGER NOT NULL DEFAULT 0,
+                        is_compilation INTEGER NOT NULL DEFAULT 0,
+                        is_complete INTEGER NOT NULL DEFAULT 1,
+                        is_mastered_for_itunes INTEGER NOT NULL DEFAULT 0,
+                        content_rating TEXT,
+                        upc TEXT,
+                        url TEXT,
+                        storefront TEXT NOT NULL DEFAULT 'us',
+                        fetched_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_apple_albums_title ON apple_albums(title)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_apple_albums_projection_album_id ON apple_albums(projection_album_id)"
+                )
+            }
+        }
+
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {
             db.execSQL("DROP TRIGGER IF EXISTS trg_favorites_insert_sync_song")
             db.execSQL("DROP TRIGGER IF EXISTS trg_favorites_update_sync_song")

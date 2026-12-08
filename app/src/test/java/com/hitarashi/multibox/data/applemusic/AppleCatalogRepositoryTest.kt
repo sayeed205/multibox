@@ -38,6 +38,8 @@ class AppleCatalogRepositoryTest {
         coEvery { getVariantsForChat(any()) } returns emptyList()
         coEvery { getVariantsByMessages(any(), any()) } returns emptyList()
         coEvery { getCachedTracksWithVariants() } returns emptyList()
+        coEvery { getAllAppleArtists() } returns emptyList()
+        coEvery { getAllAppleAlbums() } returns emptyList()
     }
     private val musicDao = mockk<MusicDao>(relaxUnitFun = true) {
         coEvery { getSongIdsBySourceType(SourceType.TELEGRAM) } returns emptyList()
@@ -344,8 +346,12 @@ class AppleCatalogRepositoryTest {
         } returns Result.success(TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true))
         coEvery { tokenStore.getMetadataRetryState() } returns null
 
-        coEvery { scraper.fetchSongsByIds(match { it.size == 100 && it.first() == "1" }) } returns
-            allIds.take(100).associateWith { id ->
+        coEvery { scraper.fetchSongsByIds(match { it.size == 50 && it.first() == "1" }) } returns
+            allIds.take(50).associateWith { id ->
+                AppleMusicTrackMetadata(trackId = id, title = "Track $id", artistName = "Artist", albumName = "Album")
+            }
+        coEvery { scraper.fetchSongsByIds(match { it.size == 50 && it.first() == "51" }) } returns
+            allIds.drop(50).take(50).associateWith { id ->
                 AppleMusicTrackMetadata(trackId = id, title = "Track $id", artistName = "Artist", albumName = "Album")
             }
         coEvery { scraper.fetchSongsByIds(match { it.size == 50 && it.first() == "101" }) } throws
@@ -355,7 +361,7 @@ class AppleCatalogRepositoryTest {
 
         assertThat(report.fetchedFromApple).isEqualTo(100)
         assertThat(report.unresolvedTrackIds).isEqualTo(50)
-        coVerify(exactly = 1) { dao.upsertTracks(match { it.size == 100 }) }
+        coVerify(exactly = 2) { dao.upsertTracks(match { it.size == 50 }) }
         coVerify(exactly = 1) { tokenStore.saveMetadataRetryState(any(), 50, any()) }
     }
 
@@ -401,6 +407,63 @@ class AppleCatalogRepositoryTest {
                     it.single().trackId == "1189171833" &&
                         it.single().artistName == "A.R. Rahman & Alphons Joseph"
                 }
+            )
+        }
+    }
+
+    @Test
+    fun `refreshMusicLibraryProjection separates canonical individual artists with portraits and multi-artist crossrefs`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val arRahman = com.hitarashi.multibox.data.database.AppleArtistEntity(
+            artistId = "3249567",
+            projectionArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "3249567"),
+            name = "A.R. Rahman",
+            artworkUrlTemplate = "https://is1-ssl.mzstatic.com/image/thumb/{w}x{h}bb.{f}"
+        )
+        val sidSriram = com.hitarashi.multibox.data.database.AppleArtistEntity(
+            artistId = "901234",
+            projectionArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "901234"),
+            name = "Sid Sriram",
+            artworkUrlTemplate = "https://is1-ssl.mzstatic.com/image/thumb/sid/{w}x{h}bb.{f}"
+        )
+        val variant = TelegramTrackVariantEntity(
+            appleTrackId = "1001",
+            codec = "alac",
+            telegramChatId = -1001L,
+            telegramMessageId = 10L,
+            fileId = 1,
+            uniqueFileId = "u1",
+            fileName = "ennodu.m4a",
+            durationSec = 300
+        )
+        val track = AppleTrackEntity(
+            trackId = "1001",
+            title = "Ennodu Nee Irundhaal",
+            artistName = "A.R. Rahman & Sid Sriram",
+            albumName = "I",
+            albumCatalogId = "8888",
+            artistCatalogIdsJson = """["3249567","901234"]"""
+        )
+
+        coEvery { dao.getAllVariants() } returns listOf(variant)
+        coEvery { dao.getCachedTracksWithVariants() } returns listOf(
+            AppleTrackWithVariantsRelation(track = track, variants = listOf(variant))
+        )
+        coEvery { dao.getAllAppleArtists() } returns listOf(arRahman, sidSriram)
+
+        repository().refreshMusicLibraryProjection()
+
+        coVerify(exactly = 1) {
+            musicDao.incrementalSyncMusicData(
+                songs = match { it.single().artistName == "A.R. Rahman & Sid Sriram" },
+                albums = any(),
+                artists = match { list ->
+                    list.map { it.name } == listOf("A.R. Rahman", "Sid Sriram") &&
+                        list[0].imageUrl == "https://is1-ssl.mzstatic.com/image/thumb/800x800bb.jpg" &&
+                        list[1].imageUrl == "https://is1-ssl.mzstatic.com/image/thumb/sid/800x800bb.jpg"
+                },
+                crossRefs = match { refs -> refs.size == 2 && refs[0].isPrimary && !refs[1].isPrimary },
+                deletedSongIds = emptyList()
             )
         }
     }

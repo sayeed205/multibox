@@ -6,6 +6,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
@@ -63,6 +65,108 @@ data class AppleTrackEntity(
     val albumCatalogId: String? = null,
     @ColumnInfo(name = "artist_catalog_ids_json")
     val artistCatalogIdsJson: String = "[]",
+    @ColumnInfo(name = "storefront")
+    val storefront: String = "us",
+    @ColumnInfo(name = "fetched_at")
+    val fetchedAt: Long = 0L,
+    @ColumnInfo(name = "url")
+    val url: String? = null
+)
+
+@Entity(
+    tableName = "apple_artists",
+    indices = [
+        Index(value = ["name"]),
+        Index(value = ["projection_artist_id"])
+    ]
+)
+data class AppleArtistEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "artist_id")
+    val artistId: String,
+    @ColumnInfo(name = "projection_artist_id")
+    val projectionArtistId: Long = 0L,
+    @ColumnInfo(name = "name")
+    val name: String,
+    @ColumnInfo(name = "artwork_url_template")
+    val artworkUrlTemplate: String? = null,
+    @ColumnInfo(name = "artwork_bg_color")
+    val artworkBgColor: String? = null,
+    @ColumnInfo(name = "artwork_text_color")
+    val artworkTextColor: String? = null,
+    @ColumnInfo(name = "genres_json")
+    val genresJson: String = "[]",
+    @ColumnInfo(name = "bio")
+    val bio: String? = null,
+    @ColumnInfo(name = "editorial_notes_short")
+    val editorialNotesShort: String? = null,
+    @ColumnInfo(name = "editorial_notes_standard")
+    val editorialNotesStandard: String? = null,
+    @ColumnInfo(name = "origin")
+    val origin: String? = null,
+    @ColumnInfo(name = "url")
+    val url: String? = null,
+    @ColumnInfo(name = "storefront")
+    val storefront: String = "us",
+    @ColumnInfo(name = "fetched_at")
+    val fetchedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "apple_albums",
+    indices = [
+        Index(value = ["title"]),
+        Index(value = ["projection_album_id"])
+    ]
+)
+data class AppleAlbumEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "album_id")
+    val albumId: String,
+    @ColumnInfo(name = "projection_album_id")
+    val projectionAlbumId: Long = 0L,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "artist_name")
+    val artistName: String,
+    @ColumnInfo(name = "artist_catalog_ids_json")
+    val artistCatalogIdsJson: String = "[]",
+    @ColumnInfo(name = "artwork_url_template")
+    val artworkUrlTemplate: String? = null,
+    @ColumnInfo(name = "artwork_bg_color")
+    val artworkBgColor: String? = null,
+    @ColumnInfo(name = "artwork_text_color")
+    val artworkTextColor: String? = null,
+    @ColumnInfo(name = "release_date")
+    val releaseDate: String? = null,
+    @ColumnInfo(name = "track_count")
+    val trackCount: Int = 0,
+    @ColumnInfo(name = "genres_json")
+    val genresJson: String = "[]",
+    @ColumnInfo(name = "record_label")
+    val recordLabel: String? = null,
+    @ColumnInfo(name = "copyright")
+    val copyright: String? = null,
+    @ColumnInfo(name = "editorial_notes_short")
+    val editorialNotesShort: String? = null,
+    @ColumnInfo(name = "editorial_notes_standard")
+    val editorialNotesStandard: String? = null,
+    @ColumnInfo(name = "audio_traits_json")
+    val audioTraitsJson: String = "[]",
+    @ColumnInfo(name = "is_single")
+    val isSingle: Boolean = false,
+    @ColumnInfo(name = "is_compilation")
+    val isCompilation: Boolean = false,
+    @ColumnInfo(name = "is_complete")
+    val isComplete: Boolean = true,
+    @ColumnInfo(name = "is_mastered_for_itunes")
+    val isMasteredForItunes: Boolean = false,
+    @ColumnInfo(name = "content_rating")
+    val contentRating: String? = null,
+    @ColumnInfo(name = "upc")
+    val upc: String? = null,
+    @ColumnInfo(name = "url")
+    val url: String? = null,
     @ColumnInfo(name = "storefront")
     val storefront: String = "us",
     @ColumnInfo(name = "fetched_at")
@@ -143,7 +247,8 @@ fun AppleTrackEntity.toDomainModel(): AppleMusicTrackMetadata = AppleMusicTrackM
     albumCatalogId = albumCatalogId,
     artistCatalogIds = parseStringArray(artistCatalogIdsJson),
     storefront = storefront,
-    fetchedAt = fetchedAt
+    fetchedAt = fetchedAt,
+    url = url
 )
 
 fun AppleMusicTrackMetadata.toEntity(): AppleTrackEntity = AppleTrackEntity(
@@ -167,6 +272,95 @@ fun AppleMusicTrackMetadata.toEntity(): AppleTrackEntity = AppleTrackEntity(
     isAppleDigitalMaster = isAppleDigitalMaster,
     albumCatalogId = albumCatalogId,
     artistCatalogIdsJson = encodeStringArray(artistCatalogIds),
+    storefront = storefront,
+    fetchedAt = fetchedAt,
+    url = url
+)
+
+fun AppleArtistEntity.toDomainModel(): AppleMusicArtistSummary = AppleMusicArtistSummary(
+    artistId = artistId,
+    name = name,
+    artworkUrlTemplate = artworkUrlTemplate,
+    artworkBgColor = artworkBgColor,
+    artworkTextColor = artworkTextColor,
+    genres = parseStringArray(genresJson),
+    bio = bio,
+    editorialNotesShort = editorialNotesShort,
+    editorialNotesStandard = editorialNotesStandard,
+    origin = origin,
+    url = url,
+    storefront = storefront,
+    fetchedAt = fetchedAt
+)
+
+fun AppleMusicArtistSummary.toEntity(projectionArtistId: Long): AppleArtistEntity = AppleArtistEntity(
+    artistId = artistId,
+    projectionArtistId = projectionArtistId,
+    name = name,
+    artworkUrlTemplate = artworkUrlTemplate,
+    artworkBgColor = artworkBgColor,
+    artworkTextColor = artworkTextColor,
+    genresJson = encodeStringArray(genres),
+    bio = bio,
+    editorialNotesShort = editorialNotesShort,
+    editorialNotesStandard = editorialNotesStandard,
+    origin = origin,
+    url = url,
+    storefront = storefront,
+    fetchedAt = fetchedAt
+)
+
+fun AppleAlbumEntity.toDomainModel(): AppleMusicAlbumSummary = AppleMusicAlbumSummary(
+    albumId = albumId,
+    title = title,
+    artistName = artistName,
+    artistCatalogIds = parseStringArray(artistCatalogIdsJson),
+    artworkUrlTemplate = artworkUrlTemplate,
+    artworkBgColor = artworkBgColor,
+    artworkTextColor = artworkTextColor,
+    releaseDate = releaseDate,
+    trackCount = trackCount,
+    genres = parseStringArray(genresJson),
+    recordLabel = recordLabel,
+    copyright = copyright,
+    editorialNotesShort = editorialNotesShort,
+    editorialNotesStandard = editorialNotesStandard,
+    audioTraits = parseStringArray(audioTraitsJson),
+    isSingle = isSingle,
+    isCompilation = isCompilation,
+    isComplete = isComplete,
+    isMasteredForItunes = isMasteredForItunes,
+    contentRating = contentRating,
+    upc = upc,
+    url = url,
+    storefront = storefront,
+    fetchedAt = fetchedAt
+)
+
+fun AppleMusicAlbumSummary.toEntity(projectionAlbumId: Long): AppleAlbumEntity = AppleAlbumEntity(
+    albumId = albumId,
+    projectionAlbumId = projectionAlbumId,
+    title = title,
+    artistName = artistName,
+    artistCatalogIdsJson = encodeStringArray(artistCatalogIds),
+    artworkUrlTemplate = artworkUrlTemplate,
+    artworkBgColor = artworkBgColor,
+    artworkTextColor = artworkTextColor,
+    releaseDate = releaseDate,
+    trackCount = trackCount,
+    genresJson = encodeStringArray(genres),
+    recordLabel = recordLabel,
+    copyright = copyright,
+    editorialNotesShort = editorialNotesShort,
+    editorialNotesStandard = editorialNotesStandard,
+    audioTraitsJson = encodeStringArray(audioTraits),
+    isSingle = isSingle,
+    isCompilation = isCompilation,
+    isComplete = isComplete,
+    isMasteredForItunes = isMasteredForItunes,
+    contentRating = contentRating,
+    upc = upc,
+    url = url,
     storefront = storefront,
     fetchedAt = fetchedAt
 )

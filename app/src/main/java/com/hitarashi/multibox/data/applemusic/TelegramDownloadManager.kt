@@ -174,6 +174,48 @@ class TelegramDownloadManager internal constructor(
         queuedCount
     }
 
+    suspend fun enqueueDownloadBySongId(songId: Long): Boolean =
+        enqueueBatchDownloadBySongIds(listOf(songId)) > 0
+
+    suspend fun deleteBatchDownloadsBySongIds(songIds: List<Long>): Int = withContext(ioDispatcher) {
+        val targetNegativeIds = songIds.filter { it < 0L }.toSet()
+        if (targetNegativeIds.isEmpty()) return@withContext 0
+        val allVariants = appleCatalogDao.getAllVariants()
+        val variantsByTrackId = allVariants.groupBy { it.appleTrackId }
+        var removedCount = 0
+        for ((trackId, entityVariants) in variantsByTrackId) {
+            val mappedSongId = AppleCatalogRepository.stableNegativeId("tg_song", trackId)
+            if (mappedSongId !in targetNegativeIds) continue
+            for (entity in entityVariants) {
+                cancelDownload(trackId, entity.codec)
+                if (!entity.localPath.isNullOrBlank()) {
+                    deleteFile(entity.localPath)
+                    appleCatalogDao.clearVariantLocalPath(trackId, entity.codec)
+                    removedCount++
+                }
+            }
+        }
+        if (removedCount > 0) {
+            appleCatalogRepository.refreshMusicLibraryProjection()
+        }
+        removedCount
+    }
+
+    suspend fun resolveTrackIdMapForSongIds(songIds: List<Long>): Map<Long, String> =
+        withContext(ioDispatcher) {
+            val targetNegativeIds = songIds.filter { it < 0L }.toSet()
+            if (targetNegativeIds.isEmpty()) return@withContext emptyMap()
+            val trackIds = appleCatalogDao.getAllVariantTrackIds()
+            buildMap {
+                for (trackId in trackIds) {
+                    val songId = AppleCatalogRepository.stableNegativeId("tg_song", trackId)
+                    if (songId in targetNegativeIds) {
+                        put(songId, trackId)
+                    }
+                }
+            }
+        }
+
     fun cancelDownload(trackId: String, codec: String) {
         val key = TelegramVariantKey(trackId, codec)
         val activeFileId = activeFileIds.remove(key)

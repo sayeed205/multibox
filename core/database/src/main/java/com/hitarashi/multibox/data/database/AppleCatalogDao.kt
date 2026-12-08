@@ -106,4 +106,37 @@ interface AppleCatalogDao {
         """
     )
     suspend fun findTrackByTelegramMessage(chatId: Long, messageId: Long): AppleTrackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArtists(artists: List<AppleArtistEntity>)
+
+    @Query("SELECT * FROM apple_artists")
+    suspend fun getAllAppleArtists(): List<AppleArtistEntity>
+
+    @Query("SELECT * FROM apple_artists WHERE artist_id = :artistId LIMIT 1")
+    suspend fun getAppleArtistById(artistId: String): AppleArtistEntity?
+
+    @Query("SELECT * FROM apple_artists WHERE projection_artist_id = :projectionArtistId LIMIT 1")
+    suspend fun getAppleArtistByProjectionId(projectionArtistId: Long): AppleArtistEntity?
+
+    @Query("SELECT * FROM apple_artists WHERE artist_id IN (:artistIds)")
+    suspend fun getAppleArtistsByIds(artistIds: List<String>): List<AppleArtistEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAlbums(albums: List<AppleAlbumEntity>)
+
+    @Query("SELECT * FROM apple_albums")
+    suspend fun getAllAppleAlbums(): List<AppleAlbumEntity>
+
+    @Query("SELECT * FROM apple_albums WHERE album_id = :albumId LIMIT 1")
+    suspend fun getAppleAlbumById(albumId: String): AppleAlbumEntity?
+
+    @Query("SELECT * FROM apple_albums WHERE projection_album_id = :projectionAlbumId LIMIT 1")
+    suspend fun getAppleAlbumByProjectionId(projectionAlbumId: Long): AppleAlbumEntity?
+
+    @Query("SELECT * FROM apple_tracks WHERE album_catalog_id = :albumId")
+    suspend fun getTracksByAlbumCatalogId(albumId: String): List<AppleTrackEntity>
+
+    @Query("SELECT * FROM telegram_track_variants WHERE apple_track_id IN (:trackIds)")
+    suspend fun getVariantsForTrackIds(trackIds: List<String>): List<TelegramTrackVariantEntity>
 }

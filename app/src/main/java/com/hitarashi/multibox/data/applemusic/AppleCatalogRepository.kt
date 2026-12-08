@@ -1,7 +1,13 @@
 package com.hitarashi.multibox.data.applemusic
 
 import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicCatalogSearchResults
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
@@ -10,6 +16,8 @@ import com.hitarashi.multibox.core.model.telegram.TelegramCatalogAudioMessage
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.data.database.AlbumEntity
+import com.hitarashi.multibox.data.database.AppleAlbumEntity
+import com.hitarashi.multibox.data.database.AppleArtistEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
 import com.hitarashi.multibox.data.database.ArtistEntity
 import com.hitarashi.multibox.data.database.MusicDao
@@ -27,6 +35,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -34,6 +43,7 @@ import timber.log.Timber
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,6 +62,21 @@ data class MusicPostNotificationSummary(
     val artworkUrl: String?,
     val songId: String? = null,
     val albumId: Long? = null
+)
+
+data class AppleAlbumDetailBundle(
+    val appleAlbum: AppleMusicAlbumSummary,
+    val artists: List<AppleMusicArtistSummary>,
+    val tracks: List<AppleMusicTrackMetadata>,
+    val projectionAlbumId: Long,
+    val ownedTrackToSongId: Map<String, Long>
+)
+
+data class AppleArtistDetailBundle(
+    val detail: AppleMusicArtistDetail,
+    val projectionArtistId: Long,
+    val ownedTrackToSongId: Map<String, Long>,
+    val ownedAlbumIds: Set<String>
 )
 
 @Singleton
@@ -88,6 +113,204 @@ class AppleCatalogRepository internal constructor(
     )
 
     private val syncMutex = Mutex()
+    private val backfillAttemptedIds = ConcurrentHashMap.newKeySet<String>()
+    private val artistDetailMemoryCache = ConcurrentHashMap<String, AppleMusicArtistDetail>()
+    private val albumDetailMemoryCache = ConcurrentHashMap<String, AppleMusicAlbumDetail>()
+
+    suspend fun searchAppleCatalog(
+        query: String,
+        limit: Int = 15
+    ): AppleMusicCatalogSearchResults = withContext(Dispatchers.IO) {
+        appleMusicScraper.searchCatalog(query = query, limit = limit)
+    }
+
+    suspend fun resolveAlbumIdForTrack(trackId: String): String? = withContext(Dispatchers.IO) {
+        appleCatalogDao.getTracksByIds(listOf(trackId)).firstOrNull()?.albumCatalogId
+            ?: runCatching { appleMusicScraper.fetchSongsByIds(listOf(trackId))[trackId]?.albumCatalogId }
+                .getOrNull()
+    }
+
+    fun observeOwnedTrackIds(): Flow<Set<String>> =
+        appleCatalogDao.observeAllVariants().map { variants ->
+            variants.mapTo(HashSet()) { it.appleTrackId }
+        }
+
+    fun observeOwnedAlbumIds(): Flow<Set<String>> =
+        appleCatalogDao.observeCachedTracksWithVariants().map { tracks ->
+            tracks.mapNotNullTo(HashSet()) { relation ->
+                if (relation.variants.isNotEmpty()) relation.track.albumCatalogId else null
+            }
+        }
+
+    fun observeOwnedArtistIds(): Flow<Set<String>> =
+        appleCatalogDao.observeCachedTracksWithVariants().map { tracks ->
+            val owned = HashSet<String>()
+            tracks.forEach { relation ->
+                if (relation.variants.isNotEmpty()) {
+                    relation.track.toDomainModel().artistCatalogIds.forEach { owned.add(it) }
+                }
+            }
+            owned
+        }
+
+    suspend fun findProjectionArtistIdByAppleId(appleArtistId: String): Long? =
+        withContext(Dispatchers.IO) {
+            appleCatalogDao.getAppleArtistById(appleArtistId)?.projectionArtistId
+        }
+
+    suspend fun findProjectionAlbumIdByAppleId(appleAlbumId: String): Long? =
+        withContext(Dispatchers.IO) {
+            appleCatalogDao.getAppleAlbumById(appleAlbumId)?.projectionAlbumId
+        }
+
+    suspend fun resolveAlbumDetail(
+        albumIdParam: String
+    ): AppleAlbumDetailBundle? = withContext(Dispatchers.IO) {
+        val (appleAlbumEntity, fallbackProjectionId) = resolveAlbumEntityAndProjectionId(albumIdParam)
+        val appleAlbumId = appleAlbumEntity?.albumId
+            ?: albumIdParam.removePrefix(APPLE_ROUTE_PREFIX).takeIf { albumIdParam.startsWith(APPLE_ROUTE_PREFIX) }
+            ?: return@withContext null
+
+        val cachedDetail = albumDetailMemoryCache[appleAlbumId]
+        val fetchedDetail = cachedDetail ?: runCatching {
+            appleMusicScraper.fetchAlbumDetail(
+                albumId = appleAlbumId,
+                preferredStorefront = appleAlbumEntity?.storefront
+            )
+        }.getOrNull()?.also { detail ->
+            albumDetailMemoryCache[appleAlbumId] = detail
+            persistAlbumDetailSummary(detail)
+        }
+
+        val summary = fetchedDetail?.album ?: appleAlbumEntity?.toDomainModel() ?: return@withContext null
+        val artists = fetchedDetail?.artists?.takeIf { it.isNotEmpty() }
+            ?: summary.artistCatalogIds.let { ids ->
+                if (ids.isEmpty()) emptyList() else appleCatalogDao.getAppleArtistsByIds(ids).map { it.toDomainModel() }
+            }
+        val tracks = fetchedDetail?.tracks.orEmpty()
+        val projectionAlbumId = fallbackProjectionId ?: stableNegativeId("tg_album", summary.albumId)
+
+        val candidateTrackIds = (tracks.map { it.trackId } +
+            appleCatalogDao.getTracksByAlbumCatalogId(summary.albumId).map { it.trackId }).distinct()
+        val ownedVariantTrackIds = if (candidateTrackIds.isEmpty()) {
+            emptySet()
+        } else {
+            candidateTrackIds.chunked(900)
+                .flatMap { chunk -> appleCatalogDao.getVariantsForTrackIds(chunk) }
+                .mapTo(HashSet()) { it.appleTrackId }
+        }
+        val ownedMap = ownedVariantTrackIds.associateWith { stableNegativeId("tg_song", it) }
+
+        AppleAlbumDetailBundle(
+            appleAlbum = summary,
+            artists = artists,
+            tracks = tracks,
+            projectionAlbumId = projectionAlbumId,
+            ownedTrackToSongId = ownedMap
+        )
+    }
+
+    suspend fun resolveArtistDetail(
+        artistIdParam: String
+    ): AppleArtistDetailBundle? = withContext(Dispatchers.IO) {
+        val (appleArtistEntity, fallbackProjectionId) = resolveArtistEntityAndProjectionId(artistIdParam)
+        val appleArtistId = appleArtistEntity?.artistId
+            ?: artistIdParam.removePrefix(APPLE_ROUTE_PREFIX).takeIf { artistIdParam.startsWith(APPLE_ROUTE_PREFIX) }
+            ?: return@withContext null
+
+        val cachedDetail = artistDetailMemoryCache[appleArtistId]
+        val detail = cachedDetail ?: runCatching {
+            appleMusicScraper.fetchArtistDetail(
+                artistId = appleArtistId,
+                preferredStorefront = appleArtistEntity?.storefront
+            )
+        }.getOrNull()?.also { loaded ->
+            artistDetailMemoryCache[appleArtistId] = loaded
+            val projId = fallbackProjectionId ?: stableNegativeId("tg_artist", loaded.artist.artistId)
+            appleCatalogDao.upsertArtists(listOf(loaded.artist.toEntity(projId)))
+            loaded.artist.artworkUrl(800)?.let { url ->
+                val existing = musicDao.getArtistsByIds(listOf(projId)).firstOrNull()
+                if (existing != null && existing.imageUrl != url) {
+                    musicDao.updateArtists(listOf(existing.copy(imageUrl = url)))
+                }
+            }
+        } ?: appleArtistEntity?.let { entity ->
+            AppleMusicArtistDetail(artist = entity.toDomainModel())
+        } ?: return@withContext null
+
+        val ownedRelations = appleCatalogDao.getCachedTracksWithVariants()
+        val ownedTrackIds = ownedRelations
+            .filter { it.variants.isNotEmpty() }
+            .mapTo(HashSet()) { it.track.trackId }
+        val ownedAlbumIds = ownedRelations
+            .filter { it.variants.isNotEmpty() }
+            .mapNotNullTo(HashSet()) { it.track.albumCatalogId }
+        val ownedMap = ownedTrackIds.associateWith { stableNegativeId("tg_song", it) }
+        val projectionArtistId = fallbackProjectionId ?: stableNegativeId("tg_artist", detail.artist.artistId)
+
+        AppleArtistDetailBundle(
+            detail = detail,
+            projectionArtistId = projectionArtistId,
+            ownedTrackToSongId = ownedMap,
+            ownedAlbumIds = ownedAlbumIds
+        )
+    }
+
+    private suspend fun resolveAlbumEntityAndProjectionId(albumIdParam: String): Pair<AppleAlbumEntity?, Long?> {
+        if (albumIdParam.startsWith(APPLE_ROUTE_PREFIX)) {
+            val rawAppleId = albumIdParam.removePrefix(APPLE_ROUTE_PREFIX)
+            val entity = appleCatalogDao.getAppleAlbumById(rawAppleId)
+            return entity to (entity?.projectionAlbumId ?: stableNegativeId("tg_album", rawAppleId))
+        }
+        val projectionId = albumIdParam.toLongOrNull() ?: return null to null
+        return appleCatalogDao.getAppleAlbumByProjectionId(projectionId) to projectionId
+    }
+
+    private suspend fun resolveArtistEntityAndProjectionId(artistIdParam: String): Pair<AppleArtistEntity?, Long?> {
+        if (artistIdParam.startsWith(APPLE_ROUTE_PREFIX)) {
+            val rawAppleId = artistIdParam.removePrefix(APPLE_ROUTE_PREFIX)
+            val entity = appleCatalogDao.getAppleArtistById(rawAppleId)
+            return entity to (entity?.projectionArtistId ?: stableNegativeId("tg_artist", rawAppleId))
+        }
+        val projectionId = artistIdParam.toLongOrNull() ?: return null to null
+        return appleCatalogDao.getAppleArtistByProjectionId(projectionId) to projectionId
+    }
+
+    private suspend fun persistAlbumDetailSummary(detail: AppleMusicAlbumDetail) {
+        val albumProjId = stableNegativeId("tg_album", detail.album.albumId)
+        appleCatalogDao.upsertAlbums(listOf(detail.album.toEntity(albumProjId)))
+        if (detail.artists.isNotEmpty()) {
+            appleCatalogDao.upsertArtists(
+                detail.artists.map { artist ->
+                    artist.toEntity(stableNegativeId("tg_artist", artist.artistId))
+                }
+            )
+        }
+    }
+
+    private suspend fun persistEnrichedTracks(tracks: Collection<AppleMusicTrackMetadata>) {
+        if (tracks.isEmpty()) return
+        appleCatalogDao.upsertTracks(tracks.map { it.toEntity() })
+
+        val artists = LinkedHashMap<String, AppleArtistEntity>()
+        val albums = LinkedHashMap<String, AppleAlbumEntity>()
+        tracks.forEach { track ->
+            track.artists.forEach { artist ->
+                val projArtistId = stableNegativeId("tg_artist", artist.artistId)
+                artists[artist.artistId] = artist.toEntity(projArtistId)
+            }
+            track.albumSummary?.let { album ->
+                val projAlbumId = stableNegativeId("tg_album", album.albumId)
+                albums[album.albumId] = album.toEntity(projAlbumId)
+            }
+        }
+        if (artists.isNotEmpty()) {
+            appleCatalogDao.upsertArtists(artists.values.toList())
+        }
+        if (albums.isNotEmpty()) {
+            appleCatalogDao.upsertAlbums(albums.values.toList())
+        }
+    }
 
     suspend fun setPreferredCodecAndRefresh(codec: TelegramPreferredCodec) {
         userPreferencesRepository.setTelegramPreferredCodec(codec)
@@ -535,7 +758,7 @@ class AppleCatalogRepository internal constructor(
                         .getOrNull()
                         .orEmpty()
                     if (fetched.isNotEmpty()) {
-                        appleCatalogDao.upsertTracks(fetched.values.map { it.toEntity() })
+                        persistEnrichedTracks(fetched.values)
                         resolvedById.putAll(fetched)
                     }
                 }
@@ -567,7 +790,7 @@ class AppleCatalogRepository internal constructor(
                         searchRecovered += remapped
                     }
                     if (searchRecovered.isNotEmpty()) {
-                        appleCatalogDao.upsertTracks(searchRecovered.map { it.toEntity() })
+                        persistEnrichedTracks(searchRecovered)
                     }
                 }
             } finally {
@@ -594,6 +817,7 @@ class AppleCatalogRepository internal constructor(
                 .toSet()
             val missing = allIds.filterNot { it in alreadyCached }
             if (missing.isEmpty()) {
+                backfillRichArtistsAndAlbumsIfNeeded()
                 return@withContext Triple(0, 0, alreadyCached.size)
             }
 
@@ -604,15 +828,66 @@ class AppleCatalogRepository internal constructor(
                 previousState.second == missing.size &&
                 (nowMs - previousState.first) in 0L until UNRESOLVED_RETRY_COOLDOWN_MS
             if (!force && withinCooldown) {
+                backfillRichArtistsAndAlbumsIfNeeded()
                 return@withContext Triple(0, missing.size, alreadyCached.size)
             }
 
             val (fetched, unresolved, cached) = fetchMissingMetadata(missing)
+            backfillRichArtistsAndAlbumsIfNeeded()
             runCatching {
                 tokenStore.saveMetadataRetryState(nowMs, unresolved, METADATA_RETRY_STRATEGY_VERSION)
             }
             Triple(fetched, unresolved, cached)
         }
+
+    /**
+     * Backfills canonical individual [AppleArtistEntity] portraits and [AppleAlbumEntity] details
+     * for already-cached tracks synced before rich artist/album caching was added.
+     */
+    suspend fun backfillRichArtistsAndAlbumsIfNeeded() = withContext(Dispatchers.IO) {
+        val cachedRelations = runCatching { appleCatalogDao.getCachedTracksWithVariants() }.getOrDefault(emptyList())
+        if (cachedRelations.isEmpty()) return@withContext
+
+        val cachedArtistIds = runCatching { appleCatalogDao.getAllAppleArtists() }
+            .getOrDefault(emptyList())
+            .mapTo(HashSet()) { it.artistId }
+        val cachedAlbumIds = runCatching { appleCatalogDao.getAllAppleAlbums() }
+            .getOrDefault(emptyList())
+            .mapTo(HashSet()) { it.albumId }
+
+        val idsToBackfill = cachedRelations
+            .asSequence()
+            .filter { it.variants.isNotEmpty() }
+            .map { it.track.toDomainModel() }
+            .filter { meta ->
+                meta.trackId !in backfillAttemptedIds && (
+                    meta.artistCatalogIds.any { it !in cachedArtistIds } ||
+                        (meta.albumCatalogId != null && meta.albumCatalogId !in cachedAlbumIds)
+                    )
+            }
+            .map { it.trackId }
+            .distinct()
+            .toList()
+
+        if (idsToBackfill.isEmpty()) return@withContext
+        backfillAttemptedIds.addAll(idsToBackfill)
+
+        var anyPersisted = false
+        for (batch in idsToBackfill.chunked(METADATA_FLUSH_BATCH_SIZE)) {
+            val fetched = runCatching { appleMusicScraper.fetchSongsByIds(batch) }
+                .getOrNull()
+                .orEmpty()
+            if (fetched.isNotEmpty()) {
+                persistEnrichedTracks(fetched.values)
+                anyPersisted = true
+            }
+        }
+        if (anyPersisted) {
+            withContext(NonCancellable) {
+                refreshMusicLibraryProjection()
+            }
+        }
+    }
 
     suspend fun refreshMusicLibraryProjection() = withContext(Dispatchers.IO) {
         val allVariants = appleCatalogDao.getAllVariants()
@@ -632,6 +907,8 @@ class AppleCatalogRepository internal constructor(
 
         val enrichedRelations = appleCatalogDao.getCachedTracksWithVariants()
         val metaByTrackId = enrichedRelations.associate { it.track.trackId to it.track }
+        val appleArtistsById = appleCatalogDao.getAllAppleArtists().associateBy { it.artistId }
+        val appleAlbumsById = appleCatalogDao.getAllAppleAlbums().associateBy { it.albumId }
         val selectedChatTitle = tokenStore.getSelectedMusicChat()?.second ?: "Telegram Music"
         val dolbySupported = codecSupport.supportsDolbyEac3()
         val preferredCodec = userPreferencesRepository.telegramPreferredCodecFlow.first()
@@ -656,58 +933,99 @@ class AppleCatalogRepository internal constructor(
 
             val title = meta?.title?.takeIf { it.isNotBlank() }
                 ?: preferred.fileName.substringBeforeLast('.').ifBlank { "Track $trackId" }
-            val artistName = meta?.artistName?.takeIf { it.isNotBlank() } ?: "Telegram Music"
-            val albumName = meta?.albumName?.takeIf { it.isNotBlank() } ?: selectedChatTitle
+            val rawArtistCredit = meta?.artistName?.takeIf { it.isNotBlank() } ?: "Telegram Music"
+            val cachedAlbum = meta?.albumCatalogId?.let { appleAlbumsById[it] }?.toDomainModel()
+            val albumName = cachedAlbum?.title?.takeIf { it.isNotBlank() }
+                ?: meta?.albumName?.takeIf { it.isNotBlank() }
+                ?: selectedChatTitle
             val genre = meta?.genres?.firstOrNull()?.takeIf { it.isNotBlank() }
-            val artworkUrl = meta?.artworkUrl(1200)
-            val releaseYear = meta?.releaseDate?.take(4)?.toIntOrNull() ?: 0
+                ?: cachedAlbum?.genres?.firstOrNull()?.takeIf { it.isNotBlank() }
+            val artworkUrl = meta?.artworkUrl(1200) ?: cachedAlbum?.artworkUrl(1200)
+            val releaseYear = (meta?.releaseDate ?: cachedAlbum?.releaseDate)?.take(4)?.toIntOrNull() ?: 0
             val durationMs = when {
                 (meta?.durationMs ?: 0L) > 0L -> meta!!.durationMs
                 preferred.durationSec > 0 -> preferred.durationSec * 1000L
                 else -> 0L
             }
 
+            // Build canonical individual artists when available from Apple catalog; otherwise fall
+            // back cleanly per normalized credit string so collaboration strings never inherit an
+            // individual artist's ID or overwrite their portrait.
+            val canonicalArtists = meta?.artistCatalogIds
+                ?.mapNotNull { id -> appleArtistsById[id]?.toDomainModel() }
+                .orEmpty()
+            val resolvedArtistEntries: List<Pair<Long, ArtistEntity>> = if (canonicalArtists.isNotEmpty()) {
+                canonicalArtists.map { artist ->
+                    val projId = stableNegativeId("tg_artist", artist.artistId)
+                    projId to ArtistEntity(
+                        id = projId,
+                        name = artist.name,
+                        trackCount = 0,
+                        imageUrl = artist.artworkUrl(800)
+                    )
+                }
+            } else {
+                val fallbackKey = "name:${rawArtistCredit.lowercase(Locale.ROOT)}"
+                val projId = stableNegativeId("tg_artist", fallbackKey)
+                listOf(
+                    projId to ArtistEntity(
+                        id = projId,
+                        name = rawArtistCredit,
+                        trackCount = 0,
+                        imageUrl = null
+                    )
+                )
+            }
+
+            val primaryArtistId = resolvedArtistEntries.first().first
             val songId = stableNegativeId("tg_song", trackId)
-            val artistKey = meta?.artistCatalogIds?.firstOrNull()?.takeIf { it.isNotBlank() }
-                ?: artistName.lowercase(Locale.ROOT)
-            val artistId = stableNegativeId("tg_artist", artistKey)
             val albumKey = meta?.albumCatalogId?.takeIf { it.isNotBlank() }
-                ?: "${artistName.lowercase(Locale.ROOT)}|${albumName.lowercase(Locale.ROOT)}"
+                ?: "${rawArtistCredit.lowercase(Locale.ROOT)}|${albumName.lowercase(Locale.ROOT)}"
             val albumId = stableNegativeId("tg_album", albumKey)
+            val albumPrimaryArtistId = cachedAlbum?.artistCatalogIds?.firstOrNull()
+                ?.takeIf { it in appleArtistsById }
+                ?.let { stableNegativeId("tg_artist", it) }
+                ?: primaryArtistId
+            val albumArtistCredit = cachedAlbum?.artistName?.takeIf { it.isNotBlank() } ?: rawArtistCredit
 
             val existing = existingSongsById[songId]
             val addedAt = variantEntities.maxOfOrNull { it.addedAt }?.takeIf { it > 0L }
                 ?: System.currentTimeMillis()
 
-            artistsById.putIfAbsent(
-                artistId,
-                ArtistEntity(
-                    id = artistId,
-                    name = artistName,
-                    trackCount = 0
+            resolvedArtistEntries.forEachIndexed { index, (projArtistId, entity) ->
+                val current = artistsById[projArtistId]
+                artistsById[projArtistId] = if (current == null) {
+                    entity
+                } else {
+                    current.copy(imageUrl = current.imageUrl ?: entity.imageUrl)
+                }
+                crossRefs += SongArtistCrossRef(
+                    songId = songId,
+                    artistId = projArtistId,
+                    isPrimary = (index == 0)
                 )
-            )
+            }
 
             val currentAlbum = albumsById[albumId]
             albumsById[albumId] = AlbumEntity(
                 id = albumId,
                 title = albumName,
-                artistName = artistName,
-                artistId = artistId,
+                artistName = albumArtistCredit,
+                artistId = albumPrimaryArtistId,
                 albumArtUriString = currentAlbum?.albumArtUriString ?: artworkUrl,
                 songCount = 0,
                 dateAdded = maxOf(currentAlbum?.dateAdded ?: 0L, addedAt),
                 year = maxOf(currentAlbum?.year ?: 0, releaseYear),
-                albumArtist = artistName
+                albumArtist = albumArtistCredit
             )
 
             songsToUpsert += SongEntity(
                 id = songId,
                 title = title,
-                artistName = artistName,
-                artistId = artistId,
-                albumArtist = artistName,
-                albumArtistId = artistId,
+                artistName = rawArtistCredit,
+                artistId = primaryArtistId,
+                albumArtist = albumArtistCredit,
+                albumArtistId = albumPrimaryArtistId,
                 albumName = albumName,
                 albumId = albumId,
                 contentUriString = buildTelegramStreamUri(
@@ -736,11 +1054,6 @@ class AppleCatalogRepository internal constructor(
                 sampleRate = if (preferred.codec == "alac") 44_100 else 48_000,
                 sourceType = SourceType.TELEGRAM
             )
-            crossRefs += SongArtistCrossRef(
-                songId = songId,
-                artistId = artistId,
-                isPrimary = true
-            )
         }
 
         val keepSongIds = songsToUpsert.map { it.id }.toSet()
@@ -768,9 +1081,10 @@ class AppleCatalogRepository internal constructor(
         )
 
     companion object {
-        private const val METADATA_FLUSH_BATCH_SIZE = 100
+        const val APPLE_ROUTE_PREFIX = "apple:"
+        private const val METADATA_FLUSH_BATCH_SIZE = 50
         private const val MAX_SEARCH_FALLBACK_PER_SYNC = 25
-        private const val METADATA_RETRY_STRATEGY_VERSION = 2L
+        private const val METADATA_RETRY_STRATEGY_VERSION = 3L
         private const val UNRESOLVED_RETRY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
 
         internal data class FileNameSearchHint(
