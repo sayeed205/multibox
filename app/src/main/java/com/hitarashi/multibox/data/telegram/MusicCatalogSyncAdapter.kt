@@ -56,7 +56,9 @@ class MusicCatalogSyncAdapter @Inject constructor(
                 Timber.d(err, "Direct incoming audio ingest failed for chatId=${target.chatId}")
             }
         }
-        return direct.size < messages.size
+        // Ignore album .zip archives and other non-music files in Music channels so they never
+        // trigger fallback incremental scans or upload banners.
+        return messages.any { msg -> msg.audioMessage == null && isLikelyMusicPost(msg) }
     }
 
     override suspend fun applyMutation(mutation: TelegramChannelMutation) {
@@ -105,6 +107,9 @@ class MusicCatalogSyncAdapter @Inject constructor(
         channel: TelegramAssignedChannel,
         message: TelegramIncomingChannelMessage
     ): CatalogUploadSummarySpec? {
+        if (message.audioMessage == null && !isLikelyMusicPost(message)) {
+            return null
+        }
         val summary = runCatching {
             appleCatalogRepository.resolveNotificationSummary(
                 chatId = channel.chatId,
@@ -113,7 +118,7 @@ class MusicCatalogSyncAdapter @Inject constructor(
                 fallbackPreview = message.previewText
             )
         }.getOrNull() ?: return null
-        if (summary.songId == null && message.fileName.isNullOrBlank() && message.rawCaption.isNullOrBlank()) {
+        if (summary.songId == null && message.audioMessage == null) {
             return null
         }
         return CatalogUploadSummarySpec(
@@ -123,6 +128,17 @@ class MusicCatalogSyncAdapter @Inject constructor(
             songId = summary.songId,
             albumId = summary.albumId
         )
+    }
+
+    private fun isLikelyMusicPost(message: TelegramIncomingChannelMessage): Boolean {
+        if (message.audioMessage != null) return true
+        if (com.hitarashi.multibox.core.model.applemusic.MusicChannelFileFilter.isArchiveFile(message.fileName)) {
+            return false
+        }
+        if (com.hitarashi.multibox.core.model.applemusic.MusicChannelFileFilter.isAudioFile(message.fileName)) {
+            return true
+        }
+        return com.hitarashi.multibox.core.model.applemusic.TrackCaptionParser.parse(message.rawCaption) != null
     }
 
     override suspend fun clearRemoteIndex() {

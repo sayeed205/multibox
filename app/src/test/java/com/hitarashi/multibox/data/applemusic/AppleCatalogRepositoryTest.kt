@@ -331,4 +331,77 @@ class AppleCatalogRepositoryTest {
         coVerify { dao.upsertVariants(match { it.single().appleTrackId == "200" && it.single().codec == "alac" }) }
         coVerify { dao.deleteOrphanAppleTracks() }
     }
+
+    @Test
+    fun `fetchMissingMetadata persists earlier successful batches when a later batch fails and syncIncremental retries`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val allIds = (1..150).map { it.toString() }
+        coEvery { dao.getAllVariantTrackIds() } returns allIds
+        coEvery { dao.getCachedTrackIds(allIds) } returns emptyList()
+        coEvery { dao.getLatestMessageIdForChat(-1001L) } returns 500L
+        coEvery {
+            feedGateway.scanChatAudio(-1001L, afterMessageId = 500L, maxMessages = 2_000)
+        } returns Result.success(TelegramAudioScanResult(messages = emptyList(), reachedHistoryEnd = true))
+        coEvery { tokenStore.getMetadataRetryState() } returns null
+
+        coEvery { scraper.fetchSongsByIds(match { it.size == 100 && it.first() == "1" }) } returns
+            allIds.take(100).associateWith { id ->
+                AppleMusicTrackMetadata(trackId = id, title = "Track $id", artistName = "Artist", albumName = "Album")
+            }
+        coEvery { scraper.fetchSongsByIds(match { it.size == 50 && it.first() == "101" }) } throws
+            java.io.IOException("simulated transient failure")
+
+        val report = repository().syncIncrementalTelegramChat(-1001L, "Music").getOrThrow()
+
+        assertThat(report.fetchedFromApple).isEqualTo(100)
+        assertThat(report.unresolvedTrackIds).isEqualTo(50)
+        coVerify(exactly = 1) { dao.upsertTracks(match { it.size == 100 }) }
+        coVerify(exactly = 1) { tokenStore.saveMetadataRetryState(any(), 50, any()) }
+    }
+
+    @Test
+    fun `fetchMissingMetadata recovers delisted track IDs via filename search fallback`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val delistedVariant = TelegramTrackVariantEntity(
+            appleTrackId = "1189171833",
+            codec = "aac",
+            telegramChatId = -1001L,
+            telegramMessageId = 2277L,
+            fileId = 77,
+            uniqueFileId = "u77",
+            fileName = "14_Aaromale_From_Vinnathaandi_Varuvaayaa_A_R_Rahman_&_Alphons_Joseph.m4a",
+            mimeType = "audio/mp4",
+            durationSec = 282
+        )
+        coEvery { dao.getAllVariantTrackIds() } returns listOf("1189171833")
+        coEvery { dao.getCachedTrackIds(listOf("1189171833")) } returns emptyList()
+        coEvery { dao.getAllVariants() } returns listOf(delistedVariant)
+        coEvery { scraper.fetchSongsByIds(listOf("1189171833")) } returns emptyMap()
+        coEvery {
+            scraper.searchSongMetadata(
+                query = "Aaromale",
+                hintTokens = match { "aaromale" in it && "rahman" in it },
+                targetDurationSec = 282
+            )
+        } returns AppleMusicTrackMetadata(
+            trackId = "929578232",
+            title = """Aaromale (From "Vinnathaandi Varuvaayaa")""",
+            artistName = "A.R. Rahman & Alphons Joseph",
+            albumName = "Big FM Rahman Ungaludan",
+            storefront = "in"
+        )
+
+        val (fetched, unresolved, _) = repository().fetchMissingMetadata()
+
+        assertThat(fetched).isEqualTo(1)
+        assertThat(unresolved).isEqualTo(0)
+        coVerify(exactly = 1) {
+            dao.upsertTracks(
+                match {
+                    it.single().trackId == "1189171833" &&
+                        it.single().artistName == "A.R. Rahman & Alphons Joseph"
+                }
+            )
+        }
+    }
 }

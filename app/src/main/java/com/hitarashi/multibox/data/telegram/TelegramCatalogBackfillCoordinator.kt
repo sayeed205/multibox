@@ -414,6 +414,7 @@ class TelegramCatalogBackfillCoordinator internal constructor(
         }
         if (shouldPauseOrStop()) return
         runCatching { appleCatalogRepository.fetchMissingMetadata() }
+            .onFailure { Timber.w(it, "Music metadata enrichment step failed") }
     }
 
     private suspend fun shouldPauseOrStop(): Boolean =

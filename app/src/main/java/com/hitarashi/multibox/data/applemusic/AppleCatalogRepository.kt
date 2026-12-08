@@ -23,6 +23,7 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.telegram.TelegramPageScanOutcome
 import com.hitarashi.multibox.utils.MultiboxDirectories
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -195,15 +196,22 @@ class AppleCatalogRepository internal constructor(
                     maxMessages = maxMessages
                 ).getOrThrow()
                 if (scanResult.messages.isEmpty()) {
+                    val (fetched, unresolved, cached) = retryMissingMetadataIfNeeded()
                     return@runCatching CatalogSyncReport(
                         scannedMessages = 0,
                         parsedVariants = 0,
-                        cachedHits = 0,
-                        fetchedFromApple = 0,
-                        unresolvedTrackIds = 0
+                        cachedHits = cached,
+                        fetchedFromApple = fetched,
+                        unresolvedTrackIds = unresolved
                     )
                 }
-                ingestDeltaAudioMessagesLocked(chatId, scanResult.messages)
+                val report = ingestDeltaAudioMessagesLocked(chatId, scanResult.messages)
+                val (extraFetched, _, _) = retryMissingMetadataIfNeeded()
+                if (extraFetched > 0) {
+                    report.copy(fetchedFromApple = report.fetchedFromApple + extraFetched)
+                } else {
+                    report
+                }
             }
         }
     }
@@ -515,16 +523,95 @@ class AppleCatalogRepository internal constructor(
                 return@withContext Triple(0, 0, alreadyCached.size)
             }
 
-            val fetched = appleMusicScraper.fetchSongsByIds(missing)
-            if (fetched.isNotEmpty()) {
-                appleCatalogDao.upsertTracks(fetched.values.map { it.toEntity() })
+            val resolvedById = LinkedHashMap<String, com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata>()
+            // Persist each chunk immediately so large catalogs never lose enriched tracks on transient
+            // HTTP errors or foreground scope cancellation.
+            try {
+                for (batch in missing.chunked(METADATA_FLUSH_BATCH_SIZE)) {
+                    val fetched = runCatching { appleMusicScraper.fetchSongsByIds(batch) }
+                        .onFailure { err ->
+                            Timber.w(err, "Apple Music metadata fetch failed for %d track ID(s)", batch.size)
+                        }
+                        .getOrNull()
+                        .orEmpty()
+                    if (fetched.isNotEmpty()) {
+                        appleCatalogDao.upsertTracks(fetched.values.map { it.toEntity() })
+                        resolvedById.putAll(fetched)
+                    }
+                }
+
+                // Delisted compilation track IDs return 0 matches across storefronts; resolve them
+                // via Apple Music catalog search using hints parsed from their Telegram filename.
+                val stillMissing = missing.filterNot { it in resolvedById }
+                if (stillMissing.isNotEmpty() && stillMissing.size <= MAX_SEARCH_FALLBACK_PER_SYNC) {
+                    val variantsByTrack = runCatching { appleCatalogDao.getAllVariants() }
+                        .getOrDefault(emptyList())
+                        .groupBy { it.appleTrackId }
+                    val searchRecovered = ArrayList<com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata>()
+                    for (trackId in stillMissing) {
+                        val preferredVariant = variantsByTrack[trackId]
+                            ?.sortedByDescending { AudioCodecVariantSelector.preferenceScore(it.codec) }
+                            ?.firstOrNull()
+                            ?: continue
+                        val hint = parseSearchHintFromFileName(preferredVariant.fileName) ?: continue
+                        val matched = runCatching {
+                            appleMusicScraper.searchSongMetadata(
+                                query = hint.query,
+                                hintTokens = hint.tokens,
+                                targetDurationSec = preferredVariant.durationSec
+                            )
+                        }.getOrNull() ?: continue
+                        // Key by the variant's original apple_track_id so variants & songs link directly.
+                        val remapped = matched.copy(trackId = trackId)
+                        resolvedById[trackId] = remapped
+                        searchRecovered += remapped
+                    }
+                    if (searchRecovered.isNotEmpty()) {
+                        appleCatalogDao.upsertTracks(searchRecovered.map { it.toEntity() })
+                    }
+                }
+            } finally {
+                if (resolvedById.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        refreshMusicLibraryProjection()
+                    }
+                }
             }
-            refreshMusicLibraryProjection()
             Triple(
-                fetched.size,
-                (missing.size - fetched.size).coerceAtLeast(0),
+                resolvedById.size,
+                (missing.size - resolvedById.size).coerceAtLeast(0),
                 alreadyCached.size
             )
+        }
+
+    suspend fun retryMissingMetadataIfNeeded(force: Boolean = false): Triple<Int, Int, Int> =
+        withContext(Dispatchers.IO) {
+            val allIds = runCatching { appleCatalogDao.getAllVariantTrackIds() }.getOrDefault(emptyList()).distinct()
+            if (allIds.isEmpty()) return@withContext Triple(0, 0, 0)
+
+            val alreadyCached = allIds.chunked(900)
+                .flatMap { chunk -> runCatching { appleCatalogDao.getCachedTrackIds(chunk) }.getOrDefault(emptyList()) }
+                .toSet()
+            val missing = allIds.filterNot { it in alreadyCached }
+            if (missing.isEmpty()) {
+                return@withContext Triple(0, 0, alreadyCached.size)
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val previousState = runCatching { tokenStore.getMetadataRetryState() }.getOrNull()
+            val withinCooldown = previousState != null &&
+                previousState.third == METADATA_RETRY_STRATEGY_VERSION &&
+                previousState.second == missing.size &&
+                (nowMs - previousState.first) in 0L until UNRESOLVED_RETRY_COOLDOWN_MS
+            if (!force && withinCooldown) {
+                return@withContext Triple(0, missing.size, alreadyCached.size)
+            }
+
+            val (fetched, unresolved, cached) = fetchMissingMetadata(missing)
+            runCatching {
+                tokenStore.saveMetadataRetryState(nowMs, unresolved, METADATA_RETRY_STRATEGY_VERSION)
+            }
+            Triple(fetched, unresolved, cached)
         }
 
     suspend fun refreshMusicLibraryProjection() = withContext(Dispatchers.IO) {
@@ -681,6 +768,57 @@ class AppleCatalogRepository internal constructor(
         )
 
     companion object {
+        private const val METADATA_FLUSH_BATCH_SIZE = 100
+        private const val MAX_SEARCH_FALLBACK_PER_SYNC = 25
+        private const val METADATA_RETRY_STRATEGY_VERSION = 2L
+        private const val UNRESOLVED_RETRY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+
+        internal data class FileNameSearchHint(
+            val query: String,
+            val tokens: Set<String>
+        )
+
+        private val TRAILING_CODEC_TAG_REGEX =
+            Regex("""\s*\[(?:ALAC|AAC|FLAC|MP3|ATMOS|DOLBY[^\]]*|EC-?3)]\s*$""", RegexOption.IGNORE_CASE)
+        private val LEADING_TRACK_NUM_REGEX = Regex("""^\s*\d{1,3}(?:\s*\.\s*|\s*_\s*|\s+-\s+)""")
+        private val FROM_PARENTHETICAL_REGEX = Regex("""\(?\s*from\s+[^)]+\)?""", RegexOption.IGNORE_CASE)
+        private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9]+""")
+
+        internal fun parseSearchHintFromFileName(fileName: String): FileNameSearchHint? {
+            var base = fileName.substringBeforeLast('.')
+                .replace(TRAILING_CODEC_TAG_REGEX, "")
+                .replace(LEADING_TRACK_NUM_REGEX, "")
+                .replace('_', ' ')
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            if (base.isBlank()) return null
+
+            val tokens = base.lowercase(Locale.ROOT)
+                .split(TOKEN_SPLIT_REGEX)
+                .filter { it.length >= 3 && it != "from" }
+                .toSet()
+
+            val dashIdx = base.indexOf(" - ")
+            val query = if (dashIdx > 0) {
+                val titlePart = base.substring(0, dashIdx)
+                    .replace(FROM_PARENTHETICAL_REGEX, " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                val artistPart = base.substring(dashIdx + 3).trim()
+                "$titlePart $artistPart".trim()
+            } else {
+                val beforeFrom = base.split(Regex("""\bfrom\b""", RegexOption.IGNORE_CASE), limit = 2)
+                    .firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                beforeFrom.ifBlank {
+                    base.split(' ').filter { !it.equals("from", ignoreCase = true) }.take(5).joinToString(" ")
+                }
+            }.trim()
+
+            return query.takeIf { it.isNotBlank() }?.let { FileNameSearchHint(query = it, tokens = tokens) }
+        }
+
         fun buildTelegramStreamUri(chatId: Long, messageId: Long, fileId: Int): String =
             "tg://chat/$chatId/msg/$messageId?file=$fileId"
 

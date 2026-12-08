@@ -23,6 +23,9 @@ class AppleMusicTokenStore @Inject constructor(
         val DEVELOPER_TOKEN_EXPIRES_AT = longPreferencesKey("apple_music_dev_token_expires_at")
         val TELEGRAM_MUSIC_CHAT_ID = longPreferencesKey("telegram_music_catalog_chat_id")
         val TELEGRAM_MUSIC_CHAT_TITLE = stringPreferencesKey("telegram_music_catalog_chat_title")
+        val METADATA_RETRY_AT_MS = longPreferencesKey("apple_metadata_retry_at_ms")
+        val METADATA_RETRY_PENDING_COUNT = stringPreferencesKey("apple_metadata_retry_pending_count")
+        val METADATA_RETRY_STRATEGY_VERSION = longPreferencesKey("apple_metadata_retry_strategy_version")
     }
 
     override suspend fun getValidToken(nowMs: Long): String? {
@@ -67,6 +70,22 @@ class AppleMusicTokenStore @Inject constructor(
         dataStore.edit { prefs ->
             prefs.remove(Keys.TELEGRAM_MUSIC_CHAT_ID)
             prefs.remove(Keys.TELEGRAM_MUSIC_CHAT_TITLE)
+        }
+    }
+
+    suspend fun getMetadataRetryState(): Triple<Long, Int, Long>? {
+        val prefs = dataStore.data.first()
+        val atMs = prefs[Keys.METADATA_RETRY_AT_MS] ?: return null
+        val count = prefs[Keys.METADATA_RETRY_PENDING_COUNT]?.toIntOrNull() ?: return null
+        val version = prefs[Keys.METADATA_RETRY_STRATEGY_VERSION] ?: 0L
+        return Triple(atMs, count, version)
+    }
+
+    suspend fun saveMetadataRetryState(attemptedAtMs: Long, pendingCount: Int, strategyVersion: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.METADATA_RETRY_AT_MS] = attemptedAtMs
+            prefs[Keys.METADATA_RETRY_PENDING_COUNT] = pendingCount.toString()
+            prefs[Keys.METADATA_RETRY_STRATEGY_VERSION] = strategyVersion
         }
     }
 }

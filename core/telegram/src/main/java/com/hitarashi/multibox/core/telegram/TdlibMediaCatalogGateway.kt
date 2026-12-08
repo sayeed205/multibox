@@ -1086,17 +1086,13 @@ internal class TdlibMediaCatalogGateway @Inject constructor(
     }
 
     private fun looksLikeAudioDocument(fileName: String?, mimeType: String?, caption: String?): Boolean {
-        if (!caption.isNullOrBlank() && caption.contains("track_id")) return true
-        val mime = mimeType.orEmpty().lowercase()
-        if (mime.startsWith("audio/")) return true
-        val name = fileName.orEmpty().lowercase()
-        return name.endsWith(".m4a") ||
-            name.endsWith(".alac") ||
-            name.endsWith(".aac") ||
-            name.endsWith(".ec3") ||
-            name.endsWith(".eac3") ||
-            name.endsWith(".flac") ||
-            name.endsWith(".mp3")
+        if (com.hitarashi.multibox.core.model.applemusic.MusicChannelFileFilter.isArchiveFile(fileName, mimeType)) {
+            return false
+        }
+        if (com.hitarashi.multibox.core.model.applemusic.MusicChannelFileFilter.isAudioFile(fileName, mimeType)) {
+            return true
+        }
+        return !caption.isNullOrBlank() && caption.contains("track_id")
     }
 
     private companion object {

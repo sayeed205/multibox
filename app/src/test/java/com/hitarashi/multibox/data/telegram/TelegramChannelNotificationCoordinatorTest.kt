@@ -652,4 +652,65 @@ class TelegramChannelNotificationCoordinatorTest {
         advanceUntilIdle()
         coVerify(exactly = 1) { readingsRepository.applyChannelMutation(deletion) }
     }
+
+    @Test
+    fun `ignores non-music zip archives posted in Music channel without scanning or emitting upload events`() = runTest {
+        val bot = TelegramBotSummary(100L, 100L, "Multibox", "multibox_bot")
+        val musicChannel = TelegramAssignedChannel(-10055L, TelegramChannelPurpose.MUSIC, "Multibox - Music")
+        val binding = TelegramBotBinding(bot, listOf(musicChannel))
+        val incomingFlow = MutableSharedFlow<TelegramIncomingChannelMessage>(extraBufferCapacity = 8)
+
+        val authGateway = mockk<TelegramAuthGateway> {
+            every { authState } returns MutableStateFlow(TelegramAuthState.Ready)
+        }
+        val botGateway = mockk<TelegramBotGateway>(relaxed = true)
+        val feedGateway = mockk<TelegramChannelFeedGateway>(relaxed = true) {
+            every { incomingNewMessages } returns incomingFlow
+            every { channelMutations } returns MutableSharedFlow()
+        }
+        val bindingStore = mockk<TelegramBotBindingStore> {
+            every { observeBotBinding() } returns flowOf(binding)
+        }
+        val appleCatalogRepository = mockk<AppleCatalogRepository>(relaxed = true) {
+            every { observeCatalogTracks() } returns flowOf(emptyList())
+            coEvery { syncIncrementalTelegramChat(musicChannel.chatId, musicChannel.title) } returns Result.success(
+                CatalogSyncReport(0, 0, 0, 0, 0)
+            )
+        }
+        val videoCatalogRepository = mockk<VideoCatalogRepository>(relaxed = true) {
+            every { observeCatalogTitles() } returns flowOf(emptyList())
+        }
+
+        val (_, coordinator) = buildCoordinator(
+            authGateway, botGateway, feedGateway, bindingStore, appleCatalogRepository, videoCatalogRepository
+        )
+        val events = mutableListOf<TelegramUploadUiEvent>()
+        val eventCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.uploadUiEvents.collect { events += it }
+        }
+        val coordinatorScope = CoroutineScope(
+            backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)
+        )
+        coordinator.start(coordinatorScope)
+        coordinator.onAppForeground()
+        advanceUntilIdle()
+
+        incomingFlow.emit(
+            TelegramIncomingChannelMessage(
+                chatId = musicChannel.chatId,
+                messageId = 999L,
+                previewText = "Album_ALAC.zip",
+                rawCaption = """{"album_id":"1783390776","codec":"alac"}""",
+                fileName = "Album_ALAC.zip",
+                audioMessage = null
+            )
+        )
+        advanceTimeBy(1_500L)
+        advanceUntilIdle()
+
+        // Only the initial foreground-open sync ran; the .zip upload triggered zero extra scans or events.
+        coVerify(exactly = 1) { appleCatalogRepository.syncIncrementalTelegramChat(musicChannel.chatId, musicChannel.title) }
+        assertThat(events).isEmpty()
+        eventCollector.cancel()
+    }
 }

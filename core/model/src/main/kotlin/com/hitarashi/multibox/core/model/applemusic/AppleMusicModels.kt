@@ -105,6 +105,35 @@ object TrackCaptionParser {
     }
 }
 
+object MusicChannelFileFilter {
+    private val ARCHIVE_MIME_TYPES = setOf(
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-rar-compressed",
+        "application/vnd.rar",
+        "application/x-7z-compressed",
+        "application/x-tar",
+        "application/gzip"
+    )
+    private val ARCHIVE_EXTENSIONS = listOf(".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz")
+    private val AUDIO_EXTENSIONS = listOf(".m4a", ".alac", ".aac", ".ec3", ".eac3", ".flac", ".mp3")
+
+    fun isArchiveFile(fileName: String?, mimeType: String? = null): Boolean {
+        val lowerName = fileName.orEmpty().trim().lowercase(Locale.ROOT)
+        val lowerMime = mimeType.orEmpty().trim().lowercase(Locale.ROOT)
+        return lowerMime in ARCHIVE_MIME_TYPES ||
+            ARCHIVE_EXTENSIONS.any { ext -> lowerName.endsWith(ext) }
+    }
+
+    fun isAudioFile(fileName: String?, mimeType: String? = null): Boolean {
+        if (isArchiveFile(fileName, mimeType)) return false
+        val lowerMime = mimeType.orEmpty().trim().lowercase(Locale.ROOT)
+        if (lowerMime.startsWith("audio/")) return true
+        val lowerName = fileName.orEmpty().trim().lowercase(Locale.ROOT)
+        return AUDIO_EXTENSIONS.any { ext -> lowerName.endsWith(ext) }
+    }
+}
+
 enum class TelegramPreferredCodec(
     val storageKey: String,
     val label: String,

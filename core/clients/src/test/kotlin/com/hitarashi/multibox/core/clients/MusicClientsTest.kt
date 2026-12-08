@@ -121,6 +121,93 @@ class MusicClientsTest {
         Unit
     }
 
+    @Test
+    fun appleMusic_splitsFailedServer500ChunkAndPreservesPartialAndFallbackResults() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val ids = (1..20).map { it.toString() }
+        val client = simpleClient { req ->
+            val url = req.url.toString()
+            val queryIds = req.url.queryParameter("ids[songs]").orEmpty().split(",").filter { it.isNotBlank() }
+            when {
+                url.contains("/v1/catalog/in") && queryIds.size > 10 -> 500 to """{"errors":[{"status":"500"}]}"""
+                url.contains("/v1/catalog/in") && "15" in queryIds -> 500 to """{"errors":[{"status":"500"}]}"""
+                url.contains("/v1/catalog/in") -> {
+                    val data = queryIds.joinToString(",") { """{"id":"$it","type":"songs","attributes":{"name":"Track $it"}}""" }
+                    200 to """{"data":[$data]}"""
+                }
+                url.contains("/v1/catalog/us") -> {
+                    val data = queryIds.joinToString(",") { """{"id":"$it","type":"songs","attributes":{"name":"US Track $it"}}""" }
+                    200 to """{"data":[$data]}"""
+                }
+                else -> 404 to "{}"
+            }
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "in" })
+        val result = adapter.fetchSongsByIds(ids)
+
+        assertThat(result.keys).containsExactlyElementsIn(ids)
+        assertThat(result["1"]?.storefront).isEqualTo("in")
+        assertThat(result["15"]?.storefront).isEqualTo("us")
+    }
+
+    @Test
+    fun appleMusic_searchSongMetadataRanksExactDurationAndSkipsTrendingRemix() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val searchPayload = """
+            {
+              "results": {
+                "songs": {
+                  "data": [
+                    {
+                      "id": "9001",
+                      "type": "songs",
+                      "attributes": {
+                        "name": "Ennodu Nee Irundhaal (Trending Version)",
+                        "artistName": "A.R. Rahman, Sid Sriram & Sunitha Sarathy",
+                        "albumName": "Trending Single",
+                        "durationInMillis": 84000
+                      }
+                    },
+                    {
+                      "id": "9002",
+                      "type": "songs",
+                      "attributes": {
+                        "name": "Ennodu Nee Irundhaal (From \"I\")",
+                        "artistName": "A.R. Rahman, Sid Sriram & Sunitha Sarathy",
+                        "albumName": "A.R. Rahman Essentials",
+                        "durationInMillis": 333000
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val client = simpleClient { req ->
+            if (req.url.toString().contains("/v1/catalog/in/search")) 200 to searchPayload
+            else 404 to "{}"
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "in" })
+        val matched = adapter.searchSongMetadata(
+            query = "Ennodu Nee Irundhaal",
+            hintTokens = setOf("ennodu", "nee", "irundhaal", "rahman", "sid", "sriram"),
+            targetDurationSec = 333
+        )
+
+        assertThat(matched?.trackId).isEqualTo("9002")
+        assertThat(matched?.title).isEqualTo("""Ennodu Nee Irundhaal (From "I")""")
+    }
+
     // endregion
 
     // region MusicBrainz

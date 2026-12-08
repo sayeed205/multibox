@@ -16,4 +16,10 @@ interface AppleMusicCatalogClient {
     suspend fun getDeveloperToken(forceRefresh: Boolean = false): String
     suspend fun fetchSongsByIds(trackIds: List<String>): Map<String, AppleMusicTrackMetadata>
     fun resolveStorefrontCascade(): List<String>
+
+    suspend fun searchSongMetadata(
+        query: String,
+        hintTokens: Set<String> = emptySet(),
+        targetDurationSec: Int = 0
+    ): AppleMusicTrackMetadata? = null
 }
