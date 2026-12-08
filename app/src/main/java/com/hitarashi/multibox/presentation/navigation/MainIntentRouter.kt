@@ -41,6 +41,10 @@ class MainIntentRouter {
         _pendingDeepLinkRoute.value = null
     }
 
+    fun emitDeepLinkRoute(route: String) {
+        _pendingDeepLinkRoute.value = route
+    }
+
     fun routeIntent(intent: Intent?): MainIntentCommand? {
         if (intent == null) return null
         val command = parseIntent(intent)

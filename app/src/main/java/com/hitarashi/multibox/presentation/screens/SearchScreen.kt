@@ -34,17 +34,25 @@ import androidx.compose.foundation.shape.CircleShape
 import com.hitarashi.multibox.ui.theme.ShapeCache
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Surface
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkParser
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import com.hitarashi.multibox.presentation.navigation.AppleMusicLinkNavigator
 import com.hitarashi.multibox.presentation.viewmodel.AppleMusicOnlineSearchUiState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
@@ -203,6 +211,20 @@ fun SearchScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val parsedAppleLink = remember(searchQuery) { AppleMusicLinkParser.parse(searchQuery) }
+    var isResolvingAppleLink by remember { mutableStateOf(false) }
+
+    fun openParsedAppleLink(rawQuery: String) {
+        if (isResolvingAppleLink) return
+        scope.launch {
+            isResolvingAppleLink = true
+            val route = runCatching { playerViewModel.resolveAppleLinkRoute(rawQuery) }.getOrNull()
+            isResolvingAppleLink = false
+            if (!route.isNullOrBlank()) {
+                navController.navigateSafely(route)
+            }
+        }
+    }
 
     // Song selection is shared with the library through the player view model.
     val multiSelectionState = playerViewModel.multiSelectionStateHolder
@@ -398,7 +420,9 @@ fun SearchScreen(
                                     playerViewModel.updateSearchQuery(it)
                                 },
                                 onSearch = { query ->
-                                    if (query.isNotBlank()) {
+                                    if (AppleMusicLinkParser.parse(query) != null) {
+                                        openParsedAppleLink(query)
+                                    } else if (query.isNotBlank()) {
                                         playerViewModel.onSearchQuerySubmitted(query)
                                     }
                                     keyboardController?.hide()
@@ -472,6 +496,20 @@ fun SearchScreen(
                         contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd)
                     )
                 }
+            }
+
+            if (parsedAppleLink != null) {
+                OpenAppleLinkBannerCard(
+                    target = parsedAppleLink,
+                    isResolving = isResolvingAppleLink,
+                    onOpenClick = {
+                        keyboardController?.hide()
+                        openParsedAppleLink(searchQuery)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 4.dp)
+                )
             }
 
             val showGenreBrowse by remember(searchQuery) { derivedStateOf { searchQuery.isBlank() } }
@@ -2166,4 +2204,80 @@ private fun searchFilterLabelRes(filterType: SearchFilterType): Int = when (filt
     SearchFilterType.ARTISTS -> R.string.library_tab_artists
     SearchFilterType.PLAYLISTS -> R.string.library_tab_playlists
     SearchFilterType.LYRICS -> R.string.lyrics
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun OpenAppleLinkBannerCard(
+    target: AppleMusicLinkTarget,
+    isResolving: Boolean,
+    onOpenClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(ShapeCache.expressiveHero)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isResolving) {
+                    LoadingIndicator(
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Apple Music Link Detected",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = AppleMusicLinkNavigator.targetDescription(target),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onOpenClick,
+                enabled = !isResolving,
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(if (isResolving) "Opening…" else "Open")
+            }
+        }
+    }
 }

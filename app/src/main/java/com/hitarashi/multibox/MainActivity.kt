@@ -241,6 +241,8 @@ class MainActivity : ComponentActivity() {
     lateinit var externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
     @Inject
     lateinit var telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
+    @Inject
+    lateinit var appleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
     private val intentRouter = MainIntentRouter()
 
     private val systemSplashGone = mutableStateOf(false)
@@ -525,6 +527,21 @@ class MainActivity : ComponentActivity() {
                         traktAuthCoordinator.handleOAuthCallback(uriStr)
                     trackerProvider != null ->
                         externalTrackerCoordinator.handleOAuthCallback(trackerProvider, uriStr)
+                    com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkParser.isAppleMusicUrl(uriStr) -> {
+                        lifecycleScope.launch {
+                            userPreferencesRepository.setActiveExperience(
+                                com.hitarashi.multibox.data.preferences.AppExperience.MUSIC
+                            )
+                            val route = com.hitarashi.multibox.presentation.navigation.AppleMusicLinkNavigator.resolveRoute(
+                                rawUrl = uriStr,
+                                appleCatalogRepository = appleCatalogRepository,
+                                playerViewModel = playerViewModel
+                            )
+                            if (!route.isNullOrBlank()) {
+                                intentRouter.emitDeepLinkRoute(route)
+                            }
+                        }
+                    }
                     else -> {
                         if (intent != null) persistUriPermissionIfNeeded(intent, uri)
                         playerViewModel.playExternalUri(uri)

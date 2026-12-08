@@ -93,6 +93,47 @@ sealed class Screen(val route: String) {
             "artist_detail/${android.net.Uri.encode("apple:$appleArtistId")}"
     }
 
+    object ApplePlaylistDetail : Screen("apple_playlist_detail/{playlistId}?storefront={storefront}") {
+        fun createRoute(playlistId: String, storefront: String? = null): String {
+            val base = "apple_playlist_detail/${Uri.encode(playlistId)}"
+            return if (!storefront.isNullOrBlank()) "$base?storefront=${Uri.encode(storefront)}" else base
+        }
+    }
+
+    object AppleCuratorDetail : Screen("apple_curator_detail/{curatorId}?storefront={storefront}") {
+        fun createRoute(curatorId: String, storefront: String? = null): String {
+            val base = "apple_curator_detail/${Uri.encode(curatorId)}"
+            return if (!storefront.isNullOrBlank()) "$base?storefront=${Uri.encode(storefront)}" else base
+        }
+    }
+
+    object AppleStationDetail : Screen("apple_station_detail/{stationId}?storefront={storefront}") {
+        fun createRoute(stationId: String, storefront: String? = null): String {
+            val base = "apple_station_detail/${Uri.encode(stationId)}"
+            return if (!storefront.isNullOrBlank()) "$base?storefront=${Uri.encode(storefront)}" else base
+        }
+    }
+
+    object AppleCharts : Screen("apple_charts?genreId={genreId}&classical={classical}&storefront={storefront}") {
+        fun createRoute(
+            genreId: String? = null,
+            classical: Boolean = false,
+            storefront: String? = null
+        ): String {
+            val params = buildList {
+                if (!genreId.isNullOrBlank()) add("genreId=${Uri.encode(genreId)}")
+                if (classical) add("classical=true")
+                if (!storefront.isNullOrBlank()) add("storefront=${Uri.encode(storefront)}")
+            }
+            return if (params.isEmpty()) "apple_charts" else "apple_charts?${params.joinToString("&")}"
+        }
+    }
+
+    object AppleLinkFallback : Screen("apple_link_fallback?url={url}&reason={reason}") {
+        fun createRoute(url: String, reason: String): String =
+            "apple_link_fallback?url=${Uri.encode(url)}&reason=${Uri.encode(reason)}"
+    }
+
     object EditTransition : Screen("edit_transition?playlistId={playlistId}") {
         fun createRoute(playlistId: String?) =
             if (playlistId != null) "edit_transition?playlistId=$playlistId" else "edit_transition"

@@ -62,6 +62,12 @@ import com.hitarashi.multibox.presentation.screens.video.WatchHomeScreen
 import com.hitarashi.multibox.presentation.screens.video.WatchLibraryScreen
 import com.hitarashi.multibox.presentation.screens.video.WatchSearchScreen
 import com.hitarashi.multibox.presentation.screens.ArtistDetailScreen
+import com.hitarashi.multibox.presentation.screens.applemusic.AppleChartsScreen
+import com.hitarashi.multibox.presentation.screens.applemusic.AppleCuratorDetailScreen
+import com.hitarashi.multibox.presentation.screens.applemusic.AppleLinkFallbackScreen
+import com.hitarashi.multibox.presentation.screens.applemusic.ApplePlaylistDetailScreen
+import com.hitarashi.multibox.presentation.screens.applemusic.AppleStationDetailScreen
+import java.net.URLDecoder
 import com.hitarashi.multibox.presentation.screens.ArtistSettingsScreen
 import com.hitarashi.multibox.presentation.screens.DailyMixScreen
 import com.hitarashi.multibox.presentation.screens.EditTransitionScreen
@@ -810,6 +816,123 @@ fun AppNavigation(
                         )
                     }
                 }
+            }
+            composable(
+                route = Screen.ApplePlaylistDetail.route,
+                arguments = listOf(
+                    navArgument("playlistId") { type = NavType.StringType },
+                    navArgument("storefront") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ApplePlaylistDetailScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+            composable(
+                route = Screen.AppleCuratorDetail.route,
+                arguments = listOf(
+                    navArgument("curatorId") { type = NavType.StringType },
+                    navArgument("storefront") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    AppleCuratorDetailScreen(navController = navController)
+                }
+            }
+            composable(
+                route = Screen.AppleStationDetail.route,
+                arguments = listOf(
+                    navArgument("stationId") { type = NavType.StringType },
+                    navArgument("storefront") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    AppleStationDetailScreen(navController = navController)
+                }
+            }
+            composable(
+                route = Screen.AppleCharts.route,
+                arguments = listOf(
+                    navArgument("genreId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument("classical") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                    navArgument("storefront") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    AppleChartsScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+            composable(
+                route = Screen.AppleLinkFallback.route,
+                arguments = listOf(
+                    navArgument("url") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("reason") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val rawUrl = backStackEntry.arguments?.getString("url").orEmpty()
+                val rawReason = backStackEntry.arguments?.getString("reason").orEmpty()
+                val decodedUrl = if ('%' in rawUrl) runCatching { URLDecoder.decode(rawUrl, "UTF-8") }.getOrDefault(rawUrl) else rawUrl
+                val decodedReason = if ('%' in rawReason) runCatching { URLDecoder.decode(rawReason, "UTF-8") }.getOrDefault(rawReason) else rawReason
+                AppleLinkFallbackScreen(
+                    url = decodedUrl,
+                    reason = decodedReason,
+                    navController = navController
+                )
             }
             composable(
                 route = Screen.NavBarCrRad.route,

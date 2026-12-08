@@ -4683,6 +4683,13 @@ class PlayerViewModel @Inject constructor(
         searchStateHolder.clearSearchHistory()
     }
 
+    suspend fun resolveAppleLinkRoute(rawUrl: String): String? =
+        com.hitarashi.multibox.presentation.navigation.AppleMusicLinkNavigator.resolveRoute(
+            rawUrl = rawUrl,
+            appleCatalogRepository = appleCatalogRepository,
+            playerViewModel = this
+        )
+
     fun clearQueueExceptCurrent() {
         val controller = playbackStateHolder.playerForCommand(Player.COMMAND_CHANGE_MEDIA_ITEMS)
         val currentSongIndex = controller.currentMediaItemIndex
