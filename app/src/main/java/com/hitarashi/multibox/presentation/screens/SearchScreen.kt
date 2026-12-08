@@ -34,10 +34,18 @@ import androidx.compose.foundation.shape.CircleShape
 import com.hitarashi.multibox.ui.theme.ShapeCache
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.Surface
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import com.hitarashi.multibox.presentation.viewmodel.AppleMusicOnlineSearchUiState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -267,6 +275,7 @@ fun SearchScreen(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = SearchUiSlice())
     val currentFilter = searchUiState.selectedSearchFilter
+    val onlineSearchUiState by playerViewModel.onlineSearchUiState.collectAsStateWithLifecycle()
     val genres by playerViewModel.genres.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
@@ -674,9 +683,11 @@ fun SearchScreen(
                                     .padding(vertical = 8.dp, horizontal = 8.dp)
                             )
                         }
+                        val hasAnySearchOutput =
+                            searchResults.isNotEmpty() || onlineSearchUiState.hasAnyResults || onlineSearchUiState.isLoading
                         Box(modifier = Modifier.fillMaxSize()) {
                             Crossfade(
-                                targetState = searchResults.isEmpty(),
+                                targetState = !hasAnySearchOutput,
                                 animationSpec = tween(durationMillis = 190),
                                 label = "search_results_fade"
                             ) { isEmpty ->
@@ -688,12 +699,50 @@ fun SearchScreen(
                                 } else {
                                     SearchResultsList(
                                         results = searchResults,
+                                        onlineSearchUiState = onlineSearchUiState,
                                         searchQuery = searchQuery,
                                         selectedFilter = currentFilter,
                                         playerViewModel = playerViewModel,
                                         onItemSelected = {
                                             if (searchQuery.isNotBlank()) {
                                                 playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                            }
+                                        },
+                                        onOpenOnlineArtist = { artist ->
+                                            if (searchQuery.isNotBlank()) {
+                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                            }
+                                            navController.navigateSafelyReplacing(
+                                                route = Screen.ArtistDetail.createAppleRoute(artist.artistId),
+                                                patternToPop = Screen.ArtistDetail.route
+                                            )
+                                        },
+                                        onOpenOnlineAlbum = { album ->
+                                            if (searchQuery.isNotBlank()) {
+                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                            }
+                                            navController.navigateSafelyReplacing(
+                                                route = Screen.AlbumDetail.createAppleRoute(album.albumId),
+                                                patternToPop = Screen.AlbumDetail.route
+                                            )
+                                        },
+                                        onOpenOnlineSong = { song ->
+                                            if (searchQuery.isNotBlank()) {
+                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                            }
+                                            scope.launch {
+                                                val albumId = playerViewModel.resolveAlbumIdForOnlineSong(song)
+                                                if (!albumId.isNullOrBlank()) {
+                                                    navController.navigateSafelyReplacing(
+                                                        route = Screen.AlbumDetail.createAppleRoute(
+                                                            appleAlbumId = albumId,
+                                                            highlightTrackId = song.trackId
+                                                        ),
+                                                        patternToPop = Screen.AlbumDetail.route
+                                                    )
+                                                } else {
+                                                    playerViewModel.sendToast("Album details unavailable on Apple Music")
+                                                }
                                             }
                                         },
                                         currentPlayingSongId = stablePlayerState.currentSong?.id,
@@ -1191,13 +1240,18 @@ fun EmptySearchResults(searchQuery: String, colorScheme: ColorScheme) {
 
 
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchResultsList(
     results: ImmutableList<SearchResultItem>,
+    onlineSearchUiState: AppleMusicOnlineSearchUiState = AppleMusicOnlineSearchUiState(),
     searchQuery: String,
     selectedFilter: SearchFilterType,
     playerViewModel: PlayerViewModel,
     onItemSelected: () -> Unit,
+    onOpenOnlineArtist: (AppleMusicArtistSummary) -> Unit = {},
+    onOpenOnlineAlbum: (AppleMusicAlbumSummary) -> Unit = {},
+    onOpenOnlineSong: (AppleMusicTrackMetadata) -> Unit = {},
     currentPlayingSongId: String?,
     isPlaying: Boolean,
     onSongMoreOptionsClick: (Song) -> Unit,
@@ -1223,7 +1277,7 @@ fun SearchResultsList(
     val localDensity = LocalDensity.current
     val playerStableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
 
-    if (results.isEmpty()) {
+    if (results.isEmpty() && !onlineSearchUiState.hasAnyResults && !onlineSearchUiState.isLoading) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1494,6 +1548,234 @@ fun SearchResultsList(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (onlineSearchUiState.isLoading || onlineSearchUiState.hasAnyResults) {
+            item(key = "apple_catalog_divider_header") {
+                Spacer(modifier = Modifier.height(if (results.isNotEmpty()) 16.dp else 4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Apple Music Catalog",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Preview only",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (onlineSearchUiState.isLoading) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
+                    }
+                }
+            }
+
+            if (onlineSearchUiState.artists.isNotEmpty()) {
+                item(key = "apple_online_artists_header") {
+                    SearchResultSectionHeader(title = stringResource(R.string.library_tab_artists))
+                }
+                items(
+                    count = onlineSearchUiState.artists.size,
+                    key = { index -> "apple_artist_${onlineSearchUiState.artists[index].artistId}" },
+                    contentType = { "apple_search_artist" }
+                ) { index ->
+                    val artist = onlineSearchUiState.artists[index]
+                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                        AppleOnlineSearchResultCard(
+                            title = artist.name,
+                            subtitle = artist.genres.take(2).joinToString(" · ").ifBlank { "Artist" },
+                            imageUrl = artist.artworkUrl(400),
+                            badgeLabel = "Not in library",
+                            isArtistAvatar = true,
+                            trailingIcon = Icons.Rounded.CloudOff,
+                            onClick = { onOpenOnlineArtist(artist) }
+                        )
+                    }
+                }
+            }
+
+            if (onlineSearchUiState.albums.isNotEmpty()) {
+                item(key = "apple_online_albums_header") {
+                    SearchResultSectionHeader(title = stringResource(R.string.library_tab_albums))
+                }
+                items(
+                    count = onlineSearchUiState.albums.size,
+                    key = { index -> "apple_album_${onlineSearchUiState.albums[index].albumId}" },
+                    contentType = { "apple_search_album" }
+                ) { index ->
+                    val album = onlineSearchUiState.albums[index]
+                    val year = album.releaseDate?.take(4)?.takeIf { it.isNotBlank() }
+                    val subtitle = listOfNotNull(
+                        album.artistName.takeIf { it.isNotBlank() },
+                        year
+                    ).joinToString(" · ")
+                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                        AppleOnlineSearchResultCard(
+                            title = album.title,
+                            subtitle = subtitle,
+                            imageUrl = album.artworkUrl(400),
+                            badgeLabel = "Not in library",
+                            isArtistAvatar = false,
+                            trailingIcon = Icons.Rounded.Album,
+                            onClick = { onOpenOnlineAlbum(album) }
+                        )
+                    }
+                }
+            }
+
+            if (onlineSearchUiState.songs.isNotEmpty()) {
+                item(key = "apple_online_songs_header") {
+                    SearchResultSectionHeader(title = stringResource(R.string.library_tab_songs))
+                }
+                items(
+                    count = onlineSearchUiState.songs.size,
+                    key = { index -> "apple_song_${onlineSearchUiState.songs[index].trackId}" },
+                    contentType = { "apple_search_song" }
+                ) { index ->
+                    val song = onlineSearchUiState.songs[index]
+                    val subtitle = listOfNotNull(
+                        song.artistName.takeIf { it.isNotBlank() },
+                        song.albumName.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                        AppleOnlineSearchResultCard(
+                            title = song.title,
+                            subtitle = subtitle,
+                            imageUrl = song.artworkUrl(400),
+                            badgeLabel = "View album · Not playable",
+                            isArtistAvatar = false,
+                            trailingIcon = Icons.Rounded.Album,
+                            onClick = { onOpenOnlineSong(song) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppleOnlineSearchResultCard(
+    title: String,
+    subtitle: String,
+    imageUrl: String?,
+    badgeLabel: String,
+    isArtistAvatar: Boolean,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    val itemShape = remember {
+        AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 26.dp,
+            smoothnessAsPercentTR = 60,
+            cornerRadiusTR = 26.dp,
+            smoothnessAsPercentBR = 60,
+            cornerRadiusBR = 26.dp,
+            smoothnessAsPercentBL = 60,
+            cornerRadiusBL = 26.dp,
+            smoothnessAsPercentTL = 60
+        )
+    }
+    Card(
+        onClick = onClick,
+        shape = itemShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val avatarShape = if (isArtistAvatar) ShapeCache.expressiveAvatar else RoundedCornerShape(14.dp)
+            if (!imageUrl.isNullOrBlank()) {
+                SmartImage(
+                    model = imageUrl,
+                    contentDescription = title,
+                    targetSize = SmartImageListTargetSize,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(avatarShape)
+                )
+            } else {
+                Icon(
+                    painter = painterResource(
+                        id = if (isArtistAvatar) R.drawable.rounded_artist_24 else R.drawable.rounded_album_24
+                    ),
+                    contentDescription = title,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, avatarShape)
+                        .padding(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = trailingIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

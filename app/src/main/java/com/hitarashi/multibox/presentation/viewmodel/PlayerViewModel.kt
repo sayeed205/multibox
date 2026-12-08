@@ -1108,14 +1108,19 @@ class PlayerViewModel @Inject constructor(
         )
 
     private val defaultLibraryTabs: ImmutableList<String> =
-        LibraryTabId.entries.map { it.storageKey }.toImmutableList()
+        LibraryTabId.entries
+            .filterNot { it == LibraryTabId.FOLDERS }
+            .map { it.storageKey }
+            .toImmutableList()
 
     val libraryTabsFlow: StateFlow<ImmutableList<String>> = userPreferencesRepository.libraryTabsOrderFlow
         .map { orderJson ->
             if (orderJson != null) {
                 try {
                     // An empty saved order (hand-edited or restored) would leave the library without pages.
-                    Json.decodeFromString<List<String>>(orderJson).toImmutableList()
+                    Json.decodeFromString<List<String>>(orderJson)
+                        .filterNot { it == LibraryTabId.FOLDERS.storageKey }
+                        .toImmutableList()
                         .ifEmpty { defaultLibraryTabs }
                 } catch (e: Exception) {
                     defaultLibraryTabs
@@ -4646,6 +4651,13 @@ class PlayerViewModel @Inject constructor(
             userPreferencesRepository.setPlaylistsGridView(isGrid)
         }
     }
+
+    val onlineSearchUiState: StateFlow<AppleMusicOnlineSearchUiState> =
+        searchStateHolder.onlineSearchState
+
+    suspend fun resolveAlbumIdForOnlineSong(
+        song: com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+    ): String? = searchStateHolder.resolveAlbumIdForOnlineSong(song)
 
     fun updateSearchFilter(filterType: SearchFilterType) {
         searchStateHolder.updateSearchFilter(filterType)

@@ -7,6 +7,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
+import com.hitarashi.multibox.data.applemusic.AppleArtistDetailBundle
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
+import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
 import com.hitarashi.multibox.data.model.Artist
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
@@ -23,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -46,6 +53,13 @@ data class ArtistDetailUiState(
     val albumSections: List<ArtistAlbumSection> = emptyList(),
     val albumsCollapsedByDefault: Boolean = false,
     val effectiveImageUrl: String? = null,
+    val appleArtistDetail: AppleMusicArtistDetail? = null,
+    val ownedTrackToSongId: Map<String, Long> = emptyMap(),
+    val ownedAlbumIds: Set<String> = emptySet(),
+    val isPreviewOnly: Boolean = false,
+    val downloadedCount: Int = 0,
+    val downloadingCount: Int = 0,
+    val aggregateDownloadProgress: Float = 0f,
     val isLoading: Boolean = false,
     val error: String? = null
 )
@@ -67,6 +81,8 @@ class ArtistDetailViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val artistImageRepository: ArtistImageRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val appleCatalogRepository: AppleCatalogRepository,
+    private val telegramDownloadManager: TelegramDownloadManager,
     val themeStateHolder: ThemeStateHolder,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -95,16 +111,22 @@ class ArtistDetailViewModel @Inject constructor(
     private val _albumExpansionOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val albumExpansionOverrides: StateFlow<Map<String, Boolean>> = _albumExpansionOverrides.asStateFlow()
 
+    private data class ArtistCombinedInputs(
+        val localArtist: Artist?,
+        val localSongs: List<Song>,
+        val groupLocalAlbumsByTitle: Boolean,
+        val appleState: Pair<Boolean, AppleArtistDetailBundle?>,
+        val downloadStates: Map<TelegramVariantKey, TelegramDownloadState>
+    )
+
     init {
         savedStateHandle.getStateFlow<String?>("artistId", null)
-            .onEach { idString ->
-                if (idString != null) {
-                    val artistId = idString.toLongOrNull()
-                    if (artistId != null) {
-                        loadArtistData(artistId)
-                    } else {
-                        _uiState.update { it.copy(error = context.getString(R.string.invalid_artist_id), isLoading = false) }
-                    }
+            .onEach { rawIdString ->
+                val decoded = rawIdString?.let { raw ->
+                    if ('%' in raw) java.net.URLDecoder.decode(raw, "UTF-8") else raw
+                }
+                if (!decoded.isNullOrBlank()) {
+                    loadArtistData(decoded)
                 } else {
                     _uiState.update { it.copy(error = context.getString(R.string.artist_id_not_found), isLoading = false) }
                 }
@@ -113,13 +135,30 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     private var currentLoadJob: Job? = null
-    private var loadedArtistId: Long? = null
+    private var loadedArtistParam: String? = null
+    private var trackIdBySongId: Map<Long, String> = emptyMap()
 
-    private fun loadArtistData(id: Long) {
-        loadedArtistId = id
+    private fun resolveProjectionArtistId(param: String): Long? {
+        if (param.startsWith(AppleCatalogRepository.APPLE_ROUTE_PREFIX)) {
+            val appleId = param.removePrefix(AppleCatalogRepository.APPLE_ROUTE_PREFIX)
+                .takeIf { it.isNotBlank() } ?: return null
+            return AppleCatalogRepository.stableNegativeId("tg_artist", appleId)
+        }
+        return param.toLongOrNull()
+    }
+
+    private fun loadArtistData(param: String) {
+        loadedArtistParam = param
+        val id = resolveProjectionArtistId(param)
+        if (id == null) {
+            _uiState.update {
+                it.copy(error = context.getString(R.string.invalid_artist_id), isLoading = false)
+            }
+            return
+        }
         currentLoadJob?.cancel()
         currentLoadJob = viewModelScope.launch {
-            Timber.tag("ArtistDebug").d("loadArtistData: id=$id")
+            Timber.tag("ArtistDebug").d("loadArtistData: param=$param projId=$id")
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 // "Start with": a page that is already open keeps its layout if the setting changes.
@@ -127,14 +166,27 @@ class ArtistDetailViewModel @Inject constructor(
                     userPreferencesRepository.artistAlbumsCollapsedByDefaultFlow.first()
                 val artistDetailsFlow = musicRepository.getArtistById(id)
                 val artistSongsFlow = musicRepository.getSongsForArtist(id)
+                val appleDetailFlow = flow<Pair<Boolean, AppleArtistDetailBundle?>> {
+                    emit(true to null)
+                    val resolved = runCatching { appleCatalogRepository.resolveArtistDetail(param) }
+                        .getOrNull()
+                    emit(false to resolved)
+                }
 
                 combine(
                     artistDetailsFlow,
                     artistSongsFlow,
-                    userPreferencesRepository.groupLocalAlbumsByTitleFlow
-                ) { artist, songs, groupLocalAlbumsByTitle ->
-                    Timber.tag("ArtistDebug").d("loadArtistData: id=$id found=${artist != null} songs=${songs.size}")
-                    Triple(artist, songs, groupLocalAlbumsByTitle)
+                    userPreferencesRepository.groupLocalAlbumsByTitleFlow,
+                    appleDetailFlow,
+                    telegramDownloadManager.downloadStates
+                ) { artist, songs, groupLocalAlbumsByTitle, appleState, downloadStates ->
+                    ArtistCombinedInputs(
+                        localArtist = artist,
+                        localSongs = songs,
+                        groupLocalAlbumsByTitle = groupLocalAlbumsByTitle,
+                        appleState = appleState,
+                        downloadStates = downloadStates
+                    )
                 }
                     .catch { e ->
                         _uiState.update {
@@ -144,25 +196,50 @@ class ArtistDetailViewModel @Inject constructor(
                             )
                         }
                     }
-                    .collect { (artist, songs, groupLocalAlbumsByTitle) ->
-                        if (artist == null) {
-                            _uiState.update {
-                                it.copy(error = context.getString(R.string.could_not_find_artist), isLoading = false)
+                    .collect { inputs ->
+                        val (stillFetchingApple, appleBundle) = inputs.appleState
+                        val effectiveArtist = inputs.localArtist ?: appleBundle?.detail?.artist?.let { appleArtist ->
+                            Artist(
+                                id = appleBundle.projectionArtistId,
+                                name = appleArtist.name,
+                                songCount = 0,
+                                imageUrl = appleArtist.artworkUrl(800),
+                                customImageUri = null
+                            )
+                        }
+
+                        if (effectiveArtist == null) {
+                            if (!stillFetchingApple) {
+                                _uiState.update {
+                                    it.copy(error = context.getString(R.string.could_not_find_artist), isLoading = false)
+                                }
                             }
                             return@collect
                         }
 
-                        val albumSections = buildAlbumSections(songs, groupLocalAlbumsByTitle)
+                        val albumSections = buildAlbumSections(inputs.localSongs, inputs.groupLocalAlbumsByTitle)
                         val orderedSongs = albumSections.flatMap { it.songs }
+                        val songIds = orderedSongs.mapNotNull { it.id.toLongOrNull() }
+                        if (songIds.isNotEmpty()) {
+                            trackIdBySongId = telegramDownloadManager.resolveTrackIdMapForSongIds(songIds)
+                        }
 
+                        val resolvedAppleImage = appleBundle?.detail?.artist?.artworkUrl(1000)
                         val effectiveUrl = try {
-                            artistImageRepository.getEffectiveArtistImageUrl(
-                                artistId = artist.id,
-                                artistName = artist.name
-                            )
+                            if (!effectiveArtist.customImageUri.isNullOrBlank()) {
+                                artistImageRepository.getEffectiveArtistImageUrl(
+                                    artistId = effectiveArtist.id,
+                                    artistName = effectiveArtist.name
+                                )
+                            } else {
+                                resolvedAppleImage ?: artistImageRepository.getEffectiveArtistImageUrl(
+                                    artistId = effectiveArtist.id,
+                                    artistName = effectiveArtist.name
+                                )
+                            }
                         } catch (e: Exception) {
                             Timber.tag("ArtistDebug").w("Failed to resolve effective artist image: ${e.message}")
-                            artist.effectiveImageUrl
+                            resolvedAppleImage ?: effectiveArtist.effectiveImageUrl
                         }
 
                         val newScheme = if (!effectiveUrl.isNullOrBlank()) {
@@ -174,16 +251,41 @@ class ArtistDetailViewModel @Inject constructor(
                             }
                         } else null
 
+                        val ownedTelegram = orderedSongs.filter { it.isTelegramTrack }
+                        val downloadedCount = ownedTelegram.count { it.isOfflineDownloaded }
+                        val activeStates = orderedSongs.mapNotNull { song ->
+                            val trackId = song.id.toLongOrNull()?.let { trackIdBySongId[it] } ?: return@mapNotNull null
+                            inputs.downloadStates.entries.firstOrNull { it.key.appleTrackId == trackId }?.value
+                        }
+                        val downloadingCount = activeStates.count {
+                            it is TelegramDownloadState.Queued || it is TelegramDownloadState.Downloading
+                        }
+                        val aggregateProgress = if (ownedTelegram.isEmpty()) {
+                            0f
+                        } else {
+                            val inFlight = activeStates.sumOf { st ->
+                                if (st is TelegramDownloadState.Downloading) st.progress.toDouble() else 0.0
+                            }.toFloat()
+                            ((downloadedCount + inFlight) / ownedTelegram.size.toFloat()).coerceIn(0f, 1f)
+                        }
+
                         _artistColorScheme.value = newScheme
                         pruneAlbumExpansionOverrides(albumSections)
                         _uiState.value = ArtistDetailUiState(
-                            artist = artist.copy(
-                                imageUrl = if (artist.customImageUri.isNullOrBlank()) effectiveUrl else artist.imageUrl
+                            artist = effectiveArtist.copy(
+                                imageUrl = if (effectiveArtist.customImageUri.isNullOrBlank()) effectiveUrl else effectiveArtist.imageUrl
                             ),
                             songs = orderedSongs,
                             albumSections = albumSections,
                             albumsCollapsedByDefault = albumsCollapsedByDefault,
                             effectiveImageUrl = effectiveUrl,
+                            appleArtistDetail = appleBundle?.detail,
+                            ownedTrackToSongId = appleBundle?.ownedTrackToSongId.orEmpty(),
+                            ownedAlbumIds = appleBundle?.ownedAlbumIds.orEmpty(),
+                            isPreviewOnly = orderedSongs.isEmpty() && appleBundle != null,
+                            downloadedCount = downloadedCount,
+                            downloadingCount = downloadingCount,
+                            aggregateDownloadProgress = aggregateProgress,
                             isLoading = false
                         )
                     }
@@ -199,13 +301,29 @@ class ArtistDetailViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Called from the UI when the user selects a custom image from the system photo picker.
-     * Copies the image to internal storage, persists the path to DB, and triggers palette regeneration.
-     */
     /** Re-attempts loading the artist after a failure (wired to the error-state retry button). */
     fun retry() {
-        loadedArtistId?.let { loadArtistData(it) }
+        loadedArtistParam?.let { loadArtistData(it) }
+    }
+
+    fun downloadAllOwned() {
+        val pendingIds = _uiState.value.songs
+            .filter { it.isTelegramTrack && !it.isOfflineDownloaded }
+            .mapNotNull { it.id.toLongOrNull() }
+        if (pendingIds.isEmpty()) return
+        viewModelScope.launch {
+            telegramDownloadManager.enqueueBatchDownloadBySongIds(pendingIds)
+        }
+    }
+
+    fun removeAllArtistDownloads() {
+        val downloadedIds = _uiState.value.songs
+            .filter { it.isOfflineDownloaded }
+            .mapNotNull { it.id.toLongOrNull() }
+        if (downloadedIds.isEmpty()) return
+        viewModelScope.launch {
+            telegramDownloadManager.deleteBatchDownloadsBySongIds(downloadedIds)
+        }
     }
 
     fun setCustomImage(sourceUri: Uri) {

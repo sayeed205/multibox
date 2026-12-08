@@ -75,12 +75,22 @@ sealed class Screen(val route: String) {
         fun createRoute(genreId: String) = "genre_detail/$genreId"
     }
     object DJSpace : Screen("dj_space")
-    object AlbumDetail : Screen("album_detail/{albumId}") {
+    object AlbumDetail : Screen("album_detail/{albumId}?highlightTrackId={highlightTrackId}") {
         fun createRoute(albumId: Long) = "album_detail/$albumId"
+        fun createAppleRoute(appleAlbumId: String, highlightTrackId: String? = null): String {
+            val encodedAlbum = android.net.Uri.encode("apple:$appleAlbumId")
+            return if (!highlightTrackId.isNullOrBlank()) {
+                "album_detail/$encodedAlbum?highlightTrackId=${android.net.Uri.encode(highlightTrackId)}"
+            } else {
+                "album_detail/$encodedAlbum"
+            }
+        }
     }
 
     object ArtistDetail : Screen("artist_detail/{artistId}") {
         fun createRoute(artistId: Long) = "artist_detail/$artistId"
+        fun createAppleRoute(appleArtistId: String) =
+            "artist_detail/${android.net.Uri.encode("apple:$appleArtistId")}"
     }
 
     object EditTransition : Screen("edit_transition?playlistId={playlistId}") {

@@ -132,6 +132,12 @@ class ArtistDetailViewModelTest {
         musicRepository = musicRepository,
         artistImageRepository = artistImageRepository,
         userPreferencesRepository = userPreferencesRepository,
+        appleCatalogRepository = mockk(relaxed = true) {
+            io.mockk.coEvery { resolveArtistDetail(any()) } returns null
+        },
+        telegramDownloadManager = mockk(relaxed = true) {
+            io.mockk.every { downloadStates } returns MutableStateFlow(emptyMap())
+        },
         themeStateHolder = mockk(relaxed = true),
         savedStateHandle = SavedStateHandle(mapOf("artistId" to ArtistId.toString()))
     )

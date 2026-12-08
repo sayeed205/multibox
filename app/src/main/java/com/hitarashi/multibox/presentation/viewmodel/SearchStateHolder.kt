@@ -1,5 +1,9 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.model.SearchFilterType
 import com.hitarashi.multibox.data.model.SearchHistoryItem
 import com.hitarashi.multibox.data.model.SearchResultItem
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +32,17 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.FlowPreview
+
+data class AppleMusicOnlineSearchUiState(
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val songs: ImmutableList<AppleMusicTrackMetadata> = persistentListOf(),
+    val albums: ImmutableList<AppleMusicAlbumSummary> = persistentListOf(),
+    val artists: ImmutableList<AppleMusicArtistSummary> = persistentListOf()
+) {
+    val hasAnyResults: Boolean
+        get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty()
+}
 
 /**
  * Manages search state and operations.
@@ -40,9 +56,14 @@ import kotlinx.coroutines.FlowPreview
 @Singleton
 class SearchStateHolder @Inject constructor(
     private val musicRepository: MusicRepository,
-    private val userPreferencesRepository: UserPreferencesRepository?
+    private val userPreferencesRepository: UserPreferencesRepository?,
+    private val appleCatalogRepository: AppleCatalogRepository?
 ) {
-    constructor(musicRepository: MusicRepository) : this(musicRepository, null)
+    constructor(musicRepository: MusicRepository) : this(musicRepository, null, null)
+    constructor(
+        musicRepository: MusicRepository,
+        userPreferencesRepository: UserPreferencesRepository?
+    ) : this(musicRepository, userPreferencesRepository, null)
     private companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
     }
@@ -64,6 +85,9 @@ class SearchStateHolder @Inject constructor(
 
     private val _searchHistory = MutableStateFlow<ImmutableList<SearchHistoryItem>>(persistentListOf())
     val searchHistory = _searchHistory.asStateFlow()
+
+    private val _onlineSearchState = MutableStateFlow(AppleMusicOnlineSearchUiState())
+    val onlineSearchState = _onlineSearchState.asStateFlow()
 
     // Replays the latest request so a collector restarted for another PlayerViewModel resumes
     // the current search; the request id check below drops a replayed query that is stale.
@@ -100,11 +124,74 @@ class SearchStateHolder @Inject constructor(
                         if (_searchResults.value.isNotEmpty()) {
                             _searchResults.value = persistentListOf()
                         }
+                        if (_onlineSearchState.value != AppleMusicOnlineSearchUiState()) {
+                            _onlineSearchState.value = AppleMusicOnlineSearchUiState()
+                        }
                         return@collectLatest
                     }
 
+                    val offlineFlow = userPreferencesRepository?.offlineModeEnabledFlow ?: flowOf(false)
+                    val catalogRepo = appleCatalogRepository
+                    val onlineSearchJob = if (
+                        catalogRepo != null &&
+                        normalizedQuery.length >= 2 &&
+                        request.filter != SearchFilterType.PLAYLISTS &&
+                        request.filter != SearchFilterType.LYRICS
+                    ) {
+                        scope?.launch {
+                            val isOffline = runCatching { offlineFlow.first() }.getOrDefault(false)
+                            if (isOffline) {
+                                _onlineSearchState.value = AppleMusicOnlineSearchUiState()
+                                return@launch
+                            }
+                            _onlineSearchState.value = AppleMusicOnlineSearchUiState(
+                                query = normalizedQuery,
+                                isLoading = true
+                            )
+                            val rawCatalog = runCatching {
+                                catalogRepo.searchAppleCatalog(normalizedQuery, limit = 15)
+                            }.getOrNull()
+                            if (request.requestId != latestSearchRequestId.get()) return@launch
+                            if (rawCatalog == null) {
+                                _onlineSearchState.value = AppleMusicOnlineSearchUiState(
+                                    query = normalizedQuery,
+                                    isLoading = false
+                                )
+                                return@launch
+                            }
+                            combine(
+                                catalogRepo.observeOwnedTrackIds(),
+                                catalogRepo.observeOwnedAlbumIds(),
+                                catalogRepo.observeOwnedArtistIds()
+                            ) { ownedTracks, ownedAlbums, ownedArtists ->
+                                val showSongs = request.filter == SearchFilterType.ALL || request.filter == SearchFilterType.SONGS
+                                val showAlbums = request.filter == SearchFilterType.ALL || request.filter == SearchFilterType.ALBUMS
+                                val showArtists = request.filter == SearchFilterType.ALL || request.filter == SearchFilterType.ARTISTS
+                                AppleMusicOnlineSearchUiState(
+                                    query = normalizedQuery,
+                                    isLoading = false,
+                                    songs = if (showSongs) {
+                                        rawCatalog.songs.filterNot { it.trackId in ownedTracks }.toImmutableList()
+                                    } else persistentListOf(),
+                                    albums = if (showAlbums) {
+                                        rawCatalog.albums.filterNot { it.albumId in ownedAlbums }.toImmutableList()
+                                    } else persistentListOf(),
+                                    artists = if (showArtists) {
+                                        rawCatalog.artists.filterNot { it.artistId in ownedArtists }.toImmutableList()
+                                    } else persistentListOf()
+                                )
+                            }.collect { filteredOnline ->
+                                if (request.requestId == latestSearchRequestId.get()) {
+                                    _onlineSearchState.value = filteredOnline
+                                }
+                            }
+                        }
+                    } else {
+                        _onlineSearchState.value = AppleMusicOnlineSearchUiState()
+                        null
+                    }
+
                     try {
-                        val offlineFlow = userPreferencesRepository?.offlineModeEnabledFlow ?: flowOf(false)
                         combine(
                             musicRepository.searchAll(normalizedQuery, request.filter),
                             offlineFlow
@@ -145,6 +232,8 @@ class SearchStateHolder @Inject constructor(
                             Timber.e(e, "Error performing search for query: $normalizedQuery")
                             _searchResults.value = persistentListOf()
                         }
+                    } finally {
+                        onlineSearchJob?.cancel()
                     }
                 }
         }
@@ -204,9 +293,12 @@ class SearchStateHolder @Inject constructor(
     private fun requestSearch(normalizedQuery: String, immediate: Boolean) {
         val requestId = latestSearchRequestId.incrementAndGet()
 
-        if (normalizedQuery.isBlank()) {
+                    if (normalizedQuery.isBlank()) {
             if (_searchResults.value.isNotEmpty()) {
                 _searchResults.value = persistentListOf()
+            }
+            if (_onlineSearchState.value != AppleMusicOnlineSearchUiState()) {
+                _onlineSearchState.value = AppleMusicOnlineSearchUiState()
             }
         }
 
@@ -246,6 +338,11 @@ class SearchStateHolder @Inject constructor(
                 Timber.e(e, "Error clearing search history")
             }
         }
+    }
+
+    suspend fun resolveAlbumIdForOnlineSong(song: AppleMusicTrackMetadata): String? {
+        return song.albumCatalogId?.takeIf { it.isNotBlank() }
+            ?: appleCatalogRepository?.resolveAlbumIdForTrack(song.trackId)
     }
 
     /**
