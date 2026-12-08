@@ -740,8 +740,7 @@ private fun allRequiredPermissionsGrantedNow(context: Context): Boolean {
 
 private fun hasMediaPermissionNow(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
     } else {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
@@ -987,16 +986,15 @@ fun MediaPermissionPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val isAllGranted = uiState.mediaPermissionGranted || (audioGranted && videoGranted)
-    val isAnyPermanentlyDenied = (!audioGranted && audioBlocked) || (!videoGranted && videoBlocked)
+    val isAllGranted = uiState.mediaPermissionGranted || videoGranted
+    val isAnyPermanentlyDenied = !videoGranted && videoBlocked
     val isSoftDenied = hasRequestedOnce && !isAllGranted && !isAnyPermanentlyDenied
 
     fun requestMissingPermissions(specific: List<String>? = null) {
         val missing = specific ?: buildList {
             if (isTiramisuOrAbove) {
-                if (!audioGranted) add(Manifest.permission.READ_MEDIA_AUDIO)
                 if (!videoGranted) add(Manifest.permission.READ_MEDIA_VIDEO)
-            } else if (!audioGranted || !videoGranted) {
+            } else if (!videoGranted) {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
         }
@@ -1004,8 +1002,7 @@ fun MediaPermissionPage(
             refreshLocalPermissions()
             return
         }
-        val clickedBlocked = (!audioGranted && audioBlocked && (specific == null || Manifest.permission.READ_MEDIA_AUDIO in missing || Manifest.permission.READ_EXTERNAL_STORAGE in missing)) ||
-            (!videoGranted && videoBlocked && (specific == null || Manifest.permission.READ_MEDIA_VIDEO in missing))
+        val clickedBlocked = (!videoGranted && videoBlocked && (specific == null || Manifest.permission.READ_MEDIA_VIDEO in missing || Manifest.permission.READ_EXTERNAL_STORAGE in missing))
 
         if (clickedBlocked) {
             openAppPermissionSettings(context)
@@ -1105,33 +1102,10 @@ fun MediaPermissionPage(
 
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     MediaAccessCardRow(
-                        icon = Icons.Rounded.MusicNote,
-                        title = stringResource(R.string.setup_media_audio_title),
-                        subtitle = stringResource(R.string.setup_media_audio_subtitle),
-                        shape = RoundedCornerShape(
-                            topStart = 24.dp,
-                            topEnd = 24.dp,
-                            bottomStart = 6.dp,
-                            bottomEnd = 6.dp
-                        ),
-                        granted = audioGranted,
-                        blocked = audioBlocked,
-                        onClick = if (audioGranted) null else ({
-                            val perm = if (isTiramisuOrAbove) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-                            requestMissingPermissions(listOf(perm))
-                        })
-                    )
-
-                    MediaAccessCardRow(
                         icon = Icons.Rounded.Movie,
                         title = stringResource(R.string.setup_media_video_title),
                         subtitle = stringResource(R.string.setup_media_video_subtitle),
-                        shape = RoundedCornerShape(
-                            topStart = 6.dp,
-                            topEnd = 6.dp,
-                            bottomStart = 24.dp,
-                            bottomEnd = 24.dp
-                        ),
+                        shape = RoundedCornerShape(24.dp),
                         granted = videoGranted,
                         blocked = videoBlocked,
                         onClick = if (videoGranted) null else ({

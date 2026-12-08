@@ -466,28 +466,12 @@ fun SettingsCategoryScreen(
                         SettingsCategory.LIBRARY -> {
                             SettingsSubsection(title = stringResource(R.string.setcat_library_structure)) {
                                 SettingsItem(
-                                    title = stringResource(R.string.setcat_excluded_directories_title),
-                                    subtitle = stringResource(R.string.setcat_excluded_directories_subtitle),
-                                    leadingIcon = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    modifier = Modifier.settingHighlight("item_library_excluded_directories", highlightKey),
-                                    onClick = { navController.navigateSafely(Screen.ExcludedDirectories.route) }
-                                )
-                                SettingsItem(
                                     title = stringResource(R.string.setcat_artists_title),
                                     subtitle = stringResource(R.string.setcat_artists_subtitle),
                                     leadingIcon = { Icon(Icons.Outlined.Person, null, tint = MaterialTheme.colorScheme.secondary) },
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     modifier = Modifier.settingHighlight("item_library_artists", highlightKey),
                                     onClick = { navController.navigateSafely(Screen.ArtistSettings.createRoute()) }
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_group_local_albums_by_title),
-                                    subtitle = stringResource(R.string.setcat_group_local_albums_by_title_subtitle),
-                                    checked = uiState.groupLocalAlbumsByTitle,
-                                    onCheckedChange = settingsViewModel::setGroupLocalAlbumsByTitle,
-                                    leadingIcon = { Icon(Icons.Outlined.Album, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_library_group_local_albums_by_title", highlightKey)
                                 )
                             }
 
@@ -555,33 +539,6 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_sync_scanning)) {
-                                Box(modifier = Modifier.settingHighlight("item_library_refresh", highlightKey)) {
-                                RefreshLibraryItem(
-                                    isSyncing = isSyncing,
-                                    syncProgress = syncProgress,
-                                    activeOperationLabel = if (isSyncing) syncIndicatorLabel else null,
-                                    onFullSync = {
-                                        if (isSyncing) return@RefreshLibraryItem
-                                        refreshRequested = true
-                                        syncRequestObservedRunning = false
-                                        syncIndicatorLabel = context.getString(R.string.setcat_sync_full_rescan_label)
-                                        Toast.makeText(context, context.getString(R.string.toast_full_rescan_started), Toast.LENGTH_SHORT).show()
-                                        settingsViewModel.fullSyncLibrary()
-                                    },
-                                    onRebuild = {
-                                        if (isSyncing) return@RefreshLibraryItem
-                                        showRebuildDatabaseWarning = true
-                                    }
-                                )
-                                }
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_folder_album_art_title),
-                                    subtitle = stringResource(R.string.setcat_folder_album_art_subtitle),
-                                    checked = useFolderAlbumArt && hasImagesPermission,
-                                    onCheckedChange = onFolderAlbumArtToggled,
-                                    leadingIcon = { Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_library_folder_album_art", highlightKey)
-                                )
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_find_duplicates_title),
                                     subtitle = stringResource(R.string.setcat_find_duplicates_subtitle),

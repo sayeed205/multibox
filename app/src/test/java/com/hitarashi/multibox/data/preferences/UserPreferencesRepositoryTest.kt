@@ -302,7 +302,7 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
-    fun `migrateTabOrder backfills Folders right after Liked for a legacy order`() = runTest {
+    fun `migrateTabOrder strips Folders right away without losing other tabs`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
@@ -313,11 +313,11 @@ class UserPreferencesRepositoryTest {
                 json = Json
             )
 
-            repository.saveLibraryTabsOrder("""["SONGS","LIKED","ALBUMS","ARTIST","PLAYLISTS"]""")
+            repository.saveLibraryTabsOrder("""["SONGS","LIKED","FOLDERS","ALBUMS","ARTIST","PLAYLISTS"]""")
             repository.migrateTabOrder()
 
             assertEquals(
-                listOf("SONGS", "LIKED", "FOLDERS", "ALBUMS", "ARTIST", "PLAYLISTS"),
+                listOf("SONGS", "LIKED", "ALBUMS", "ARTIST", "PLAYLISTS"),
                 repository.storedLibraryTabsOrder()
             )
         } finally {
@@ -326,7 +326,7 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
-    fun `migrateTabOrder appends Folders when a legacy order has no Liked tab`() = runTest {
+    fun `migrateTabOrder removes Folders when Liked tab is absent`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
@@ -337,17 +337,17 @@ class UserPreferencesRepositoryTest {
                 json = Json
             )
 
-            repository.saveLibraryTabsOrder("""["ALBUMS","SONGS"]""")
+            repository.saveLibraryTabsOrder("""["ALBUMS","FOLDERS","SONGS"]""")
             repository.migrateTabOrder()
 
-            assertEquals(listOf("ALBUMS", "SONGS", "FOLDERS"), repository.storedLibraryTabsOrder())
+            assertEquals(listOf("ALBUMS", "SONGS"), repository.storedLibraryTabsOrder())
         } finally {
             tempDir.toFile().deleteRecursively()
         }
     }
 
     @Test
-    fun `migrateTabOrder does not bring back a Folders tab the user hid`() = runTest {
+    fun `migrateTabOrder leaves clean tab orders unchanged`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
@@ -358,10 +358,6 @@ class UserPreferencesRepositoryTest {
                 json = Json
             )
 
-            repository.saveLibraryTabsOrder("""["SONGS","ALBUMS","FOLDERS","LIKED"]""")
-            repository.migrateTabOrder()
-
-            // The stored order is the visible-tab list, so dropping FOLDERS hides it.
             repository.saveLibraryTabsOrder("""["SONGS","ALBUMS","LIKED"]""")
             repository.migrateTabOrder()
 
@@ -515,14 +511,14 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
-    fun `migrateGenresTab appends Genres after the folders backfill of a legacy order`() = runTest {
+    fun `migrateGenresTab appends Genres after Folders stripping of a legacy order`() = runTest {
         withRepository { repository ->
-            repository.saveLibraryTabsOrder("""["LIKED","SONGS","ALBUMS"]""")
+            repository.saveLibraryTabsOrder("""["LIKED","FOLDERS","SONGS","ALBUMS"]""")
             repository.migrateTabOrder()
             repository.migrateGenresTab()
 
             assertEquals(
-                listOf("LIKED", "FOLDERS", "SONGS", "ALBUMS", "GENRES"),
+                listOf("LIKED", "SONGS", "ALBUMS", "GENRES"),
                 repository.storedLibraryTabsOrder()
             )
         }

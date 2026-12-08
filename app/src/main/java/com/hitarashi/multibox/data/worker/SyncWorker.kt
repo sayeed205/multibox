@@ -163,14 +163,20 @@ constructor(
                     val bypassPlaybackDeferral =
                         inputData.getBoolean(INPUT_BYPASS_PLAYBACK_DEFERRAL, false)
 
-                    if (!hasMediaReadPermission()) {
-                        Timber.tag(TAG).w(
-                            "Skipping sync: media read permission not granted (setup not finished?)"
-                        )
-                        // Nothing can be read without the permission, so pending changes must not
-                        // keep scheduling follow-up syncs.
-                        localLibraryChangeTracker.onLocalScanStarted()
-                        return@withContext Result.success()
+                    // Local MediaStore audio scanning is retired; Music uses Telegram + Apple Music only.
+                    localLibraryChangeTracker.onLocalScanStarted()
+                    val staleLocalIds = musicDao.getSongIdsBySourceType(
+                        com.hitarashi.multibox.data.database.SourceType.LOCAL
+                    )
+                    if (staleLocalIds.isNotEmpty()) {
+                        musicDao.deleteSongsAndRelatedData(staleLocalIds)
+                    }
+                    userPreferencesRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                    return@withContext Result.success()
+
+                    @Suppress("UNREACHABLE_CODE")
+                    if (false) {
+                        Timber.tag(TAG).i("Legacy MediaStore scan bypassed")
                     }
 
                     if (

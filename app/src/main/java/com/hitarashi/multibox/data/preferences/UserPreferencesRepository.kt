@@ -2047,9 +2047,7 @@ constructor(
                 json.decodeFromString<MutableList<String>>(orderJson)
             }.getOrNull() ?: return@edit // Abort on malformed data; don't overwrite user data.
 
-            if ("FOLDERS" !in order) {
-                val insertAfter = order.indexOf("LIKED").takeIf { it != -1 } ?: order.lastIndex
-                order.add(insertAfter + 1, "FOLDERS")
+            if (order.remove("FOLDERS")) {
                 preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order)
             }
         }

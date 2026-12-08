@@ -32,12 +32,12 @@ class LibraryTabIdTest {
     }
 
     @Test
-    fun `decodeLibraryTabOrder restores Genres at the end of an order saved before it existed`() {
+    fun `decodeLibraryTabOrder restores Genres at the end and strips legacy Folders`() {
         val legacyKeys = listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
 
         val order = decodeLibraryTabOrder(Json.encodeToString(legacyKeys))
 
-        assertEquals(legacyKeys, order.dropLast(1).map { it.stableKey })
+        assertEquals(listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "LIKED"), order.dropLast(1).map { it.stableKey })
         assertEquals(LibraryTabId.Genres, order.last())
     }
 

@@ -99,7 +99,7 @@ enum class LibraryTabId(
     );
 
     companion object {
-        val defaultOrder: List<LibraryTabId> = entries.toList()
+        val defaultOrder: List<LibraryTabId> = entries.filterNot { it == Folders }
 
         fun fromStableKey(key: String): LibraryTabId? = entries.firstOrNull { it.stableKey == key }
     }
@@ -111,7 +111,10 @@ internal fun decodeLibraryTabOrder(orderJson: String?): List<LibraryTabId> {
     } ?: emptyList()
 
     val ordered = LinkedHashSet<LibraryTabId>()
-    storedKeys.mapNotNull { LibraryTabId.fromStableKey(it) }.forEach { ordered.add(it) }
+    storedKeys
+        .mapNotNull { LibraryTabId.fromStableKey(it) }
+        .filterNot { it == LibraryTabId.Folders }
+        .forEach { ordered.add(it) }
     LibraryTabId.defaultOrder.forEach { ordered.add(it) }
     return ordered.toList()
 }
