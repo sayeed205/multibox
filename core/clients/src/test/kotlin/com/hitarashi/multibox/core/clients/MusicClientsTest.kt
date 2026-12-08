@@ -208,6 +208,151 @@ class MusicClientsTest {
         assertThat(matched?.title).isEqualTo("""Ennodu Nee Irundhaal (From "I")""")
     }
 
+    @Test
+    fun appleMusic_parsesCatalogSearchAlbumDetailAndArtistDetailWithCanonicalArtists() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val songBatchJson = """
+            {
+              "data": [{
+                "id": "1327367320",
+                "type": "songs",
+                "attributes": {
+                  "name": "Track One",
+                  "artistName": "Artist One & Artist Two",
+                  "albumName": "Sample Album",
+                  "url": "https://music.apple.com/in/album/sample-album/1327367285?i=1327367320"
+                },
+                "relationships": {
+                  "artists": {
+                    "data": [
+                      {
+                        "id": "10",
+                        "type": "artists",
+                        "attributes": {
+                          "name": "Artist One",
+                          "genreNames": ["Pop"],
+                          "artwork": {"url": "https://img/{w}x{h}bb.{f}"}
+                        }
+                      },
+                      {
+                        "id": "20",
+                        "type": "artists",
+                        "attributes": {
+                          "name": "Artist Two",
+                          "genreNames": ["Indie"],
+                          "artwork": {"url": "https://img2/{w}x{h}bb.{f}"}
+                        }
+                      }
+                    ]
+                  },
+                  "albums": {
+                    "data": [{
+                      "id": "1327367285",
+                      "type": "albums",
+                      "attributes": {
+                        "name": "Sample Album",
+                        "artistName": "Artist One",
+                        "recordLabel": "Sony Music",
+                        "copyright": "℗ 2025 Sony Music",
+                        "audioTraits": ["lossless", "spatial"]
+                      }
+                    }]
+                  }
+                }
+              }]
+            }
+        """.trimIndent()
+        val searchJson = """
+            {
+              "results": {
+                "artists": {"data": [{"id": "10", "type": "artists", "attributes": {"name": "Artist One", "genreNames": ["Pop"]}}]},
+                "albums": {"data": [{"id": "1327367285", "type": "albums", "attributes": {"name": "Sample Album", "artistName": "Artist One", "releaseDate": "2025-01-01"}}]},
+                "songs": {"data": [{"id": "1327367320", "type": "songs", "attributes": {"name": "Track One", "artistName": "Artist One", "albumName": "Sample Album", "url": "https://music.apple.com/in/album/sample-album/1327367285?i=1327367320"}}]}
+              }
+            }
+        """.trimIndent()
+        val albumDetailJson = """
+            {
+              "data": [{
+                "id": "1327367285",
+                "type": "albums",
+                "attributes": {
+                  "name": "Sample Album",
+                  "artistName": "Artist One",
+                  "recordLabel": "Sony Music",
+                  "copyright": "℗ 2025 Sony Music",
+                  "editorialNotes": {"standard": "Great <i>classic</i> record."},
+                  "audioTraits": ["lossless"],
+                  "trackCount": 2
+                },
+                "relationships": {
+                  "artists": {"data": [{"id": "10", "type": "artists", "attributes": {"name": "Artist One"}}]},
+                  "tracks": {"data": [
+                    {"id": "1327367320", "type": "songs", "attributes": {"name": "Track One", "trackNumber": 1}},
+                    {"id": "1327367321", "type": "songs", "attributes": {"name": "Track Two", "trackNumber": 2}}
+                  ]}
+                }
+              }]
+            }
+        """.trimIndent()
+        val artistDetailJson = """
+            {
+              "data": [{
+                "id": "10",
+                "type": "artists",
+                "attributes": {
+                  "name": "Artist One",
+                  "artistBio": "Born in <b>Chennai</b>.<br>Composer.",
+                  "genreNames": ["Soundtrack"]
+                },
+                "views": {
+                  "latest-release": {"data": [{"id": "99", "type": "albums", "attributes": {"name": "Latest", "artistName": "Artist One"}}]},
+                  "top-songs": {"data": [{"id": "1327367320", "type": "songs", "attributes": {"name": "Track One", "url": "https://music.apple.com/in/album/sample/1327367285?i=1327367320"}}]},
+                  "full-albums": {"data": [{"id": "1327367285", "type": "albums", "attributes": {"name": "Sample Album", "artistName": "Artist One"}}]},
+                  "similar-artists": {"data": [{"id": "20", "type": "artists", "attributes": {"name": "Artist Two"}}]}
+                }
+              }]
+            }
+        """.trimIndent()
+
+        val client = simpleClient { req ->
+            val u = req.url.toString()
+            when {
+                u.contains("/v1/catalog/in?") -> 200 to songBatchJson
+                u.contains("/v1/catalog/in/search") -> 200 to searchJson
+                u.contains("/v1/catalog/in/albums/1327367285") -> 200 to albumDetailJson
+                u.contains("/v1/catalog/in/artists/10") -> 200 to artistDetailJson
+                else -> 404 to "{}"
+            }
+        }
+        val adapter = AppleMusicClientAdapter(client, memStore, { "in" })
+
+        val batch = adapter.fetchSongsByIds(listOf("1327367320"))
+        val t0 = batch["1327367320"]!!
+        assertThat(t0.artists.map { it.name }).containsExactly("Artist One", "Artist Two").inOrder()
+        assertThat(t0.artists.first().artworkUrl(600)).isEqualTo("https://img/600x600bb.jpg")
+        assertThat(t0.albumSummary?.recordLabel).isEqualTo("Sony Music")
+
+        val search = adapter.searchCatalog("Sample")
+        assertThat(search.artists).hasSize(1)
+        assertThat(search.albums).hasSize(1)
+        assertThat(search.songs.single().albumCatalogId).isEqualTo("1327367285")
+
+        val albumDetail = adapter.fetchAlbumDetail("1327367285")!!
+        assertThat(albumDetail.album.editorialNotesStandard).isEqualTo("Great classic record.")
+        assertThat(albumDetail.tracks).hasSize(2)
+        assertThat(albumDetail.tracks.first().albumCatalogId).isEqualTo("1327367285")
+
+        val artistDetail = adapter.fetchArtistDetail("10")!!
+        assertThat(artistDetail.artist.bio).isEqualTo("Born in Chennai.\nComposer.")
+        assertThat(artistDetail.latestRelease?.albumId).isEqualTo("99")
+        assertThat(artistDetail.similarArtists.single().artistId).isEqualTo("20")
+    }
+
     // endregion
 
     // region MusicBrainz

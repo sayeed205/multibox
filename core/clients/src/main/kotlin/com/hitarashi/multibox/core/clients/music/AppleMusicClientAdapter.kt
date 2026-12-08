@@ -3,6 +3,11 @@ package com.hitarashi.multibox.core.clients.music
 import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.clients.AppleMusicDeveloperTokenStore
 import com.hitarashi.multibox.core.clients.AppleMusicStorefrontProvider
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicCatalogSearchResults
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,6 +21,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -157,27 +163,15 @@ class AppleMusicClientAdapter internal constructor(
         storefront: String,
         ids: List<String>
     ): List<AppleMusicTrackMetadata> {
-        var token = getDeveloperToken()
-        var response = executeCatalogCall(storefront, ids, token)
-
-        if (response.code == 401 || response.code == 403) {
-            response.close()
-            tokenStore.invalidateToken(token)
-            token = getDeveloperToken(forceRefresh = true)
-            response = executeCatalogCall(storefront, ids, token)
-        }
-
-        response.use { res ->
-            if (res.code == 404) return emptyList()
-            if (!res.isSuccessful) {
-                throw AppleApiHttpException(
-                    code = res.code,
-                    message = "Apple Music API returned HTTP ${res.code} on storefront=$storefront"
-                )
-            }
-            val body = res.body.string()
-            return parseCatalogSongsPayload(body, storefront, System.currentTimeMillis(), json)
-        }
+        val url = "https://amp-api.music.apple.com/v1/catalog/$storefront"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("ids[songs]", ids.joinToString(","))
+            .addQueryParameter("include", "albums,artists")
+            .build()
+        return executeAuthorizedGet(url, storefront) { body ->
+            parseCatalogSongsPayload(body, storefront, System.currentTimeMillis(), json)
+        } ?: emptyList()
     }
 
     override suspend fun searchSongMetadata(
@@ -204,32 +198,99 @@ class AppleMusicClientAdapter internal constructor(
         null
     }
 
+    override suspend fun searchCatalog(
+        query: String,
+        limit: Int
+    ): AppleMusicCatalogSearchResults = withContext(Dispatchers.IO) {
+        val cleanedQuery = query.trim()
+        if (cleanedQuery.isEmpty()) return@withContext AppleMusicCatalogSearchResults()
+        val effectiveLimit = limit.coerceIn(1, 25)
+        for (storefront in resolveStorefrontCascade()) {
+            val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/search"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("term", cleanedQuery)
+                .addQueryParameter("types", "songs,albums,artists")
+                .addQueryParameter("limit", effectiveLimit.toString())
+                .build()
+            val parsed = runCatching {
+                executeAuthorizedGet(url, storefront) { body ->
+                    parseCatalogSearchResultsPayload(body, storefront, System.currentTimeMillis(), json)
+                }
+            }.getOrNull()
+            if (parsed != null &&
+                (parsed.songs.isNotEmpty() || parsed.albums.isNotEmpty() || parsed.artists.isNotEmpty())
+            ) {
+                return@withContext parsed
+            }
+        }
+        AppleMusicCatalogSearchResults()
+    }
+
+    override suspend fun fetchAlbumDetail(
+        albumId: String,
+        preferredStorefront: String?
+    ): AppleMusicAlbumDetail? = withContext(Dispatchers.IO) {
+        val normalizedId = albumId.trim().takeIf { catalogIdRegex.matches(it) } ?: return@withContext null
+        for (storefront in orderedStorefronts(preferredStorefront)) {
+            val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/albums/$normalizedId"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("include", "artists,tracks")
+                .addQueryParameter("extend", "editorialNotes")
+                .build()
+            val detail = runCatching {
+                executeAuthorizedGet(url, storefront) { body ->
+                    parseAlbumDetailPayload(body, storefront, System.currentTimeMillis(), json)
+                }
+            }.getOrNull()
+            if (detail != null) return@withContext detail
+        }
+        null
+    }
+
+    override suspend fun fetchArtistDetail(
+        artistId: String,
+        preferredStorefront: String?
+    ): AppleMusicArtistDetail? = withContext(Dispatchers.IO) {
+        val normalizedId = artistId.trim().takeIf { catalogIdRegex.matches(it) } ?: return@withContext null
+        for (storefront in orderedStorefronts(preferredStorefront)) {
+            val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/artists/$normalizedId"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("extend", "artistBio,editorialNotes")
+                .addQueryParameter(
+                    "views",
+                    "latest-release,top-songs,full-albums,singles,live-albums,compilation-albums,similar-artists"
+                )
+                .build()
+            val detail = runCatching {
+                executeAuthorizedGet(url, storefront) { body ->
+                    parseArtistDetailPayload(body, storefront, System.currentTimeMillis(), json)
+                }
+            }.getOrNull()
+            if (detail != null) return@withContext detail
+        }
+        null
+    }
+
+    private fun orderedStorefronts(preferredStorefront: String?): List<String> {
+        val cleaned = preferredStorefront
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { storefrontRegex.matches(it) }
+        val cascade = resolveStorefrontCascade()
+        if (cleaned == null) return cascade
+        return buildList {
+            add(cleaned)
+            cascade.forEach { if (it != cleaned) add(it) }
+        }
+    }
+
     private suspend fun searchChunkFromStorefront(
         storefront: String,
         term: String
     ): List<AppleMusicTrackMetadata> {
-        var token = getDeveloperToken()
-        var response = executeSearchCall(storefront, term, token)
-
-        if (response.code == 401 || response.code == 403) {
-            response.close()
-            tokenStore.invalidateToken(token)
-            token = getDeveloperToken(forceRefresh = true)
-            response = executeSearchCall(storefront, term, token)
-        }
-
-        response.use { res ->
-            if (!res.isSuccessful) return emptyList()
-            val body = res.body.string()
-            return parseCatalogSearchPayload(body, storefront, System.currentTimeMillis(), json)
-        }
-    }
-
-    private fun executeSearchCall(
-        storefront: String,
-        term: String,
-        token: String
-    ): Response {
         val url = "https://amp-api.music.apple.com/v1/catalog/$storefront/search"
             .toHttpUrl()
             .newBuilder()
@@ -237,31 +298,39 @@ class AppleMusicClientAdapter internal constructor(
             .addQueryParameter("types", "songs")
             .addQueryParameter("limit", SEARCH_RESULTS_LIMIT.toString())
             .build()
-
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("Authorization", "Bearer $token")
-            .header("Origin", APPLE_MUSIC_ORIGIN)
-            .header("User-Agent", APPLE_USER_AGENT)
-            .get()
-            .build()
-
-        return okHttpClient.newCall(request).execute()
+        return executeAuthorizedGet(url, storefront) { body ->
+            parseCatalogSearchPayload(body, storefront, System.currentTimeMillis(), json)
+        } ?: emptyList()
     }
 
-    private fun executeCatalogCall(
+    private suspend fun <T> executeAuthorizedGet(
+        url: HttpUrl,
         storefront: String,
-        ids: List<String>,
-        token: String
-    ): Response {
-        val url = "https://amp-api.music.apple.com/v1/catalog/$storefront"
-            .toHttpUrl()
-            .newBuilder()
-            .addQueryParameter("ids[songs]", ids.joinToString(","))
-            .addQueryParameter("include", "albums,artists")
-            .build()
+        parseBody: (String) -> T
+    ): T? {
+        var token = getDeveloperToken()
+        var response = executeBearerGet(url, token)
 
+        if (response.code == 401 || response.code == 403) {
+            response.close()
+            tokenStore.invalidateToken(token)
+            token = getDeveloperToken(forceRefresh = true)
+            response = executeBearerGet(url, token)
+        }
+
+        response.use { res ->
+            if (res.code == 404) return null
+            if (!res.isSuccessful) {
+                throw AppleApiHttpException(
+                    code = res.code,
+                    message = "Apple Music API returned HTTP ${res.code} on storefront=$storefront"
+                )
+            }
+            return parseBody(res.body.string())
+        }
+    }
+
+    private fun executeBearerGet(url: HttpUrl, token: String): Response {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
@@ -376,9 +445,12 @@ class AppleMusicClientAdapter internal constructor(
         ): List<AppleMusicTrackMetadata> {
             val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
                 ?: return emptyList()
+            val resources = root["resources"] as? JsonObject
             val dataArray = root["data"] as? JsonArray ?: return emptyList()
             return dataArray.mapNotNull { elem ->
-                (elem as? JsonObject)?.let { parseSongObject(it, storefront, fetchedAtMs) }
+                (elem as? JsonObject)?.let {
+                    parseSongObject(it, storefront, fetchedAtMs, resources = resources)
+                }
             }
         }
 
@@ -387,15 +459,127 @@ class AppleMusicClientAdapter internal constructor(
             storefront: String,
             fetchedAtMs: Long,
             json: Json = DEFAULT_JSON
-        ): List<AppleMusicTrackMetadata> {
+        ): List<AppleMusicTrackMetadata> =
+            parseCatalogSearchResultsPayload(rawJson, storefront, fetchedAtMs, json).songs
+
+        fun parseCatalogSearchResultsPayload(
+            rawJson: String,
+            storefront: String,
+            fetchedAtMs: Long,
+            json: Json = DEFAULT_JSON
+        ): AppleMusicCatalogSearchResults {
             val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
-                ?: return emptyList()
-            val results = root["results"] as? JsonObject ?: return emptyList()
-            val songs = results["songs"] as? JsonObject ?: return emptyList()
-            val dataArray = songs["data"] as? JsonArray ?: return emptyList()
-            return dataArray.mapNotNull { elem ->
-                (elem as? JsonObject)?.let { parseSongObject(it, storefront, fetchedAtMs) }
+                ?: return AppleMusicCatalogSearchResults()
+            val resources = root["resources"] as? JsonObject
+            val results = root["results"] as? JsonObject ?: return AppleMusicCatalogSearchResults()
+
+            val songs = ((results["songs"] as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.let { obj -> parseSongObject(obj, storefront, fetchedAtMs, resources = resources) } }
+                .orEmpty()
+            val albums = ((results["albums"] as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.let { obj -> parseAlbumObject(obj, storefront, fetchedAtMs, resources = resources) } }
+                .orEmpty()
+            val artists = ((results["artists"] as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.let { obj -> parseArtistObject(obj, storefront, fetchedAtMs, resources = resources) } }
+                .orEmpty()
+
+            return AppleMusicCatalogSearchResults(
+                songs = songs,
+                albums = albums,
+                artists = artists
+            )
+        }
+
+        fun parseAlbumDetailPayload(
+            rawJson: String,
+            storefront: String,
+            fetchedAtMs: Long,
+            json: Json = DEFAULT_JSON
+        ): AppleMusicAlbumDetail? {
+            val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+                ?: return null
+            val resources = root["resources"] as? JsonObject
+            val albumObj = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+            val album = parseAlbumObject(albumObj, storefront, fetchedAtMs, resources = resources) ?: return null
+            val relationships = albumObj["relationships"] as? JsonObject
+
+            val artists = ((relationships?.get("artists") as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.let { obj -> parseArtistObject(obj, storefront, fetchedAtMs, resources = resources) } }
+                .orEmpty()
+
+            val tracks = ((relationships?.get("tracks") as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { elem ->
+                    val obj = elem as? JsonObject ?: return@mapNotNull null
+                    parseSongObject(
+                        res = obj,
+                        storefront = storefront,
+                        fetchedAtMs = fetchedAtMs,
+                        fallbackAlbumId = album.albumId,
+                        fallbackArtistIds = album.artistCatalogIds,
+                        fallbackAlbumSummary = album,
+                        fallbackArtists = artists,
+                        resources = resources
+                    )
+                }
+                .orEmpty()
+
+            return AppleMusicAlbumDetail(
+                album = album,
+                artists = artists,
+                tracks = tracks
+            )
+        }
+
+        fun parseArtistDetailPayload(
+            rawJson: String,
+            storefront: String,
+            fetchedAtMs: Long,
+            json: Json = DEFAULT_JSON
+        ): AppleMusicArtistDetail? {
+            val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
+                ?: return null
+            val resources = root["resources"] as? JsonObject
+            val artistObj = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+            val artist = parseArtistObject(artistObj, storefront, fetchedAtMs, resources = resources) ?: return null
+            val views = artistObj["views"] as? JsonObject
+
+            fun parseAlbumView(viewKey: String): List<AppleMusicAlbumSummary> {
+                val arr = (views?.get(viewKey) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
+                return arr.mapNotNull {
+                    (it as? JsonObject)?.let { obj ->
+                        parseAlbumObject(obj, storefront, fetchedAtMs, resources = resources)
+                    }
+                }
             }
+
+            fun parseSongView(viewKey: String): List<AppleMusicTrackMetadata> {
+                val arr = (views?.get(viewKey) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
+                return arr.mapNotNull {
+                    (it as? JsonObject)?.let { obj ->
+                        parseSongObject(obj, storefront, fetchedAtMs, resources = resources)
+                    }
+                }
+            }
+
+            fun parseArtistView(viewKey: String): List<AppleMusicArtistSummary> {
+                val arr = (views?.get(viewKey) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
+                return arr.mapNotNull {
+                    (it as? JsonObject)?.let { obj ->
+                        parseArtistObject(obj, storefront, fetchedAtMs, resources = resources)
+                    }
+                }
+            }
+
+            return AppleMusicArtistDetail(
+                artist = artist,
+                latestRelease = parseAlbumView("latest-release").firstOrNull(),
+                topSongs = parseSongView("top-songs"),
+                fullAlbums = parseAlbumView("full-albums"),
+                singlesAndEps = parseAlbumView("singles"),
+                liveAlbums = parseAlbumView("live-albums"),
+                compilations = parseAlbumView("compilation-albums"),
+                similarArtists = parseArtistView("similar-artists")
+            )
         }
 
         internal fun selectBestSearchMatch(
@@ -425,10 +609,110 @@ class AppleMusicClientAdapter internal constructor(
             return scored.maxByOrNull { it.second }?.first
         }
 
+        private fun resolveResourceObject(
+            ref: JsonObject,
+            defaultType: String,
+            resources: JsonObject?
+        ): JsonObject {
+            if (ref["attributes"] is JsonObject) return ref
+            val id = ref["id"]?.jsonPrimitive?.contentOrNull ?: return ref
+            val type = ref["type"]?.jsonPrimitive?.contentOrNull ?: defaultType
+            return (resources?.get(type) as? JsonObject)?.get(id) as? JsonObject ?: ref
+        }
+
+        private fun parseArtistObject(
+            rawObj: JsonObject,
+            storefront: String,
+            fetchedAtMs: Long,
+            resources: JsonObject? = null
+        ): AppleMusicArtistSummary? {
+            val res = resolveResourceObject(rawObj, "artists", resources)
+            val id = res["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            val attrs = res["attributes"] as? JsonObject ?: return null
+            val name = attrs["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val artwork = attrs["artwork"] as? JsonObject
+            val editorial = attrs["editorialNotes"] as? JsonObject
+            val genres = (attrs["genreNames"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                .orEmpty()
+            return AppleMusicArtistSummary(
+                artistId = id,
+                name = name,
+                artworkUrlTemplate = artwork?.get("url")?.jsonPrimitive?.contentOrNull,
+                artworkBgColor = artwork?.get("bgColor")?.jsonPrimitive?.contentOrNull,
+                artworkTextColor = artwork?.get("textColor1")?.jsonPrimitive?.contentOrNull,
+                genres = genres,
+                bio = cleanRichText(attrs["artistBio"]?.jsonPrimitive?.contentOrNull),
+                editorialNotesShort = cleanRichText(editorial?.get("short")?.jsonPrimitive?.contentOrNull),
+                editorialNotesStandard = cleanRichText(editorial?.get("standard")?.jsonPrimitive?.contentOrNull),
+                origin = attrs["origin"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                url = attrs["url"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                storefront = storefront,
+                fetchedAt = fetchedAtMs
+            )
+        }
+
+        private fun parseAlbumObject(
+            rawObj: JsonObject,
+            storefront: String,
+            fetchedAtMs: Long,
+            resources: JsonObject? = null
+        ): AppleMusicAlbumSummary? {
+            val res = resolveResourceObject(rawObj, "albums", resources)
+            val id = res["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            val attrs = res["attributes"] as? JsonObject ?: return null
+            val title = attrs["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val artwork = attrs["artwork"] as? JsonObject
+            val editorial = attrs["editorialNotes"] as? JsonObject
+            val genres = (attrs["genreNames"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                .orEmpty()
+            val audioTraits = (attrs["audioTraits"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                .orEmpty()
+            val relationships = res["relationships"] as? JsonObject
+            val artistCatalogIds = ((relationships?.get("artists") as? JsonObject)?.get("data") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
+                .orEmpty()
+            return AppleMusicAlbumSummary(
+                albumId = id,
+                title = title,
+                artistName = attrs["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                artistCatalogIds = artistCatalogIds,
+                artworkUrlTemplate = artwork?.get("url")?.jsonPrimitive?.contentOrNull,
+                artworkBgColor = artwork?.get("bgColor")?.jsonPrimitive?.contentOrNull,
+                artworkTextColor = artwork?.get("textColor1")?.jsonPrimitive?.contentOrNull,
+                releaseDate = attrs["releaseDate"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                trackCount = attrs["trackCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                genres = genres,
+                recordLabel = attrs["recordLabel"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                copyright = attrs["copyright"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                editorialNotesShort = cleanRichText(editorial?.get("short")?.jsonPrimitive?.contentOrNull),
+                editorialNotesStandard = cleanRichText(editorial?.get("standard")?.jsonPrimitive?.contentOrNull),
+                audioTraits = audioTraits,
+                isSingle = attrs["isSingle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                isCompilation = attrs["isCompilation"]?.jsonPrimitive?.booleanOrNull ?: false,
+                isComplete = attrs["isComplete"]?.jsonPrimitive?.booleanOrNull ?: true,
+                isMasteredForItunes = attrs["isMasteredForItunes"]?.jsonPrimitive?.booleanOrNull ?: false,
+                contentRating = attrs["contentRating"]?.jsonPrimitive?.contentOrNull,
+                upc = attrs["upc"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                url = attrs["url"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                storefront = storefront,
+                fetchedAt = fetchedAtMs
+            )
+        }
+
         private fun parseSongObject(
             res: JsonObject,
             storefront: String,
-            fetchedAtMs: Long
+            fetchedAtMs: Long,
+            fallbackAlbumId: String? = null,
+            fallbackArtistIds: List<String> = emptyList(),
+            fallbackAlbumSummary: AppleMusicAlbumSummary? = null,
+            fallbackArtists: List<AppleMusicArtistSummary> = emptyList(),
+            resources: JsonObject? = null
         ): AppleMusicTrackMetadata? {
             val type = res["type"]?.jsonPrimitive?.contentOrNull
             if (type != "songs") return null
@@ -439,14 +723,27 @@ class AppleMusicClientAdapter internal constructor(
 
             val artwork = attrs["artwork"] as? JsonObject
             val relationships = res["relationships"] as? JsonObject
-            val albumCatalogId = ((relationships?.get("albums") as? JsonObject)
-                ?.get("data") as? JsonArray)
-                ?.firstOrNull()
-                ?.let { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
-            val artistCatalogIds = ((relationships?.get("artists") as? JsonObject)
-                ?.get("data") as? JsonArray)
+            val albumRelObj = ((relationships?.get("albums") as? JsonObject)?.get("data") as? JsonArray)
+                ?.firstOrNull() as? JsonObject
+            val albumSummary = albumRelObj?.let {
+                parseAlbumObject(it, storefront, fetchedAtMs, resources = resources)
+            } ?: fallbackAlbumSummary
+            val songUrl = attrs["url"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            val albumCatalogId = albumRelObj?.get("id")?.jsonPrimitive?.contentOrNull
+                ?: albumSummary?.albumId
+                ?: extractAlbumIdFromAppleUrl(songUrl)
+                ?: fallbackAlbumId
+
+            val artistRelArray = (relationships?.get("artists") as? JsonObject)?.get("data") as? JsonArray
+            val parsedArtists = artistRelArray
+                ?.mapNotNull { (it as? JsonObject)?.let { obj -> parseArtistObject(obj, storefront, fetchedAtMs, resources = resources) } }
+                ?.takeIf { it.isNotEmpty() }
+                ?: fallbackArtists
+            val artistCatalogIds = artistRelArray
                 ?.mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
-                .orEmpty()
+                ?.takeIf { it.isNotEmpty() }
+                ?: parsedArtists.map { it.artistId }.takeIf { it.isNotEmpty() }
+                ?: fallbackArtistIds
 
             val genres = (attrs["genreNames"] as? JsonArray)
                 ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
@@ -477,8 +774,33 @@ class AppleMusicClientAdapter internal constructor(
                 albumCatalogId = albumCatalogId,
                 artistCatalogIds = artistCatalogIds,
                 storefront = storefront,
-                fetchedAt = fetchedAtMs
+                fetchedAt = fetchedAtMs,
+                url = songUrl,
+                artists = parsedArtists,
+                albumSummary = albumSummary
             )
+        }
+
+        internal fun extractAlbumIdFromAppleUrl(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            val match = Regex("""/album/(?:[^/?]+/)?(\d+)(?:[?/]|$)""").find(url)
+            return match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+
+        internal fun cleanRichText(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            return raw
+                .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+                .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n\n")
+                .replace(Regex("<[^>]+>"), "")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+                .takeIf { it.isNotEmpty() }
         }
     }
 }

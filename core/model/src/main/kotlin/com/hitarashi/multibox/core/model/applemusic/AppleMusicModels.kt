@@ -29,6 +29,62 @@ data class AppleMusicAudioVariant(
         get() = AudioCodecVariantSelector.displayLabel(codec)
 }
 
+fun formatAppleArtworkUrl(template: String?, sizePx: Int = 1200): String? {
+    val raw = template?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val dim = sizePx.coerceIn(64, 3000).toString()
+    return raw
+        .replace("{w}", dim, ignoreCase = true)
+        .replace("{h}", dim, ignoreCase = true)
+        .replace("{f}", "jpg", ignoreCase = true)
+}
+
+data class AppleMusicArtistSummary(
+    val artistId: String,
+    val name: String,
+    val artworkUrlTemplate: String? = null,
+    val artworkBgColor: String? = null,
+    val artworkTextColor: String? = null,
+    val genres: List<String> = emptyList(),
+    val bio: String? = null,
+    val editorialNotesShort: String? = null,
+    val editorialNotesStandard: String? = null,
+    val origin: String? = null,
+    val url: String? = null,
+    val storefront: String = "us",
+    val fetchedAt: Long = 0L
+) {
+    fun artworkUrl(sizePx: Int = 800): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
+}
+
+data class AppleMusicAlbumSummary(
+    val albumId: String,
+    val title: String,
+    val artistName: String,
+    val artistCatalogIds: List<String> = emptyList(),
+    val artworkUrlTemplate: String? = null,
+    val artworkBgColor: String? = null,
+    val artworkTextColor: String? = null,
+    val releaseDate: String? = null,
+    val trackCount: Int = 0,
+    val genres: List<String> = emptyList(),
+    val recordLabel: String? = null,
+    val copyright: String? = null,
+    val editorialNotesShort: String? = null,
+    val editorialNotesStandard: String? = null,
+    val audioTraits: List<String> = emptyList(),
+    val isSingle: Boolean = false,
+    val isCompilation: Boolean = false,
+    val isComplete: Boolean = true,
+    val isMasteredForItunes: Boolean = false,
+    val contentRating: String? = null,
+    val upc: String? = null,
+    val url: String? = null,
+    val storefront: String = "us",
+    val fetchedAt: Long = 0L
+) {
+    fun artworkUrl(sizePx: Int = 1200): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
+}
+
 data class AppleMusicTrackMetadata(
     val trackId: String,
     val title: String,
@@ -51,17 +107,36 @@ data class AppleMusicTrackMetadata(
     val albumCatalogId: String? = null,
     val artistCatalogIds: List<String> = emptyList(),
     val storefront: String = "us",
-    val fetchedAt: Long = 0L
+    val fetchedAt: Long = 0L,
+    val url: String? = null,
+    val artists: List<AppleMusicArtistSummary> = emptyList(),
+    val albumSummary: AppleMusicAlbumSummary? = null
 ) {
-    fun artworkUrl(sizePx: Int = 1200): String? {
-        val raw = artworkUrlTemplate?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val dim = sizePx.coerceIn(64, 3000).toString()
-        return raw
-            .replace("{w}", dim, ignoreCase = true)
-            .replace("{h}", dim, ignoreCase = true)
-            .replace("{f}", "jpg", ignoreCase = true)
-    }
+    fun artworkUrl(sizePx: Int = 1200): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
 }
+
+data class AppleMusicAlbumDetail(
+    val album: AppleMusicAlbumSummary,
+    val artists: List<AppleMusicArtistSummary> = emptyList(),
+    val tracks: List<AppleMusicTrackMetadata> = emptyList()
+)
+
+data class AppleMusicArtistDetail(
+    val artist: AppleMusicArtistSummary,
+    val latestRelease: AppleMusicAlbumSummary? = null,
+    val topSongs: List<AppleMusicTrackMetadata> = emptyList(),
+    val fullAlbums: List<AppleMusicAlbumSummary> = emptyList(),
+    val singlesAndEps: List<AppleMusicAlbumSummary> = emptyList(),
+    val liveAlbums: List<AppleMusicAlbumSummary> = emptyList(),
+    val compilations: List<AppleMusicAlbumSummary> = emptyList(),
+    val similarArtists: List<AppleMusicArtistSummary> = emptyList()
+)
+
+data class AppleMusicCatalogSearchResults(
+    val songs: List<AppleMusicTrackMetadata> = emptyList(),
+    val albums: List<AppleMusicAlbumSummary> = emptyList(),
+    val artists: List<AppleMusicArtistSummary> = emptyList()
+)
 
 data class AppleMusicTrackWithVariants(
     val appleTrackId: String,
