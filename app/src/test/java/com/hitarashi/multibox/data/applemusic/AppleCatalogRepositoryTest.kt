@@ -3,6 +3,8 @@ package com.hitarashi.multibox.data.applemusic
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.TelegramPreferredCodec
 import com.hitarashi.multibox.core.model.telegram.TelegramAudioScanResult
@@ -11,10 +13,14 @@ import com.hitarashi.multibox.core.model.telegram.TelegramChannelFeedGateway
 import com.hitarashi.multibox.core.model.telegram.TelegramChannelMutation
 import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
+import com.hitarashi.multibox.data.database.ApplePlaylistEntity
+import com.hitarashi.multibox.data.database.ApplePlaylistTrackEntity
 import com.hitarashi.multibox.data.database.AppleTrackEntity
 import com.hitarashi.multibox.data.database.AppleTrackWithVariantsRelation
 import com.hitarashi.multibox.data.database.ArtistEntity
+import com.hitarashi.multibox.data.database.LocalPlaylistDao
 import com.hitarashi.multibox.data.database.MusicDao
+import com.hitarashi.multibox.data.database.PlaylistEntity
 import com.hitarashi.multibox.data.database.SongArtistCrossRef
 import com.hitarashi.multibox.data.database.SongEntity
 import com.hitarashi.multibox.data.database.SourceType
@@ -464,6 +470,122 @@ class AppleCatalogRepositoryTest {
                 },
                 crossRefs = match { refs -> refs.size == 2 && refs[0].isPrimary && !refs[1].isPrimary },
                 deletedSongIds = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun `importApplePlaylist persists pending tracks and reconciles automatically when uploaded to Telegram`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val localPlaylistDao = mockk<LocalPlaylistDao>(relaxUnitFun = true)
+        coEvery { localPlaylistDao.getPlaylistById("apple_pl:pl.mix1") } returns null andThen PlaylistEntity(
+            id = "apple_pl:pl.mix1",
+            name = "Evening Classics",
+            createdAt = 1L,
+            lastModified = 1L,
+            source = AppleCatalogRepository.APPLE_PLAYLIST_SOURCE
+        )
+
+        val ownedTrack1 = AppleTrackEntity(
+            trackId = "tg-100",
+            title = "Clair de Lune",
+            artistName = "Claude Debussy",
+            albumName = "Debussy Favorites",
+            isrc = "FR-ISRC-01"
+        )
+        val ownedVariant1 = TelegramTrackVariantEntity(
+            appleTrackId = "tg-100",
+            codec = "alac",
+            telegramChatId = -1L,
+            telegramMessageId = 1L,
+            fileId = 10,
+            uniqueFileId = "u10",
+            fileName = "clair.m4a",
+            durationSec = 280
+        )
+        coEvery { dao.getAllVariants() } returns listOf(ownedVariant1)
+        coEvery { dao.getCachedTracksWithVariants() } returns listOf(
+            AppleTrackWithVariantsRelation(track = ownedTrack1, variants = listOf(ownedVariant1))
+        )
+
+        val repo = AppleCatalogRepository(
+            telegramChannelFeedGateway = feedGateway,
+            appleMusicScraper = scraper,
+            appleCatalogDao = dao,
+            musicDao = musicDao,
+            tokenStore = tokenStore,
+            codecSupport = codecSupport,
+            userPreferencesRepository = userPreferencesRepository,
+            deleteOfflineFile = { true },
+            localFileExists = { true },
+            localPlaylistDao = localPlaylistDao
+        )
+
+        val detail = AppleMusicPlaylistDetail(
+            playlist = AppleMusicPlaylistSummary(
+                playlistId = "pl.mix1",
+                name = "Evening Classics",
+                curatorName = "Apple Music"
+            ),
+            tracks = listOf(
+                AppleMusicTrackMetadata(
+                    trackId = "apple-t1",
+                    title = "Clair de Lune (Remastered)",
+                    artistName = "Debussy",
+                    albumName = "Suites",
+                    isrc = "FR-ISRC-01"
+                ),
+                AppleMusicTrackMetadata(
+                    trackId = "apple-t2",
+                    title = "Gymnopédie No. 1",
+                    artistName = "Erik Satie",
+                    albumName = "Piano Works"
+                )
+            )
+        )
+
+        val importResult = repo.importApplePlaylist(detail)
+        val expectedSong1Id = AppleCatalogRepository.stableNegativeId("tg_song", "tg-100")
+
+        assertThat(importResult.localPlaylistId).isEqualTo("apple_pl:pl.mix1")
+        assertThat(importResult.totalCount).isEqualTo(2)
+        assertThat(importResult.matchedCount).isEqualTo(1)
+        coVerify { dao.replaceApplePlaylistWithTracks(match { it.applePlaylistId == "pl.mix1" }, match { it.size == 2 }) }
+        coVerify { localPlaylistDao.replacePlaylistSongs("apple_pl:pl.mix1", listOf(expectedSong1Id.toString())) }
+
+        // Simulate apple-t2 later being uploaded to Telegram & projected
+        val savedPlaylistEntity = ApplePlaylistEntity(
+            applePlaylistId = "pl.mix1",
+            localPlaylistId = "apple_pl:pl.mix1",
+            name = "Evening Classics"
+        )
+        val savedTracks = listOf(
+            ApplePlaylistTrackEntity("pl.mix1", 0, "apple-t1", "Clair de Lune (Remastered)", "Debussy", "Suites", isrc = "FR-ISRC-01"),
+            ApplePlaylistTrackEntity("pl.mix1", 1, "apple-t2", "Gymnopédie No. 1", "Erik Satie", "Piano Works")
+        )
+        val ownedTrack2 = AppleTrackEntity(
+            trackId = "apple-t2",
+            title = "Gymnopédie No. 1",
+            artistName = "Erik Satie",
+            albumName = "Piano Works"
+        )
+        val ownedVariant2 = ownedVariant1.copy(appleTrackId = "apple-t2", telegramMessageId = 2L, fileId = 11, uniqueFileId = "u11")
+
+        coEvery { dao.getAllVariants() } returns listOf(ownedVariant1, ownedVariant2)
+        coEvery { dao.getCachedTracksWithVariants() } returns listOf(
+            AppleTrackWithVariantsRelation(track = ownedTrack1, variants = listOf(ownedVariant1)),
+            AppleTrackWithVariantsRelation(track = ownedTrack2, variants = listOf(ownedVariant2))
+        )
+        coEvery { dao.getAllApplePlaylists() } returns listOf(savedPlaylistEntity)
+        coEvery { dao.getApplePlaylistTracks("pl.mix1") } returns savedTracks
+
+        repo.refreshMusicLibraryProjection()
+
+        val expectedSong2Id = AppleCatalogRepository.stableNegativeId("tg_song", "apple-t2")
+        coVerify {
+            localPlaylistDao.replacePlaylistSongs(
+                "apple_pl:pl.mix1",
+                listOf(expectedSong1Id.toString(), expectedSong2Id.toString())
             )
         }
     }

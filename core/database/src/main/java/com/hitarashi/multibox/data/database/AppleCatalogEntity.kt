@@ -35,6 +35,14 @@ data class AppleTrackEntity(
     val albumName: String,
     @ColumnInfo(name = "composer_name")
     val composerName: String? = null,
+    @ColumnInfo(name = "work_name")
+    val workName: String? = null,
+    @ColumnInfo(name = "movement_name")
+    val movementName: String? = null,
+    @ColumnInfo(name = "movement_number")
+    val movementNumber: Int? = null,
+    @ColumnInfo(name = "movement_count")
+    val movementCount: Int? = null,
     @ColumnInfo(name = "genres_json")
     val genresJson: String = "[]",
     @ColumnInfo(name = "release_date")
@@ -208,6 +216,73 @@ data class TelegramTrackVariantEntity(
     val addedAt: Long = 0L
 )
 
+@Entity(
+    tableName = "apple_playlists",
+    indices = [
+        Index(value = ["local_playlist_id"], unique = true)
+    ]
+)
+data class ApplePlaylistEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "apple_playlist_id")
+    val applePlaylistId: String,
+    @ColumnInfo(name = "local_playlist_id")
+    val localPlaylistId: String,
+    @ColumnInfo(name = "name")
+    val name: String,
+    @ColumnInfo(name = "curator_name")
+    val curatorName: String? = null,
+    @ColumnInfo(name = "curator_id")
+    val curatorId: String? = null,
+    @ColumnInfo(name = "artwork_url_template")
+    val artworkUrlTemplate: String? = null,
+    @ColumnInfo(name = "description")
+    val description: String? = null,
+    @ColumnInfo(name = "storefront")
+    val storefront: String = "us",
+    @ColumnInfo(name = "last_synced_at")
+    val lastSyncedAt: Long = 0L
+)
+
+@Entity(
+    tableName = "apple_playlist_tracks",
+    primaryKeys = ["apple_playlist_id", "sort_order"],
+    indices = [
+        Index(value = ["apple_playlist_id"]),
+        Index(value = ["apple_track_id"])
+    ]
+)
+data class ApplePlaylistTrackEntity(
+    @ColumnInfo(name = "apple_playlist_id")
+    val applePlaylistId: String,
+    @ColumnInfo(name = "sort_order")
+    val sortOrder: Int,
+    @ColumnInfo(name = "apple_track_id")
+    val appleTrackId: String,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "artist_name")
+    val artistName: String,
+    @ColumnInfo(name = "album_name")
+    val albumName: String,
+    @ColumnInfo(name = "album_catalog_id")
+    val albumCatalogId: String? = null,
+    @ColumnInfo(name = "composer_name")
+    val composerName: String? = null,
+    @ColumnInfo(name = "work_name")
+    val workName: String? = null,
+    @ColumnInfo(name = "movement_name")
+    val movementName: String? = null,
+    @ColumnInfo(name = "isrc")
+    val isrc: String? = null,
+    @ColumnInfo(name = "artwork_url_template")
+    val artworkUrlTemplate: String? = null,
+    @ColumnInfo(name = "duration_ms")
+    val durationMs: Long = 0L,
+    @ColumnInfo(name = "content_rating")
+    val contentRating: String? = null
+)
+
 data class AppleTrackWithVariantsRelation(
     @Embedded val track: AppleTrackEntity,
     @Relation(
@@ -231,6 +306,10 @@ fun AppleTrackEntity.toDomainModel(): AppleMusicTrackMetadata = AppleMusicTrackM
     artistName = artistName,
     albumName = albumName,
     composerName = composerName,
+    workName = workName,
+    movementName = movementName,
+    movementNumber = movementNumber,
+    movementCount = movementCount,
     genres = parseStringArray(genresJson),
     releaseDate = releaseDate,
     trackNumber = trackNumber,
@@ -257,6 +336,10 @@ fun AppleMusicTrackMetadata.toEntity(): AppleTrackEntity = AppleTrackEntity(
     artistName = artistName,
     albumName = albumName,
     composerName = composerName,
+    workName = workName,
+    movementName = movementName,
+    movementNumber = movementNumber,
+    movementCount = movementCount,
     genresJson = encodeStringArray(genres),
     releaseDate = releaseDate,
     trackNumber = trackNumber,

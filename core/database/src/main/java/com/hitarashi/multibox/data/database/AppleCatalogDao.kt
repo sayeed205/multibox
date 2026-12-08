@@ -139,4 +139,49 @@ interface AppleCatalogDao {
 
     @Query("SELECT * FROM telegram_track_variants WHERE apple_track_id IN (:trackIds)")
     suspend fun getVariantsForTrackIds(trackIds: List<String>): List<TelegramTrackVariantEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertApplePlaylist(entity: ApplePlaylistEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertApplePlaylistTracks(tracks: List<ApplePlaylistTrackEntity>)
+
+    @Query("DELETE FROM apple_playlist_tracks WHERE apple_playlist_id = :applePlaylistId")
+    suspend fun deleteApplePlaylistTracks(applePlaylistId: String)
+
+    @Transaction
+    suspend fun replaceApplePlaylistWithTracks(
+        playlist: ApplePlaylistEntity,
+        tracks: List<ApplePlaylistTrackEntity>
+    ) {
+        upsertApplePlaylist(playlist)
+        deleteApplePlaylistTracks(playlist.applePlaylistId)
+        if (tracks.isNotEmpty()) {
+            tracks.chunked(250).forEach { chunk -> insertApplePlaylistTracks(chunk) }
+        }
+    }
+
+    @Query("SELECT * FROM apple_playlists ORDER BY last_synced_at DESC")
+    suspend fun getAllApplePlaylists(): List<ApplePlaylistEntity>
+
+    @Query("SELECT * FROM apple_playlists WHERE local_playlist_id = :localPlaylistId LIMIT 1")
+    fun observeApplePlaylistByLocalId(localPlaylistId: String): Flow<ApplePlaylistEntity?>
+
+    @Query("SELECT * FROM apple_playlists WHERE local_playlist_id = :localPlaylistId LIMIT 1")
+    suspend fun getApplePlaylistByLocalId(localPlaylistId: String): ApplePlaylistEntity?
+
+    @Query("SELECT * FROM apple_playlist_tracks WHERE apple_playlist_id = :applePlaylistId ORDER BY sort_order ASC")
+    fun observeApplePlaylistTracks(applePlaylistId: String): Flow<List<ApplePlaylistTrackEntity>>
+
+    @Query("SELECT * FROM apple_playlist_tracks WHERE apple_playlist_id = :applePlaylistId ORDER BY sort_order ASC")
+    suspend fun getApplePlaylistTracks(applePlaylistId: String): List<ApplePlaylistTrackEntity>
+
+    @Query("DELETE FROM apple_playlists WHERE apple_playlist_id = :applePlaylistId")
+    suspend fun deleteApplePlaylist(applePlaylistId: String)
+
+    @Transaction
+    suspend fun deleteApplePlaylistAndTracks(applePlaylistId: String) {
+        deleteApplePlaylistTracks(applePlaylistId)
+        deleteApplePlaylist(applePlaylistId)
+    }
 }

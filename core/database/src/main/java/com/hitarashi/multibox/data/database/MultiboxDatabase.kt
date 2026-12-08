@@ -24,6 +24,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppleTrackEntity::class,
         AppleArtistEntity::class,
         AppleAlbumEntity::class,
+        ApplePlaylistEntity::class,
+        ApplePlaylistTrackEntity::class,
         TelegramTrackVariantEntity::class,
         MediaTitleEntity::class,
         MediaTitleTokenEntity::class,
@@ -40,7 +42,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReadingProgressEntity::class,
         TelegramChannelSyncStateEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class MultiboxDatabase : RoomDatabase() {
@@ -121,6 +123,60 @@ abstract class MultiboxDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_apple_albums_title ON apple_albums(title)")
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_apple_albums_projection_album_id ON apple_albums(projection_album_id)"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE apple_tracks ADD COLUMN work_name TEXT")
+                db.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_name TEXT")
+                db.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_number INTEGER")
+                db.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_count INTEGER")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS apple_playlists (
+                        apple_playlist_id TEXT NOT NULL PRIMARY KEY,
+                        local_playlist_id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        curator_name TEXT,
+                        curator_id TEXT,
+                        artwork_url_template TEXT,
+                        description TEXT,
+                        storefront TEXT NOT NULL DEFAULT 'us',
+                        last_synced_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_apple_playlists_local_playlist_id ON apple_playlists(local_playlist_id)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS apple_playlist_tracks (
+                        apple_playlist_id TEXT NOT NULL,
+                        sort_order INTEGER NOT NULL,
+                        apple_track_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist_name TEXT NOT NULL,
+                        album_name TEXT NOT NULL,
+                        album_catalog_id TEXT,
+                        composer_name TEXT,
+                        work_name TEXT,
+                        movement_name TEXT,
+                        isrc TEXT,
+                        artwork_url_template TEXT,
+                        duration_ms INTEGER NOT NULL DEFAULT 0,
+                        content_rating TEXT,
+                        PRIMARY KEY(apple_playlist_id, sort_order)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_apple_playlist_tracks_apple_playlist_id ON apple_playlist_tracks(apple_playlist_id)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_apple_playlist_tracks_apple_track_id ON apple_playlist_tracks(apple_track_id)"
                 )
             }
         }

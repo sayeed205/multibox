@@ -7,6 +7,11 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicCatalogSearchResults
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicChartsResult
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicCuratorDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicGenre
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicStationDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackWithVariants
 import com.hitarashi.multibox.core.model.applemusic.AudioCodecVariantSelector
@@ -19,8 +24,12 @@ import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.AppleAlbumEntity
 import com.hitarashi.multibox.data.database.AppleArtistEntity
 import com.hitarashi.multibox.data.database.AppleCatalogDao
+import com.hitarashi.multibox.data.database.ApplePlaylistEntity
+import com.hitarashi.multibox.data.database.ApplePlaylistTrackEntity
 import com.hitarashi.multibox.data.database.ArtistEntity
+import com.hitarashi.multibox.data.database.LocalPlaylistDao
 import com.hitarashi.multibox.data.database.MusicDao
+import com.hitarashi.multibox.data.database.PlaylistEntity
 import com.hitarashi.multibox.data.database.SongArtistCrossRef
 import com.hitarashi.multibox.data.database.SongEntity
 import com.hitarashi.multibox.data.database.SourceType
@@ -79,6 +88,28 @@ data class AppleArtistDetailBundle(
     val ownedAlbumIds: Set<String>
 )
 
+data class ApplePlaylistDetailBundle(
+    val detail: AppleMusicPlaylistDetail,
+    val ownedTrackToSongId: Map<String, Long>,
+    val isImported: Boolean,
+    val localPlaylistId: String
+)
+
+data class ApplePlaylistImportResult(
+    val localPlaylistId: String,
+    val matchedCount: Int,
+    val totalCount: Int
+)
+
+data class AppleHomeDiscoveryBundle(
+    val storefront: String,
+    val charts: AppleMusicChartsResult,
+    val classicalCharts: AppleMusicChartsResult,
+    val genres: List<AppleMusicGenre>,
+    val ownedTrackToSongId: Map<String, Long>,
+    val ownedAlbumIds: Set<String>
+)
+
 @Singleton
 class AppleCatalogRepository internal constructor(
     private val telegramChannelFeedGateway: TelegramChannelFeedGateway,
@@ -89,7 +120,8 @@ class AppleCatalogRepository internal constructor(
     private val codecSupport: PlatformAudioCodecSupport,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val deleteOfflineFile: (String?) -> Boolean,
-    private val localFileExists: (String) -> Boolean
+    private val localFileExists: (String) -> Boolean,
+    private val localPlaylistDao: LocalPlaylistDao? = null
 ) {
     @Inject
     constructor(
@@ -99,7 +131,8 @@ class AppleCatalogRepository internal constructor(
         musicDao: MusicDao,
         tokenStore: AppleMusicTokenStore,
         codecSupport: PlatformAudioCodecSupport,
-        userPreferencesRepository: UserPreferencesRepository
+        userPreferencesRepository: UserPreferencesRepository,
+        localPlaylistDao: LocalPlaylistDao
     ) : this(
         telegramChannelFeedGateway = telegramChannelFeedGateway,
         appleMusicScraper = appleMusicScraper,
@@ -109,13 +142,330 @@ class AppleCatalogRepository internal constructor(
         codecSupport = codecSupport,
         userPreferencesRepository = userPreferencesRepository,
         deleteOfflineFile = MultiboxDirectories::deleteManagedAudioFile,
-        localFileExists = { path -> File(path).exists() }
+        localFileExists = { path -> File(path).exists() },
+        localPlaylistDao = localPlaylistDao
     )
 
     private val syncMutex = Mutex()
     private val backfillAttemptedIds = ConcurrentHashMap.newKeySet<String>()
     private val artistDetailMemoryCache = ConcurrentHashMap<String, AppleMusicArtistDetail>()
     private val albumDetailMemoryCache = ConcurrentHashMap<String, AppleMusicAlbumDetail>()
+    private val playlistDetailMemoryCache = ConcurrentHashMap<String, AppleMusicPlaylistDetail>()
+    private val curatorDetailMemoryCache = ConcurrentHashMap<String, AppleMusicCuratorDetail>()
+    @Volatile
+    private var homeDiscoveryCache: Pair<Long, AppleHomeDiscoveryBundle>? = null
+
+    suspend fun resolvePlaylistDetail(
+        playlistId: String,
+        preferredStorefront: String? = null,
+        forceRefresh: Boolean = false
+    ): ApplePlaylistDetailBundle? = withContext(Dispatchers.IO) {
+        val cleanedId = playlistId.trim().removePrefix(APPLE_ROUTE_PREFIX)
+        if (cleanedId.isBlank()) return@withContext null
+
+        val detail = if (!forceRefresh) {
+            playlistDetailMemoryCache[cleanedId]
+        } else {
+            null
+        } ?: runCatching {
+            appleMusicScraper.fetchPlaylistDetail(cleanedId, preferredStorefront)
+        }.getOrNull()?.also { fetched ->
+            playlistDetailMemoryCache[cleanedId] = fetched
+        } ?: return@withContext null
+
+        val matcher = buildOwnedLibraryMatcher()
+        val matched = LinkedHashMap<String, Long>()
+        detail.tracks.forEach { track ->
+            matcher.matchTrack(
+                appleTrackId = track.trackId,
+                isrc = track.isrc,
+                title = track.title,
+                artistName = track.artistName
+            )?.let { songId -> matched[track.trackId] = songId }
+        }
+        val localPlaylistId = "$APPLE_PLAYLIST_LOCAL_PREFIX${detail.playlist.playlistId}"
+        val imported = localPlaylistDao?.getPlaylistById(localPlaylistId) != null
+
+        ApplePlaylistDetailBundle(
+            detail = detail,
+            ownedTrackToSongId = matched,
+            isImported = imported,
+            localPlaylistId = localPlaylistId
+        )
+    }
+
+    suspend fun importApplePlaylist(
+        detail: AppleMusicPlaylistDetail
+    ): ApplePlaylistImportResult = withContext(Dispatchers.IO) {
+        val dao = localPlaylistDao
+            ?: throw IllegalStateException("LocalPlaylistDao is unavailable for playlist import")
+        val appleId = detail.playlist.playlistId
+        val localPlaylistId = "$APPLE_PLAYLIST_LOCAL_PREFIX$appleId"
+        val nowMs = System.currentTimeMillis()
+        val existingPlaylist = dao.getPlaylistById(localPlaylistId)
+
+        dao.upsertPlaylist(
+            PlaylistEntity(
+                id = localPlaylistId,
+                name = detail.playlist.name,
+                createdAt = existingPlaylist?.createdAt ?: nowMs,
+                lastModified = nowMs,
+                isQueueGenerated = false,
+                coverImageUri = detail.playlist.artworkUrl(900),
+                source = APPLE_PLAYLIST_SOURCE
+            )
+        )
+
+        val playlistEntity = ApplePlaylistEntity(
+            applePlaylistId = appleId,
+            localPlaylistId = localPlaylistId,
+            name = detail.playlist.name,
+            curatorName = detail.playlist.curatorName ?: detail.curator?.name,
+            curatorId = detail.playlist.curatorId ?: detail.curator?.curatorId,
+            artworkUrlTemplate = detail.playlist.artworkUrlTemplate,
+            description = detail.playlist.descriptionStandard ?: detail.playlist.descriptionShort,
+            storefront = detail.playlist.storefront,
+            lastSyncedAt = nowMs
+        )
+        val trackEntities = detail.tracks.mapIndexed { index, track ->
+            ApplePlaylistTrackEntity(
+                applePlaylistId = appleId,
+                sortOrder = index,
+                appleTrackId = track.trackId,
+                title = track.title,
+                artistName = track.artistName,
+                albumName = track.albumName,
+                albumCatalogId = track.albumCatalogId,
+                composerName = track.composerName,
+                workName = track.workName,
+                movementName = track.movementName,
+                isrc = track.isrc,
+                artworkUrlTemplate = track.artworkUrlTemplate,
+                durationMs = track.durationMs,
+                contentRating = track.contentRating
+            )
+        }
+        appleCatalogDao.replaceApplePlaylistWithTracks(playlistEntity, trackEntities)
+
+        val matcher = buildOwnedLibraryMatcher()
+        val matchedSongIds = trackEntities.mapNotNull { entry ->
+            matcher.matchTrack(
+                appleTrackId = entry.appleTrackId,
+                isrc = entry.isrc,
+                title = entry.title,
+                artistName = entry.artistName
+            )?.toString()
+        }.distinct()
+        dao.replacePlaylistSongs(localPlaylistId, matchedSongIds)
+
+        ApplePlaylistImportResult(
+            localPlaylistId = localPlaylistId,
+            matchedCount = matchedSongIds.size,
+            totalCount = trackEntities.size
+        )
+    }
+
+    suspend fun refreshImportedApplePlaylist(localPlaylistId: String): ApplePlaylistImportResult? =
+        withContext(Dispatchers.IO) {
+            val applePlaylist = appleCatalogDao.getApplePlaylistByLocalId(localPlaylistId) ?: return@withContext null
+            val detail = appleMusicScraper.fetchPlaylistDetail(
+                playlistId = applePlaylist.applePlaylistId,
+                preferredStorefront = applePlaylist.storefront
+            ) ?: return@withContext null
+            playlistDetailMemoryCache[applePlaylist.applePlaylistId] = detail
+            importApplePlaylist(detail)
+        }
+
+    fun observeImportedApplePlaylistTracks(localPlaylistId: String): Flow<List<ApplePlaylistTrackEntity>> =
+        appleCatalogDao.observeApplePlaylistByLocalId(localPlaylistId)
+            .combine(observeOwnedTrackIds()) { pl, _ -> pl }
+            .let { flow ->
+                kotlinx.coroutines.flow.flow {
+                    flow.collect { pl ->
+                        if (pl == null) emit(emptyList())
+                        else emit(appleCatalogDao.getApplePlaylistTracks(pl.applePlaylistId))
+                    }
+                }
+            }
+
+    suspend fun getImportedApplePlaylistMetadata(
+        localPlaylistId: String
+    ): Pair<ApplePlaylistEntity, List<ApplePlaylistTrackEntity>>? = withContext(Dispatchers.IO) {
+        val pl = appleCatalogDao.getApplePlaylistByLocalId(localPlaylistId) ?: return@withContext null
+        val tracks = appleCatalogDao.getApplePlaylistTracks(pl.applePlaylistId)
+        pl to tracks
+    }
+
+    suspend fun resolveCuratorDetail(
+        curatorId: String,
+        preferredStorefront: String? = null
+    ): AppleMusicCuratorDetail? = withContext(Dispatchers.IO) {
+        val cleaned = curatorId.trim().removePrefix(APPLE_ROUTE_PREFIX)
+        if (cleaned.isBlank()) return@withContext null
+        curatorDetailMemoryCache[cleaned] ?: runCatching {
+            appleMusicScraper.fetchCuratorDetail(cleaned, preferredStorefront)
+        }.getOrNull()?.also { curatorDetailMemoryCache[cleaned] = it }
+    }
+
+    suspend fun resolveCharts(
+        genreId: String? = null,
+        limit: Int = 25,
+        preferredStorefront: String? = null
+    ): AppleMusicChartsResult = withContext(Dispatchers.IO) {
+        appleMusicScraper.fetchCharts(
+            genreId = genreId,
+            limit = limit,
+            preferredStorefront = preferredStorefront
+        )
+    }
+
+    suspend fun resolveGenres(
+        preferredStorefront: String? = null
+    ): List<AppleMusicGenre> = withContext(Dispatchers.IO) {
+        appleMusicScraper.fetchGenres(preferredStorefront = preferredStorefront)
+    }
+
+    suspend fun resolveStationDetail(
+        stationId: String,
+        preferredStorefront: String? = null
+    ): AppleMusicStationDetail? = withContext(Dispatchers.IO) {
+        appleMusicScraper.fetchStationDetail(stationId, preferredStorefront)
+    }
+
+    suspend fun getHomeAppleDiscovery(forceRefresh: Boolean = false): AppleHomeDiscoveryBundle? =
+        withContext(Dispatchers.IO) {
+            val nowMs = System.currentTimeMillis()
+            val cached = homeDiscoveryCache
+            val baseBundle = if (!forceRefresh && cached != null && (nowMs - cached.first) < HOME_DISCOVERY_CACHE_MS) {
+                cached.second
+            } else {
+                val charts = runCatching { appleMusicScraper.fetchCharts(genreId = null, limit = 15) }
+                    .getOrNull()
+                    ?: return@withContext cached?.second
+                val classicalCharts = runCatching { appleMusicScraper.fetchCharts(genreId = "5", limit = 10) }
+                    .getOrDefault(AppleMusicChartsResult(storefront = charts.storefront, genreId = "5"))
+                val genres = runCatching { appleMusicScraper.fetchGenres(charts.storefront) }
+                    .getOrDefault(emptyList())
+                val fresh = AppleHomeDiscoveryBundle(
+                    storefront = charts.storefront,
+                    charts = charts,
+                    classicalCharts = classicalCharts,
+                    genres = genres,
+                    ownedTrackToSongId = emptyMap(),
+                    ownedAlbumIds = emptySet()
+                )
+                homeDiscoveryCache = nowMs to fresh
+                fresh
+            }
+
+            val matcher = buildOwnedLibraryMatcher()
+            val allChartsTracks = baseBundle.charts.songs + baseBundle.classicalCharts.songs
+            val ownedMap = LinkedHashMap<String, Long>()
+            allChartsTracks.forEach { t ->
+                matcher.matchTrack(t.trackId, t.isrc, t.title, t.artistName)?.let { ownedMap[t.trackId] = it }
+            }
+            val ownedAlbumIds = runCatching {
+                appleCatalogDao.getCachedTracksWithVariants()
+                    .filter { it.variants.isNotEmpty() }
+                    .mapNotNullTo(HashSet()) { it.track.albumCatalogId }
+            }.getOrDefault(emptySet())
+
+            baseBundle.copy(
+                ownedTrackToSongId = ownedMap,
+                ownedAlbumIds = ownedAlbumIds
+            )
+        }
+
+    suspend fun matchAppleTracksToOwnedSongIds(
+        tracks: Collection<AppleMusicTrackMetadata>
+    ): Map<String, Long> = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext emptyMap()
+        val matcher = buildOwnedLibraryMatcher()
+        buildMap {
+            tracks.forEach { track ->
+                matcher.matchTrack(
+                    appleTrackId = track.trackId,
+                    isrc = track.isrc,
+                    title = track.title,
+                    artistName = track.artistName
+                )?.let { put(track.trackId, it) }
+            }
+        }
+    }
+
+    internal suspend fun reconcileImportedPlaylists() {
+        val dao = localPlaylistDao ?: return
+        val importedPlaylists = runCatching { appleCatalogDao.getAllApplePlaylists() }.getOrDefault(emptyList())
+        if (importedPlaylists.isEmpty()) return
+
+        val matcher = buildOwnedLibraryMatcher()
+        for (pl in importedPlaylists) {
+            val localExists = dao.getPlaylistById(pl.localPlaylistId) != null
+            if (!localExists) {
+                appleCatalogDao.deleteApplePlaylistAndTracks(pl.applePlaylistId)
+                continue
+            }
+            val tracks = appleCatalogDao.getApplePlaylistTracks(pl.applePlaylistId)
+            val matchedSongIds = tracks.mapNotNull { entry ->
+                matcher.matchTrack(
+                    appleTrackId = entry.appleTrackId,
+                    isrc = entry.isrc,
+                    title = entry.title,
+                    artistName = entry.artistName
+                )?.toString()
+            }.distinct()
+            dao.replacePlaylistSongs(pl.localPlaylistId, matchedSongIds)
+        }
+    }
+
+    private class OwnedLibraryMatcher(
+        private val ownedSongIdByTrackId: Map<String, Long>,
+        private val ownedSongIdByIsrc: Map<String, Long>,
+        private val ownedSongIdByTitleArtist: Map<String, Long>
+    ) {
+        fun matchTrack(
+            appleTrackId: String,
+            isrc: String?,
+            title: String,
+            artistName: String
+        ): Long? {
+            ownedSongIdByTrackId[appleTrackId]?.let { return it }
+            isrc?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)?.let { normIsrc ->
+                ownedSongIdByIsrc[normIsrc]?.let { return it }
+            }
+            val normKey = normalizeTitleArtistKey(title, artistName)
+            if (normKey.isNotEmpty()) {
+                ownedSongIdByTitleArtist[normKey]?.let { return it }
+            }
+            return null
+        }
+    }
+
+    private suspend fun buildOwnedLibraryMatcher(): OwnedLibraryMatcher {
+        val cached = runCatching { appleCatalogDao.getCachedTracksWithVariants() }.getOrDefault(emptyList())
+        val allVariants = runCatching { appleCatalogDao.getAllVariants() }.getOrDefault(emptyList())
+
+        val byTrackId = HashMap<String, Long>()
+        allVariants.forEach { v ->
+            byTrackId[v.appleTrackId] = stableNegativeId("tg_song", v.appleTrackId)
+        }
+
+        val byIsrc = HashMap<String, Long>()
+        val byTitleArtist = HashMap<String, Long>()
+        cached.forEach { rel ->
+            if (rel.variants.isEmpty()) return@forEach
+            val songId = stableNegativeId("tg_song", rel.track.trackId)
+            byTrackId[rel.track.trackId] = songId
+            rel.track.isrc?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)?.let { isrc ->
+                byIsrc.putIfAbsent(isrc, songId)
+            }
+            val key = normalizeTitleArtistKey(rel.track.title, rel.track.artistName)
+            if (key.isNotEmpty()) {
+                byTitleArtist.putIfAbsent(key, songId)
+            }
+        }
+        return OwnedLibraryMatcher(byTrackId, byIsrc, byTitleArtist)
+    }
 
     suspend fun searchAppleCatalog(
         query: String,
@@ -1066,6 +1416,7 @@ class AppleCatalogRepository internal constructor(
             crossRefs = crossRefs,
             deletedSongIds = deletedSongIds
         )
+        reconcileImportedPlaylists()
     }
 
     suspend fun markVariantLocalPath(trackId: String, codec: String, localPath: String) {
@@ -1082,10 +1433,28 @@ class AppleCatalogRepository internal constructor(
 
     companion object {
         const val APPLE_ROUTE_PREFIX = "apple:"
+        const val APPLE_PLAYLIST_LOCAL_PREFIX = "apple_pl:"
+        const val APPLE_PLAYLIST_SOURCE = "APPLE_MUSIC"
+        private const val HOME_DISCOVERY_CACHE_MS = 30L * 60L * 1000L
         private const val METADATA_FLUSH_BATCH_SIZE = 50
         private const val MAX_SEARCH_FALLBACK_PER_SYNC = 25
         private const val METADATA_RETRY_STRATEGY_VERSION = 3L
         private const val UNRESOLVED_RETRY_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+
+        internal fun normalizeTitleArtistKey(title: String, artistName: String): String {
+            val cleanTitle = title.lowercase(Locale.ROOT)
+                .replace(Regex("""\((?:remaster|deluxe|live|from\s|feat|with\s|bonus)[^)]*\)"""), " ")
+                .replace(Regex("""[^a-z0-9]+"""), " ")
+                .trim()
+            if (cleanTitle.isEmpty()) return ""
+            val primaryArtist = artistName.lowercase(Locale.ROOT)
+                .split(Regex("""[,&]|feat\.?|ft\.?|and\b"""), limit = 2)
+                .firstOrNull()
+                ?.replace(Regex("""[^a-z0-9]+"""), "")
+                ?.trim()
+                .orEmpty()
+            return "$cleanTitle|$primaryArtist"
+        }
 
         internal data class FileNameSearchHint(
             val query: String,
