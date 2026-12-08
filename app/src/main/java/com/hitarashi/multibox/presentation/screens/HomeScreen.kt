@@ -95,7 +95,13 @@ import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.presentation.components.AlbumArtCollage
 import com.hitarashi.multibox.presentation.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.presentation.components.DailyMixSection
+import com.hitarashi.multibox.presentation.components.HomeAppleAlbumsCarouselSection
+import com.hitarashi.multibox.presentation.components.HomeAppleDiscoveryLoadingStrip
+import com.hitarashi.multibox.presentation.components.HomeApplePlaylistsCarouselSection
+import com.hitarashi.multibox.presentation.components.HomeDiscoveryQuickLinksRow
+import com.hitarashi.multibox.presentation.components.HomeOfflineReadySection
 import com.hitarashi.multibox.presentation.components.HomeOptionsBottomSheet
+import com.hitarashi.multibox.presentation.components.HomeTopArtistsSection
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.MultiboxSpaceTopBar
 import com.hitarashi.multibox.presentation.components.RecentlyAddedSection
@@ -112,6 +118,7 @@ import com.hitarashi.multibox.presentation.model.withoutSong
 import com.hitarashi.multibox.presentation.components.subcomps.PlayingEqIcon
 import com.hitarashi.multibox.presentation.navigation.Screen
 import com.hitarashi.multibox.presentation.recap.RecapHomeCard
+import com.hitarashi.multibox.presentation.viewmodel.HomeDiscoveryViewModel
 import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
 import com.hitarashi.multibox.presentation.viewmodel.RecapEntryViewModel
 import com.hitarashi.multibox.presentation.viewmodel.SettingsViewModel
@@ -152,9 +159,11 @@ fun HomeScreen(
     paddingValuesParent: PaddingValues,
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
+    homeDiscoveryViewModel: HomeDiscoveryViewModel = hiltViewModel(),
     onSwitchExperience: (AppExperience) -> Unit
 ) {
     val context = LocalContext.current
+    val discoveryState by homeDiscoveryViewModel.uiState.collectAsStateWithLifecycle()
     val isBenchmarkMode = remember {
         (context as? android.app.Activity)?.intent?.getBooleanExtra("is_benchmark", false) ?: false
     }
@@ -391,6 +400,7 @@ fun HomeScreen(
                     homePlaceholderRefreshGeneration++
                     settingsViewModel.refreshLibrary()
                     playerViewModel.forceUpdateDailyMix()
+                    homeDiscoveryViewModel.refreshAppleDiscovery(forceRefresh = true)
                 },
                 respectStatusBarInset = true,
                 modifier = Modifier.fillMaxSize()
@@ -411,6 +421,26 @@ fun HomeScreen(
                     TelegramBackfillStatusBanner(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                }
+                if (!discoveryState.offlineModeEnabled) {
+                    item(
+                        key = "home_discovery_quick_links",
+                        contentType = "home_discovery_quick_links"
+                    ) {
+                        HomeDiscoveryQuickLinksRow(
+                            onOpenCharts = {
+                                navController.navigateSafely(Screen.AppleCharts.createRoute())
+                            },
+                            onOpenClassical = {
+                                navController.navigateSafely(
+                                    Screen.AppleCharts.createRoute(genreId = "5", classical = true)
+                                )
+                            },
+                            onOpenLibrary = {
+                                navController.navigateSafely(Screen.Library.route)
+                            }
+                        )
+                    }
                 }
                 if (yourMixSongs.isEmpty()) {
                     item(
@@ -758,6 +788,139 @@ fun HomeScreen(
                                 currentSongId = currentSong?.id,
                                 contentPadding = PaddingValues(start = 16.dp, end = 24.dp)
                             )
+                        }
+                    }
+
+                    if (discoveryState.offlineReadySongs.isNotEmpty()) {
+                        item(
+                            key = "home_offline_ready_section",
+                            contentType = "home_offline_ready_section"
+                        ) {
+                            val offlineSongs = remember(discoveryState.offlineReadySongs) {
+                                discoveryState.offlineReadySongs.toImmutableList()
+                            }
+                            HomeOfflineReadySection(
+                                songs = discoveryState.offlineReadySongs,
+                                currentSongId = currentSong?.id,
+                                onSongClick = { song ->
+                                    playerViewModel.showAndPlaySong(
+                                        song = song,
+                                        contextSongs = discoveryState.offlineReadySongs,
+                                        queueName = "Offline Ready"
+                                    )
+                                },
+                                onSongLongClick = { song ->
+                                    songForOptions = HomeSongOptions(
+                                        song = song,
+                                        queueSongs = offlineSongs,
+                                        queueName = "Offline Ready"
+                                    )
+                                },
+                                onPlayAllClick = {
+                                    discoveryState.offlineReadySongs.firstOrNull()?.let { firstSong ->
+                                        playerViewModel.showAndPlaySong(
+                                            song = firstSong,
+                                            contextSongs = discoveryState.offlineReadySongs,
+                                            queueName = "Offline Ready"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (discoveryState.topArtists.isNotEmpty()) {
+                        item(
+                            key = "home_top_artists_section",
+                            contentType = "home_top_artists_section"
+                        ) {
+                            HomeTopArtistsSection(
+                                artists = discoveryState.topArtists,
+                                onArtistClick = { artist ->
+                                    navController.navigateSafely(Screen.ArtistDetail.createRoute(artist.id))
+                                },
+                                onShowAllClick = {
+                                    navController.navigateSafely(Screen.Library.route)
+                                }
+                            )
+                        }
+                    }
+
+                    if (!discoveryState.offlineModeEnabled) {
+                        if (discoveryState.isLoadingAppleDiscovery && discoveryState.chartAlbums.isEmpty()) {
+                            item(
+                                key = "home_apple_discovery_loading",
+                                contentType = "home_apple_discovery_loading"
+                            ) {
+                                HomeAppleDiscoveryLoadingStrip()
+                            }
+                        }
+                        if (discoveryState.chartAlbums.isNotEmpty()) {
+                            item(
+                                key = "home_apple_chart_albums",
+                                contentType = "home_apple_chart_albums"
+                            ) {
+                                HomeAppleAlbumsCarouselSection(
+                                    title = "Apple Music Top Charts",
+                                    subtitle = "Trending albums right now",
+                                    albums = discoveryState.chartAlbums,
+                                    ownedAlbumIds = discoveryState.ownedAlbumIds,
+                                    onAlbumClick = { album ->
+                                        navController.navigateSafely(
+                                            Screen.AlbumDetail.createAppleRoute(album.albumId)
+                                        )
+                                    },
+                                    onShowAllClick = {
+                                        navController.navigateSafely(Screen.AppleCharts.createRoute())
+                                    }
+                                )
+                            }
+                        }
+                        if (discoveryState.chartPlaylists.isNotEmpty()) {
+                            item(
+                                key = "home_apple_chart_playlists",
+                                contentType = "home_apple_chart_playlists"
+                            ) {
+                                HomeApplePlaylistsCarouselSection(
+                                    title = "Featured Apple Playlists",
+                                    subtitle = "Import any playlist into MultiBox",
+                                    playlists = discoveryState.chartPlaylists,
+                                    onPlaylistClick = { playlist ->
+                                        navController.navigateSafely(
+                                            Screen.ApplePlaylistDetail.createRoute(
+                                                playlistId = playlist.playlistId,
+                                                storefront = playlist.storefront
+                                            )
+                                        )
+                                    },
+                                    onShowAllClick = {
+                                        navController.navigateSafely(Screen.AppleCharts.createRoute())
+                                    }
+                                )
+                            }
+                        }
+                        if (discoveryState.classicalAlbums.isNotEmpty()) {
+                            item(
+                                key = "home_classical_spotlight",
+                                contentType = "home_classical_spotlight"
+                            ) {
+                                HomeAppleAlbumsCarouselSection(
+                                    title = "Classical Spotlight",
+                                    subtitle = "Works, movements & recordings",
+                                    albums = discoveryState.classicalAlbums,
+                                    ownedAlbumIds = discoveryState.ownedAlbumIds,
+                                    onAlbumClick = { album ->
+                                        navController.navigateSafely(
+                                            Screen.AlbumDetail.createAppleRoute(album.albumId)
+                                        )
+                                    },
+                                    onShowAllClick = {
+                                        navController.navigateSafely(
+                                            Screen.AppleCharts.createRoute(genreId = "5", classical = true)
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
 

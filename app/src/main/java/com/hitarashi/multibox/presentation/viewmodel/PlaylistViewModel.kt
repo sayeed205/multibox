@@ -6,6 +6,10 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hitarashi.multibox.data.DailyMixManager
+import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
+import com.hitarashi.multibox.data.database.ApplePlaylistEntity
+import com.hitarashi.multibox.data.database.ApplePlaylistTrackEntity
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.data.model.Playlist
 import com.hitarashi.multibox.data.model.SmartPlaylistRule
 import com.hitarashi.multibox.data.model.Song
@@ -52,6 +56,9 @@ data class PlaylistUiState(
     val playlists: ImmutableList<Playlist> = persistentListOf(),
     val currentPlaylistSongs: List<Song> = emptyList(),
     val currentPlaylistDetails: Playlist? = null,
+    val importedApplePlaylistMeta: ApplePlaylistEntity? = null,
+    val pendingApplePlaylistTracks: List<ApplePlaylistTrackEntity> = emptyList(),
+    val isSyncingApplePlaylist: Boolean = false,
     val isLoading: Boolean = false,
     val playlistNotFound: Boolean = false,
 
@@ -71,6 +78,7 @@ sealed class PlaylistSongsOrderMode {
 class PlaylistViewModel @Inject constructor(
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val musicRepository: MusicRepository,
+    private val appleCatalogRepository: AppleCatalogRepository,
     private val dailyMixManager: DailyMixManager,
     private val m3uManager: M3uManager,
     @ApplicationContext private val context: Context
@@ -151,7 +159,9 @@ class PlaylistViewModel @Inject constructor(
                     isLoading = true,
                     playlistNotFound = false,
                     currentPlaylistDetails = if (shouldKeepExisting) it.currentPlaylistDetails else null,
-                    currentPlaylistSongs = if (shouldKeepExisting) it.currentPlaylistSongs else emptyList()
+                    currentPlaylistSongs = if (shouldKeepExisting) it.currentPlaylistSongs else emptyList(),
+                    importedApplePlaylistMeta = if (shouldKeepExisting) it.importedApplePlaylistMeta else null,
+                    pendingApplePlaylistTracks = if (shouldKeepExisting) it.pendingApplePlaylistTracks else emptyList()
                 )
             }
             try {
@@ -219,10 +229,41 @@ class PlaylistViewModel @Inject constructor(
                             PlaylistSongsOrderMode.Manual -> songsList
                         }
 
+                        val importedBundle = withContext(Dispatchers.IO) {
+                            val isApplePlaylist = playlistId.startsWith(AppleCatalogRepository.APPLE_PLAYLIST_LOCAL_PREFIX) ||
+                                playlistForDisplay.source.equals(AppleCatalogRepository.APPLE_PLAYLIST_SOURCE, ignoreCase = true)
+                            if (!isApplePlaylist) {
+                                null
+                            } else {
+                                appleCatalogRepository.getImportedApplePlaylistMetadata(playlistId)?.let { (meta, entries) ->
+                                    val probeMeta = entries.map { entry ->
+                                        AppleMusicTrackMetadata(
+                                            trackId = entry.appleTrackId,
+                                            title = entry.title,
+                                            artistName = entry.artistName,
+                                            albumName = entry.albumName,
+                                            composerName = entry.composerName,
+                                            workName = entry.workName,
+                                            movementName = entry.movementName,
+                                            durationMs = entry.durationMs,
+                                            isrc = entry.isrc,
+                                            artworkUrlTemplate = entry.artworkUrlTemplate,
+                                            albumCatalogId = entry.albumCatalogId
+                                        )
+                                    }
+                                    val matchedIds = appleCatalogRepository.matchAppleTracksToOwnedSongIds(probeMeta).keys
+                                    val pending = entries.filterNot { it.appleTrackId in matchedIds }
+                                    meta to pending
+                                }
+                            }
+                        }
+
                         _uiState.update {
                             it.copy(
                                 currentPlaylistDetails = playlistForDisplay,
                                 currentPlaylistSongs = orderedSongs,
+                                importedApplePlaylistMeta = importedBundle?.first,
+                                pendingApplePlaylistTracks = importedBundle?.second ?: emptyList(),
                                 currentPlaylistSongsSortOption = (orderMode as? PlaylistSongsOrderMode.Sorted)?.option
                                     ?: it.currentPlaylistSongsSortOption,
                                 playlistSongsOrderMode = orderMode,
@@ -253,6 +294,31 @@ class PlaylistViewModel @Inject constructor(
                         currentPlaylistSongs = emptyList()
                     )
                 }
+            }
+        }
+    }
+
+    fun syncImportedApplePlaylist(playlistId: String) {
+        if (_uiState.value.isSyncingApplePlaylist) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingApplePlaylist = true) }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    appleCatalogRepository.refreshImportedApplePlaylist(playlistId)
+                }
+                if (result != null) {
+                    val pending = (result.totalCount - result.matchedCount).coerceAtLeast(0)
+                    Toast.makeText(
+                        context,
+                        "Synced ${result.matchedCount}/${result.totalCount} tracks ($pending pending)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(context, "Unable to sync playlist with Apple Music right now", Toast.LENGTH_SHORT).show()
+                }
+                loadPlaylistDetails(playlistId)
+            } finally {
+                _uiState.update { it.copy(isSyncingApplePlaylist = false) }
             }
         }
     }

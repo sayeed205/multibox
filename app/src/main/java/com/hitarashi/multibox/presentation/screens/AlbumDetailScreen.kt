@@ -7,7 +7,9 @@ import com.hitarashi.multibox.ui.theme.withInterfaceFont
 import com.hitarashi.multibox.presentation.components.rememberSwipeToQueue
 import com.hitarashi.multibox.presentation.navigation.navigateSafely
 import com.hitarashi.multibox.presentation.navigation.navigateSafelyReplacing
+import com.hitarashi.multibox.presentation.components.ClassicalWorkSectionHeader
 import com.hitarashi.multibox.presentation.components.DetailHeroArtistChip
+import com.hitarashi.multibox.presentation.components.formatMovementTitle
 import com.hitarashi.multibox.presentation.components.DetailHeroFloatingLayer
 import com.hitarashi.multibox.presentation.components.DetailHeroPinnedActionsHeight
 import com.hitarashi.multibox.presentation.components.DetailSongsSummary
@@ -652,51 +654,95 @@ fun AlbumDetailScreen(
                                     )
                                 }
                             }
-                            itemsIndexed(
-                                items = discEntries,
-                                key = { _, entry -> "album_song_${entry.key}" },
-                                contentType = { _, entry -> if (entry.ownedSong != null) "album_song" else "album_unowned_song" }
-                            ) { index, entry ->
-                                val ownedSong = entry.ownedSong
-                                val itemShape = if (entry.isHighlighted) {
-                                    RoundedCornerShape(22.dp)
-                                } else {
-                                    getSegmentedItemShape(index, discEntries.size)
-                                }
-                                if (ownedSong != null) {
-                                    val highlightModifier = if (entry.isHighlighted) {
-                                        Modifier
-                                            .padding(end = scrollbarInset)
-                                            .border(
-                                                width = 2.dp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                shape = itemShape
-                                            )
-                                    } else {
-                                        Modifier.padding(end = scrollbarInset)
+                            val workGroups = groupAlbumDiscByWork(discEntries)
+                            workGroups.forEachIndexed { groupIdx, group ->
+                                val workName = group.workName
+                                if (workName != null) {
+                                    val workOwnedSongs = group.entries.mapNotNull { it.ownedSong }
+                                    item(key = "work_header_${discNumber}_$groupIdx") {
+                                        ClassicalWorkSectionHeader(
+                                            workName = workName,
+                                            composerName = group.composerName,
+                                            movementCount = group.movementCount ?: group.entries.size,
+                                            onPlayWork = workOwnedSongs.takeIf { it.isNotEmpty() }?.let { playable ->
+                                                { playerViewModel.showAndPlaySong(playable.first(), playable) }
+                                            },
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp, end = scrollbarInset)
+                                        )
                                     }
-                                    LibraryPlaybackAwareSongItem(
-                                        modifier = highlightModifier,
-                                        song = ownedSong,
-                                        playerViewModel = playerViewModel,
-                                        customShape = itemShape,
-                                        showAlbumArt = false,
-                                        onSwipeToQueue = swipeToQueue?.let { { it(ownedSong) } },
-                                        onMoreOptionsClick = {
-                                            playerViewModel.selectSongForInfo(ownedSong)
-                                            showSongInfoBottomSheet = true
-                                        },
-                                        onClick = { playerViewModel.showAndPlaySong(ownedSong, songs) }
-                                    )
-                                } else {
-                                    AppleUnownedAlbumTrackRow(
-                                        entry = entry,
-                                        shape = itemShape,
-                                        onClick = {
-                                            playerViewModel.sendToast("\"${entry.title}\" is not in your library yet")
-                                        },
-                                        modifier = Modifier.padding(end = scrollbarInset)
-                                    )
+                                }
+                                itemsIndexed(
+                                    items = group.entries,
+                                    key = { _, entry -> "album_song_${entry.key}" },
+                                    contentType = { _, entry -> if (entry.ownedSong != null) "album_song" else "album_unowned_song" }
+                                ) { index, entry ->
+                                    val ownedSong = entry.ownedSong
+                                    val itemShape = if (entry.isHighlighted) {
+                                        RoundedCornerShape(22.dp)
+                                    } else {
+                                        getSegmentedItemShape(index, group.entries.size)
+                                    }
+                                    if (ownedSong != null) {
+                                        val highlightModifier = if (entry.isHighlighted) {
+                                            Modifier
+                                                .padding(end = scrollbarInset)
+                                                .border(
+                                                    width = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    shape = itemShape
+                                                )
+                                        } else {
+                                            Modifier.padding(end = scrollbarInset)
+                                        }
+                                        val movementSong = remember(ownedSong, entry.movementName, entry.movementNumber) {
+                                            if (!entry.movementName.isNullOrBlank()) {
+                                                ownedSong.copy(
+                                                    title = formatMovementTitle(
+                                                        fallbackTitle = ownedSong.title,
+                                                        movementName = entry.movementName,
+                                                        movementNumber = entry.movementNumber
+                                                    )
+                                                )
+                                            } else {
+                                                ownedSong
+                                            }
+                                        }
+                                        LibraryPlaybackAwareSongItem(
+                                            modifier = highlightModifier,
+                                            song = movementSong,
+                                            playerViewModel = playerViewModel,
+                                            customShape = itemShape,
+                                            showAlbumArt = false,
+                                            onSwipeToQueue = swipeToQueue?.let { { it(ownedSong) } },
+                                            onMoreOptionsClick = {
+                                                playerViewModel.selectSongForInfo(ownedSong)
+                                                showSongInfoBottomSheet = true
+                                            },
+                                            onClick = { playerViewModel.showAndPlaySong(ownedSong, songs) }
+                                        )
+                                    } else {
+                                        val displayEntry = remember(entry) {
+                                            if (!entry.movementName.isNullOrBlank()) {
+                                                entry.copy(
+                                                    title = formatMovementTitle(
+                                                        fallbackTitle = entry.title,
+                                                        movementName = entry.movementName,
+                                                        movementNumber = entry.movementNumber
+                                                    )
+                                                )
+                                            } else {
+                                                entry
+                                            }
+                                        }
+                                        AppleUnownedAlbumTrackRow(
+                                            entry = displayEntry,
+                                            shape = itemShape,
+                                            onClick = {
+                                                playerViewModel.sendToast("\"${entry.title}\" is not in your library yet")
+                                            },
+                                            modifier = Modifier.padding(end = scrollbarInset)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1626,4 +1672,47 @@ private fun AlbumColophonFooter(
             )
         }
     }
+}
+
+private data class AlbumWorkGroup(
+    val workName: String?,
+    val composerName: String?,
+    val movementCount: Int?,
+    val entries: List<AlbumTrackEntry>
+)
+
+private fun groupAlbumDiscByWork(entries: List<AlbumTrackEntry>): List<AlbumWorkGroup> {
+    if (entries.isEmpty()) return emptyList()
+    val groups = mutableListOf<AlbumWorkGroup>()
+    var currentWork: String? = null
+    var currentComposer: String? = null
+    var currentCount: Int? = null
+    val bucket = mutableListOf<AlbumTrackEntry>()
+
+    fun flush() {
+        if (bucket.isNotEmpty()) {
+            groups += AlbumWorkGroup(
+                workName = currentWork,
+                composerName = currentComposer,
+                movementCount = currentCount,
+                entries = bucket.toList()
+            )
+            bucket.clear()
+        }
+    }
+
+    entries.forEach { entry ->
+        val normalizedWork = entry.workName?.trim()?.takeIf { it.isNotEmpty() }
+        if (bucket.isNotEmpty() && normalizedWork != currentWork) {
+            flush()
+        }
+        if (bucket.isEmpty()) {
+            currentWork = normalizedWork
+            currentComposer = entry.composerName
+            currentCount = entry.movementCount
+        }
+        bucket += entry
+    }
+    flush()
+    return groups
 }

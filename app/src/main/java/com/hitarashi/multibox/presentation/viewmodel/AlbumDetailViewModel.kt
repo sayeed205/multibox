@@ -43,7 +43,12 @@ data class AlbumTrackEntry(
     val audioTraits: List<String> = emptyList(),
     val ownedSong: Song? = null,
     val isHighlighted: Boolean = false,
-    val downloadState: TelegramDownloadState? = null
+    val downloadState: TelegramDownloadState? = null,
+    val workName: String? = null,
+    val movementName: String? = null,
+    val movementNumber: Int? = null,
+    val movementCount: Int? = null,
+    val composerName: String? = null
 ) {
     val isOwned: Boolean get() = ownedSong != null
 }
@@ -299,7 +304,12 @@ class AlbumDetailViewModel @Inject constructor(
                 audioTraits = meta.audioTraits,
                 ownedSong = ownedSong,
                 isHighlighted = meta.trackId == highlightTrackId,
-                downloadState = activeDownloadStateForTrack(meta.trackId, downloadStates)
+                downloadState = activeDownloadStateForTrack(meta.trackId, downloadStates),
+                workName = meta.workName,
+                movementName = meta.movementName,
+                movementNumber = meta.movementNumber,
+                movementCount = meta.movementCount,
+                composerName = meta.composerName
             )
         }
 

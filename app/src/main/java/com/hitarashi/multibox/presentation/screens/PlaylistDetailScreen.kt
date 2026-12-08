@@ -52,10 +52,13 @@ import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,12 +72,16 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.TwoRowsTopAppBar
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
@@ -105,11 +112,13 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,12 +131,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import coil.size.Size
 import com.hitarashi.multibox.R
+import com.hitarashi.multibox.data.database.ApplePlaylistTrackEntity
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.presentation.components.AutoScrollingText
 import com.hitarashi.multibox.presentation.components.DetailSongSelectionControls
 import com.hitarashi.multibox.presentation.components.DetailSongSelectionControlsHeight
 import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
 import com.hitarashi.multibox.presentation.components.OfflineModeFilterBanner
+import com.hitarashi.multibox.presentation.components.formatMovementTitle
 import com.hitarashi.multibox.presentation.components.PlaylistBottomSheet
 import com.hitarashi.multibox.presentation.components.PlaylistCover
 import com.hitarashi.multibox.presentation.components.PlayerSheetAwareBackHandler
@@ -152,6 +163,7 @@ import com.hitarashi.multibox.presentation.utils.getSegmentedItemShape
 import com.hitarashi.multibox.presentation.utils.performAppCompatHapticFeedback
 import com.hitarashi.multibox.ui.theme.RoundedSans
 import com.hitarashi.multibox.presentation.viewmodel.PlaylistSongsOrderMode
+import com.hitarashi.multibox.utils.formatDuration
 import com.hitarashi.multibox.utils.formatSongCount
 import com.hitarashi.multibox.utils.formatTotalDuration
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -790,7 +802,21 @@ fun PlaylistDetailScreen(
                     )
                 }
 
-                if (localReorderableSongs.isEmpty()) {
+                uiState.importedApplePlaylistMeta?.let { appleMeta ->
+                    AppleImportedPlaylistSyncBanner(
+                        curatorName = appleMeta.curatorName,
+                        matchedCount = localReorderableSongs.size,
+                        pendingCount = uiState.pendingApplePlaylistTracks.size,
+                        isSyncing = uiState.isSyncingApplePlaylist,
+                        onSyncClick = {
+                            currentPlaylist?.id?.let { playlistViewModel.syncImportedApplePlaylist(it) }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
+
+                val hasPendingAppleTracks = !offlineModeEnabled && uiState.pendingApplePlaylistTracks.isNotEmpty()
+                if (localReorderableSongs.isEmpty() && !hasPendingAppleTracks) {
                     Box(Modifier
                         .fillMaxSize()
                         .weight(1f), Alignment.Center) {
@@ -946,6 +972,56 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             }
+                            if (hasPendingAppleTracks) {
+                                item(key = "pending_apple_header") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Waiting for Telegram (${uiState.pendingApplePlaylistTracks.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Saved in MultiBox — becomes playable automatically once uploaded",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                val pendingTracks = uiState.pendingApplePlaylistTracks
+                                items(
+                                    count = pendingTracks.size,
+                                    key = { idx -> "pending_apple_${pendingTracks[idx].appleTrackId}_${pendingTracks[idx].sortOrder}" },
+                                    contentType = { "pending_apple_track" }
+                                ) { idx ->
+                                    val pending = pendingTracks[idx]
+                                    ApplePlaylistPendingTrackRow(
+                                        track = pending,
+                                        index = idx,
+                                        totalCount = pendingTracks.size,
+                                        onClick = {
+                                            val albumId = pending.albumCatalogId
+                                            if (!albumId.isNullOrBlank()) {
+                                                navController.navigateSafely(
+                                                    Screen.AlbumDetail.createAppleRoute(albumId, pending.appleTrackId)
+                                                )
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    "\"${pending.title}\" is saved & waiting for Telegram upload",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
+                                }
+                            }
                         }
 
                         ExpressiveScrollBar(
@@ -1026,7 +1102,10 @@ fun PlaylistDetailScreen(
                 val hasDownloadablePlaylistTracks = remember(songsInPlaylist) {
                     songsInPlaylist.any { it.isTelegramTrack && !it.isOfflineDownloaded }
                 }
-                val optionCount = if (hasDownloadablePlaylistTracks) 5 else 4
+                val isImportedApplePlaylist = uiState.importedApplePlaylistMeta != null
+                val optionCount = 4 +
+                    (if (hasDownloadablePlaylistTracks) 1 else 0) +
+                    (if (isImportedApplePlaylist) 1 else 0)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1034,6 +1113,17 @@ fun PlaylistDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     var itemIdx = 0
+                    if (isImportedApplePlaylist && currentPlaylist != null) {
+                        PlaylistActionItem(
+                            icon = rememberVectorPainter(Icons.Rounded.Sync),
+                            label = "Sync with Apple Music",
+                            shape = getSegmentedItemShape(itemIdx++, optionCount),
+                            onClick = {
+                                showPlaylistOptionsSheet = false
+                                playlistViewModel.syncImportedApplePlaylist(currentPlaylist.id)
+                            }
+                        )
+                    }
                     if (hasDownloadablePlaylistTracks) {
                         PlaylistActionItem(
                             icon = rememberVectorPainter(Icons.Rounded.DownloadForOffline),
@@ -1381,5 +1471,165 @@ fun RenamePlaylistDialog(currentName: String, onDismiss: () -> Unit, onRename: (
             ) { Text(renameAction, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppleImportedPlaylistSyncBanner(
+    curatorName: String?,
+    matchedCount: Int,
+    pendingCount: Int,
+    isSyncing: Boolean,
+    onSyncClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = buildString {
+                            append("Apple Music Import")
+                            if (!curatorName.isNullOrBlank()) append(" · $curatorName")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$matchedCount ready · $pendingCount waiting for Telegram",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onSyncClick,
+                    enabled = !isSyncing,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(if (isSyncing) "Syncing…" else "Sync")
+                }
+            }
+            if (isSyncing) {
+                Spacer(Modifier.height(8.dp))
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ApplePlaylistPendingTrackRow(
+    track: ApplePlaylistTrackEntity,
+    index: Int,
+    totalCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = totalCount),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        modifier = modifier,
+        leadingContent = {
+            val artUrl = track.artworkUrlTemplate
+                ?.replace("{w}", "200")
+                ?.replace("{h}", "200")
+            if (!artUrl.isNullOrBlank()) {
+                SmartImage(
+                    model = artUrl,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        supportingContent = {
+            val meta = listOfNotNull(
+                track.artistName.takeIf { it.isNotBlank() },
+                track.durationMs.takeIf { it > 0L }?.let { formatDuration(it) }
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        trailingContent = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "Pending",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        content = {
+            Text(
+                text = formatMovementTitle(
+                    fallbackTitle = track.title,
+                    movementName = track.movementName,
+                    movementNumber = null
+                ),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     )
 }
