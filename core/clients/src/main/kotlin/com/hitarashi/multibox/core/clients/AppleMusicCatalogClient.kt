@@ -3,6 +3,11 @@ package com.hitarashi.multibox.core.clients
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicCatalogSearchResults
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicChartsResult
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicCuratorDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicGenre
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistDetail
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicStationDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 
 interface AppleMusicDeveloperTokenStore {
@@ -40,4 +45,29 @@ interface AppleMusicCatalogClient {
         artistId: String,
         preferredStorefront: String? = null
     ): AppleMusicArtistDetail? = null
+
+    suspend fun fetchPlaylistDetail(
+        playlistId: String,
+        preferredStorefront: String? = null
+    ): AppleMusicPlaylistDetail? = null
+
+    suspend fun fetchCuratorDetail(
+        curatorId: String,
+        preferredStorefront: String? = null
+    ): AppleMusicCuratorDetail? = null
+
+    suspend fun fetchCharts(
+        genreId: String? = null,
+        limit: Int = 20,
+        preferredStorefront: String? = null
+    ): AppleMusicChartsResult = AppleMusicChartsResult()
+
+    suspend fun fetchGenres(
+        preferredStorefront: String? = null
+    ): List<AppleMusicGenre> = emptyList()
+
+    suspend fun fetchStationDetail(
+        stationId: String,
+        preferredStorefront: String? = null
+    ): AppleMusicStationDetail? = null
 }

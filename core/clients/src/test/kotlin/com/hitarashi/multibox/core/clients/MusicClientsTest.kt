@@ -480,5 +480,157 @@ class MusicClientsTest {
         ).isNull()
     }
 
+    @Test
+    fun appleMusic_parsesPlaylistDetailClassicalMovementsCuratorChartsAndStation() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val playlistPage1 = """
+            {
+              "data": [{
+                "id": "pl.classical-1",
+                "type": "playlists",
+                "attributes": {
+                  "name": "Symphony Essentials",
+                  "curatorName": "Apple Music Classical",
+                  "editorialNotes": { "short": "Masterworks", "standard": "Full symphonic notes" },
+                  "artwork": { "url": "https://art/{w}x{h}bb.{f}" }
+                },
+                "relationships": {
+                  "curator": {
+                    "data": [{
+                      "id": "976439526",
+                      "type": "apple-curators",
+                      "attributes": { "name": "Apple Music Classical" }
+                    }]
+                  },
+                  "tracks": {
+                    "next": "/v1/catalog/us/playlists/pl.classical-1/tracks?offset=1",
+                    "data": [{
+                      "id": "3001",
+                      "type": "songs",
+                      "attributes": {
+                        "name": "Symphony No. 5 in C Minor: I. Allegro con brio",
+                        "artistName": "Berliner Philharmoniker",
+                        "albumName": "Beethoven: Symphonies",
+                        "composerName": "Ludwig van Beethoven",
+                        "workName": "Symphony No. 5 in C Minor, Op. 67",
+                        "movementName": "Allegro con brio",
+                        "movementNumber": 1,
+                        "movementCount": 4,
+                        "durationInMillis": 430000
+                      }
+                    }]
+                  }
+                }
+              }]
+            }
+        """.trimIndent()
+        val playlistPage2 = """
+            {
+              "data": [{
+                "id": "3002",
+                "type": "songs",
+                "attributes": {
+                  "name": "Symphony No. 5 in C Minor: II. Andante con moto",
+                  "artistName": "Berliner Philharmoniker",
+                  "albumName": "Beethoven: Symphonies",
+                  "composerName": "Ludwig van Beethoven",
+                  "workName": "Symphony No. 5 in C Minor, Op. 67",
+                  "movementName": "Andante con moto",
+                  "movementNumber": 2,
+                  "movementCount": 4,
+                  "durationInMillis": 580000
+                }
+              }]
+            }
+        """.trimIndent()
+        val curatorPayload = """
+            {
+              "data": [{
+                "id": "976439526",
+                "type": "apple-curators",
+                "attributes": {
+                  "name": "Apple Music Classical",
+                  "editorialNotes": { "short": "Classical curation" }
+                },
+                "relationships": {
+                  "playlists": {
+                    "data": [{
+                      "id": "pl.classical-1",
+                      "type": "playlists",
+                      "attributes": { "name": "Symphony Essentials", "curatorName": "Apple Music Classical" }
+                    }]
+                  }
+                }
+              }]
+            }
+        """.trimIndent()
+        val stationPayload = """
+            {
+              "data": [{
+                "id": "ra.978194965",
+                "type": "stations",
+                "attributes": {
+                  "name": "Apple Music 1",
+                  "isLive": true,
+                  "requiresSubscription": false,
+                  "editorialNotes": { "short": "Global flagship radio" }
+                }
+              }]
+            }
+        """.trimIndent()
+        val classicalFallbackSearchPayload = """
+            {
+              "results": {
+                "albums": {
+                  "data": [{
+                    "id": "555",
+                    "type": "albums",
+                    "attributes": { "name": "Goldberg Variations", "artistName": "Glenn Gould", "trackCount": 32 }
+                  }]
+                },
+                "playlists": { "data": [] },
+                "songs": { "data": [] }
+              }
+            }
+        """.trimIndent()
+
+        val client = simpleClient { req ->
+            val url = req.url.toString()
+            when {
+                url.contains("/playlists/pl.classical-1/tracks?offset=1") -> 200 to playlistPage2
+                url.contains("/playlists/pl.classical-1") -> 200 to playlistPage1
+                url.contains("/apple-curators/976439526") -> 200 to curatorPayload
+                url.contains("/stations/ra.978194965") -> 200 to stationPayload
+                url.contains("/charts") -> 200 to """{"results":{}}"""
+                url.contains("/search?") -> 200 to classicalFallbackSearchPayload
+                else -> 404 to "{}"
+            }
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "us" })
+        val pl = adapter.fetchPlaylistDetail("pl.classical-1", "us")!!
+        assertThat(pl.playlist.name).isEqualTo("Symphony Essentials")
+        assertThat(pl.curator?.curatorId).isEqualTo("976439526")
+        assertThat(pl.tracks).hasSize(2)
+        assertThat(pl.tracks[0].isClassicalWork).isTrue()
+        assertThat(pl.tracks[0].workName).isEqualTo("Symphony No. 5 in C Minor, Op. 67")
+        assertThat(pl.tracks[1].movementNumber).isEqualTo(2)
+
+        val curator = adapter.fetchCuratorDetail("976439526", "us")!!
+        assertThat(curator.curator.name).isEqualTo("Apple Music Classical")
+        assertThat(curator.playlists.map { it.playlistId }).containsExactly("pl.classical-1")
+
+        val classicalCharts = adapter.fetchCharts(genreId = "5", limit = 10)
+        assertThat(classicalCharts.albums.map { it.title }).contains("Goldberg Variations")
+
+        val station = adapter.fetchStationDetail("ra.978194965", "us")!!
+        assertThat(station.name).isEqualTo("Apple Music 1")
+        assertThat(station.isLive).isTrue()
+    }
+
     // endregion
 }

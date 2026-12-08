@@ -85,12 +85,350 @@ data class AppleMusicAlbumSummary(
     fun artworkUrl(sizePx: Int = 1200): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
 }
 
+data class AppleMusicCuratorSummary(
+    val curatorId: String,
+    val name: String,
+    val isAppleCurator: Boolean = true,
+    val artworkUrlTemplate: String? = null,
+    val editorialNotesShort: String? = null,
+    val editorialNotesStandard: String? = null,
+    val url: String? = null,
+    val storefront: String = "us"
+) {
+    fun artworkUrl(sizePx: Int = 900): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
+}
+
+data class AppleMusicPlaylistSummary(
+    val playlistId: String,
+    val name: String,
+    val curatorName: String? = null,
+    val curatorId: String? = null,
+    val artworkUrlTemplate: String? = null,
+    val descriptionShort: String? = null,
+    val descriptionStandard: String? = null,
+    val lastModifiedDate: String? = null,
+    val isChart: Boolean = false,
+    val audioTraits: List<String> = emptyList(),
+    val url: String? = null,
+    val storefront: String = "us"
+) {
+    fun artworkUrl(sizePx: Int = 1000): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
+}
+
+data class AppleMusicPlaylistDetail(
+    val playlist: AppleMusicPlaylistSummary,
+    val curator: AppleMusicCuratorSummary? = null,
+    val tracks: List<AppleMusicTrackMetadata> = emptyList()
+)
+
+data class AppleMusicCuratorDetail(
+    val curator: AppleMusicCuratorSummary,
+    val playlists: List<AppleMusicPlaylistSummary> = emptyList()
+)
+
+data class AppleMusicGenre(
+    val genreId: String,
+    val name: String
+)
+
+data class AppleMusicChartsResult(
+    val storefront: String = "us",
+    val genreId: String? = null,
+    val songs: List<AppleMusicTrackMetadata> = emptyList(),
+    val albums: List<AppleMusicAlbumSummary> = emptyList(),
+    val playlists: List<AppleMusicPlaylistSummary> = emptyList()
+)
+
+data class AppleMusicStationDetail(
+    val stationId: String,
+    val name: String,
+    val providerName: String? = null,
+    val isLive: Boolean = false,
+    val requiresSubscription: Boolean = true,
+    val artworkUrlTemplate: String? = null,
+    val editorialNotesShort: String? = null,
+    val editorialNotesStandard: String? = null,
+    val url: String? = null,
+    val storefront: String = "us"
+) {
+    fun artworkUrl(sizePx: Int = 1000): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
+}
+
+sealed interface AppleMusicLinkTarget {
+    val rawUrl: String
+    val storefront: String?
+    val isClassical: Boolean
+
+    data class Song(
+        val trackId: String,
+        val albumId: String? = null,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Album(
+        val albumId: String,
+        val highlightTrackId: String? = null,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Artist(
+        val artistId: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Playlist(
+        val playlistId: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Curator(
+        val curatorId: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Station(
+        val stationId: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Charts(
+        val genreId: String? = null,
+        val genreSlug: String? = null,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Search(
+        val query: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+
+    data class Unsupported(
+        val reason: String,
+        override val storefront: String? = null,
+        override val isClassical: Boolean = false,
+        override val rawUrl: String
+    ) : AppleMusicLinkTarget
+}
+
+object AppleMusicLinkParser {
+    private val APPLE_HOSTS = setOf(
+        "music.apple.com",
+        "geo.music.apple.com",
+        "embed.music.apple.com",
+        "classical.music.apple.com",
+        "itunes.apple.com"
+    )
+    private val STOREFRONT_REGEX = Regex("^[a-z]{2}$")
+    private val NUMERIC_ID_REGEX = Regex("^\\d+$")
+    private val TRACK_QUERY_REGEX = Regex("(?:^|[?&])i=(\\d+)")
+    private val TERM_QUERY_REGEX = Regex("(?:^|[?&])term=([^&]+)")
+
+    fun isAppleMusicUrl(raw: String?): Boolean {
+        val candidate = raw?.trim() ?: return false
+        val lower = candidate.lowercase(Locale.ROOT)
+        if (lower.startsWith("music://") || lower.startsWith("musics://")) return true
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        val uri = runCatching { java.net.URI(candidate) }.getOrNull() ?: return false
+        return uri.host?.lowercase(Locale.ROOT) in APPLE_HOSTS
+    }
+
+    fun parse(raw: String?): AppleMusicLinkTarget? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!isAppleMusicUrl(trimmed)) return null
+
+        val normalized = when {
+            trimmed.startsWith("musics://", ignoreCase = true) ->
+                "https://" + trimmed.substring("musics://".length).trimStart('/')
+            trimmed.startsWith("music://", ignoreCase = true) ->
+                "https://" + trimmed.substring("music://".length).trimStart('/')
+            else -> trimmed
+        }
+        val uri = runCatching { java.net.URI(normalized) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        if (host !in APPLE_HOSTS) return null
+
+        val isClassical = host == "classical.music.apple.com"
+        val rawSegments = uri.path.orEmpty()
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        val storefront = rawSegments.firstOrNull()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { STOREFRONT_REGEX.matches(it) }
+        val segments = if (storefront != null) rawSegments.drop(1) else rawSegments
+        val query = uri.rawQuery.orEmpty()
+        val trackParam = TRACK_QUERY_REGEX.find(query)?.groupValues?.getOrNull(1)
+
+        val head = segments.firstOrNull()?.lowercase(Locale.ROOT) ?: return AppleMusicLinkTarget.Charts(
+            genreId = if (isClassical) "5" else null,
+            storefront = storefront,
+            isClassical = isClassical,
+            rawUrl = trimmed
+        )
+
+        return when (head) {
+            "music-video" -> AppleMusicLinkTarget.Unsupported(
+                reason = "Music videos are not supported in MultiBox.",
+                storefront = storefront,
+                isClassical = isClassical,
+                rawUrl = trimmed
+            )
+            "album", "recording" -> {
+                val id = segments.lastOrNull()?.takeIf { NUMERIC_ID_REGEX.matches(it) }
+                if (id != null && trackParam != null) {
+                    AppleMusicLinkTarget.Song(
+                        trackId = trackParam,
+                        albumId = id,
+                        storefront = storefront,
+                        isClassical = isClassical,
+                        rawUrl = trimmed
+                    )
+                } else if (id != null) {
+                    AppleMusicLinkTarget.Album(
+                        albumId = id,
+                        storefront = storefront,
+                        isClassical = isClassical,
+                        rawUrl = trimmed
+                    )
+                } else {
+                    AppleMusicLinkTarget.Unsupported("Missing album ID", storefront, isClassical, trimmed)
+                }
+            }
+            "song" -> {
+                val id = segments.lastOrNull()?.takeIf { NUMERIC_ID_REGEX.matches(it) }
+                    ?: trackParam
+                if (id != null) {
+                    AppleMusicLinkTarget.Song(
+                        trackId = id,
+                        albumId = null,
+                        storefront = storefront,
+                        isClassical = isClassical,
+                        rawUrl = trimmed
+                    )
+                } else {
+                    AppleMusicLinkTarget.Unsupported("Missing track ID", storefront, isClassical, trimmed)
+                }
+            }
+            "artist", "composer" -> {
+                val id = segments.lastOrNull()?.takeIf { NUMERIC_ID_REGEX.matches(it) }
+                if (id != null) {
+                    AppleMusicLinkTarget.Artist(id, storefront, isClassical || head == "composer", trimmed)
+                } else {
+                    AppleMusicLinkTarget.Unsupported("Missing artist ID", storefront, isClassical, trimmed)
+                }
+            }
+            "playlist" -> {
+                val id = segments.lastOrNull()?.takeIf { it.startsWith("pl.") || it.isNotBlank() }
+                if (id != null) {
+                    AppleMusicLinkTarget.Playlist(id, storefront, isClassical, trimmed)
+                } else {
+                    AppleMusicLinkTarget.Unsupported("Missing playlist ID", storefront, isClassical, trimmed)
+                }
+            }
+            "curator", "multi", "room", "grouping" -> {
+                val id = segments.lastOrNull()?.takeIf { it.isNotBlank() }
+                if (id != null && NUMERIC_ID_REGEX.matches(id)) {
+                    AppleMusicLinkTarget.Curator(id, storefront, isClassical, trimmed)
+                } else {
+                    AppleMusicLinkTarget.Charts(
+                        genreId = if (isClassical) "5" else null,
+                        storefront = storefront,
+                        isClassical = isClassical,
+                        rawUrl = trimmed
+                    )
+                }
+            }
+            "station" -> {
+                val id = segments.lastOrNull()?.takeIf { it.startsWith("ra.") || it.isNotBlank() }
+                if (id != null) {
+                    AppleMusicLinkTarget.Station(id, storefront, isClassical, trimmed)
+                } else {
+                    AppleMusicLinkTarget.Unsupported("Missing station ID", storefront, isClassical, trimmed)
+                }
+            }
+            "charts", "browse", "new", "listen-now", "radio", "classical" -> {
+                AppleMusicLinkTarget.Charts(
+                    genreId = if (isClassical || head == "classical") "5" else null,
+                    storefront = storefront,
+                    isClassical = isClassical || head == "classical",
+                    rawUrl = trimmed
+                )
+            }
+            "genre" -> {
+                val maybeId = segments.lastOrNull()?.takeIf { NUMERIC_ID_REGEX.matches(it) }
+                val slug = segments.getOrNull(1)
+                AppleMusicLinkTarget.Charts(
+                    genreId = maybeId,
+                    genreSlug = slug,
+                    storefront = storefront,
+                    isClassical = isClassical || maybeId == "5",
+                    rawUrl = trimmed
+                )
+            }
+            "search" -> {
+                val encodedTerm = TERM_QUERY_REGEX.find(query)?.groupValues?.getOrNull(1).orEmpty()
+                val decodedTerm = runCatching {
+                    java.net.URLDecoder.decode(encodedTerm, "UTF-8")
+                }.getOrDefault(encodedTerm)
+                AppleMusicLinkTarget.Search(
+                    query = decodedTerm,
+                    storefront = storefront,
+                    isClassical = isClassical,
+                    rawUrl = trimmed
+                )
+            }
+            "work", "works" -> {
+                val slug = segments.lastOrNull()?.takeIf { it.isNotBlank() }?.replace('-', ' ') ?: "classical"
+                AppleMusicLinkTarget.Search(
+                    query = slug,
+                    storefront = storefront,
+                    isClassical = true,
+                    rawUrl = trimmed
+                )
+            }
+            "profile" -> AppleMusicLinkTarget.Unsupported(
+                reason = "Apple Music user profiles require signing in on Apple Music.",
+                storefront = storefront,
+                isClassical = isClassical,
+                rawUrl = trimmed
+            )
+            else -> AppleMusicLinkTarget.Charts(
+                genreId = if (isClassical) "5" else null,
+                storefront = storefront,
+                isClassical = isClassical,
+                rawUrl = trimmed
+            )
+        }
+    }
+}
+
 data class AppleMusicTrackMetadata(
     val trackId: String,
     val title: String,
     val artistName: String,
     val albumName: String,
     val composerName: String? = null,
+    val workName: String? = null,
+    val movementName: String? = null,
+    val movementNumber: Int? = null,
+    val movementCount: Int? = null,
     val genres: List<String> = emptyList(),
     val releaseDate: String? = null,
     val trackNumber: Int = 0,
@@ -112,6 +450,9 @@ data class AppleMusicTrackMetadata(
     val artists: List<AppleMusicArtistSummary> = emptyList(),
     val albumSummary: AppleMusicAlbumSummary? = null
 ) {
+    val isClassicalWork: Boolean
+        get() = !workName.isNullOrBlank() || genres.any { it.contains("Classical", ignoreCase = true) }
+
     fun artworkUrl(sizePx: Int = 1200): String? = formatAppleArtworkUrl(artworkUrlTemplate, sizePx)
 }
 

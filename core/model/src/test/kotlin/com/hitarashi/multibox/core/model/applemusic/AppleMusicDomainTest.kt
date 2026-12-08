@@ -93,6 +93,76 @@ class AppleMusicDomainTest {
         assertThat(meta.copy(artworkUrlTemplate = "   ").artworkUrl()).isNull()
     }
 
+    @Test
+    fun `parses supported Apple Music and Classical URLs across schemes and rejects music videos`() {
+        val songAlbumQuery = AppleMusicLinkParser.parse("https://music.apple.com/in/album/random-access-memories/617154241?i=617154366")
+        assertThat(songAlbumQuery).isInstanceOf(AppleMusicLinkTarget.Song::class.java)
+        with(songAlbumQuery as AppleMusicLinkTarget.Song) {
+            assertThat(trackId).isEqualTo("617154366")
+            assertThat(albumId).isEqualTo("617154241")
+            assertThat(storefront).isEqualTo("in")
+        }
+
+        val songDirect = AppleMusicLinkParser.parse("https://geo.music.apple.com/us/song/get-lucky/617154366")
+        assertThat(songDirect).isEqualTo(
+            AppleMusicLinkTarget.Song(
+                trackId = "617154366",
+                albumId = null,
+                storefront = "us",
+                isClassical = false,
+                rawUrl = "https://geo.music.apple.com/us/song/get-lucky/617154366"
+            )
+        )
+
+        val albumTarget = AppleMusicLinkParser.parse("music://music.apple.com/gb/album/abbey-road/1441164426")
+        assertThat(albumTarget).isInstanceOf(AppleMusicLinkTarget.Album::class.java)
+        assertThat((albumTarget as AppleMusicLinkTarget.Album).albumId).isEqualTo("1441164426")
+        assertThat(albumTarget.storefront).isEqualTo("gb")
+
+        val composer = AppleMusicLinkParser.parse("https://classical.music.apple.com/us/composer/ludwig-van-beethoven/2789217")
+        assertThat(composer).isInstanceOf(AppleMusicLinkTarget.Artist::class.java)
+        with(composer as AppleMusicLinkTarget.Artist) {
+            assertThat(artistId).isEqualTo("2789217")
+            assertThat(isClassical).isTrue()
+        }
+
+        val playlist = AppleMusicLinkParser.parse("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41148aaacabb233eb5eb")
+        assertThat(playlist).isInstanceOf(AppleMusicLinkTarget.Playlist::class.java)
+        assertThat((playlist as AppleMusicLinkTarget.Playlist).playlistId).isEqualTo("pl.f4d106fed2bd41148aaacabb233eb5eb")
+
+        val multi = AppleMusicLinkParser.parse("https://music.apple.com/us/multi/essentials/976439526")
+        assertThat(multi).isInstanceOf(AppleMusicLinkTarget.Curator::class.java)
+        assertThat((multi as AppleMusicLinkTarget.Curator).curatorId).isEqualTo("976439526")
+
+        val station = AppleMusicLinkParser.parse("https://music.apple.com/us/station/apple-music-1/ra.978194965")
+        assertThat(station).isInstanceOf(AppleMusicLinkTarget.Station::class.java)
+        assertThat((station as AppleMusicLinkTarget.Station).stationId).isEqualTo("ra.978194965")
+
+        val genreCharts = AppleMusicLinkParser.parse("https://music.apple.com/us/genre/classical/5")
+        assertThat(genreCharts).isInstanceOf(AppleMusicLinkTarget.Charts::class.java)
+        assertThat((genreCharts as AppleMusicLinkTarget.Charts).genreId).isEqualTo("5")
+
+        val classicalHome = AppleMusicLinkParser.parse("https://classical.music.apple.com/us")
+        assertThat(classicalHome).isInstanceOf(AppleMusicLinkTarget.Charts::class.java)
+        with(classicalHome as AppleMusicLinkTarget.Charts) {
+            assertThat(isClassical).isTrue()
+            assertThat(genreId).isEqualTo("5")
+        }
+
+        val search = AppleMusicLinkParser.parse("https://music.apple.com/us/search?term=ar%20rahman")
+        assertThat(search).isInstanceOf(AppleMusicLinkTarget.Search::class.java)
+        assertThat((search as AppleMusicLinkTarget.Search).query).isEqualTo("ar rahman")
+
+        val musicVideo = AppleMusicLinkParser.parse("https://music.apple.com/us/music-video/thriller/123456")
+        assertThat(musicVideo).isInstanceOf(AppleMusicLinkTarget.Unsupported::class.java)
+
+        val userProfile = AppleMusicLinkParser.parse("https://music.apple.com/profile/johndoe")
+        assertThat(userProfile).isInstanceOf(AppleMusicLinkTarget.Unsupported::class.java)
+
+        assertThat(AppleMusicLinkParser.parse("https://open.spotify.com/track/123")).isNull()
+        assertThat(AppleMusicLinkParser.parse("just a search query")).isNull()
+    }
+
     private fun sampleVariant(codec: String) = AppleMusicAudioVariant(
         appleTrackId = "1234",
         codec = codec,
