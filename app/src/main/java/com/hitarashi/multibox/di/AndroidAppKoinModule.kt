@@ -40,10 +40,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
-import com.google.gson.Gson
 import com.hitarashi.multibox.BuildConfig
 import com.hitarashi.multibox.MultiboxApplication
 import com.hitarashi.multibox.R
@@ -76,7 +72,6 @@ import com.hitarashi.multibox.core.playback.VideoPlaybackSnapshot
 import com.hitarashi.multibox.core.playback.VideoPlayerEngine
 import com.hitarashi.multibox.data.applemusic.AndroidAppleMusicStorefrontProvider
 import com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
-import com.hitarashi.multibox.data.backup.AppDataBackupManager
 import com.hitarashi.multibox.data.backup.BackupManager
 import com.hitarashi.multibox.data.backup.validation.AndroidBackupFileValidator
 import com.hitarashi.multibox.data.backup.validation.BackupFileValidator
@@ -85,7 +80,6 @@ import com.hitarashi.multibox.data.database.createMultiboxDatabase
 import com.hitarashi.multibox.data.diagnostics.AdvancedPerformanceDiagnosticsController
 import com.hitarashi.multibox.data.diagnostics.DebugPerformanceReportCollector
 import com.hitarashi.multibox.data.equalizer.ExternalAudioEffectSession
-import com.hitarashi.multibox.data.image.LocalArtworkCoilFetcher
 import com.hitarashi.multibox.data.listenbrainz.AndroidListenBrainzCredentialStore
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzCredentialStore
 import com.hitarashi.multibox.data.listenbrainz.ScrobbleFlushScheduler
@@ -432,7 +426,6 @@ fun androidKoinModules(application: Application): List<Module> {
         single<Context> { appContext }
         single { application }
         single { application as MultiboxApplication }
-        single { Gson() }
         single { WorkManager.getInstance(appContext) }
         single {
             SessionToken(
@@ -441,21 +434,9 @@ fun androidKoinModules(application: Application): List<Module> {
             )
         }
 
-        // Networking & Coil
+        // Networking (OkHttp + DoH shared across Ktor, Coil 3, and Android update/stream callers)
         single<OkHttpClient> { createStandardOkHttpClient(appContext) }
         single<OkHttpClient>(named("fast")) { createFastOkHttpClient() }
-        single<HttpClient>(named("clientsKtor")) { createClientsKtorHttpClient(get()) }
-        single { LocalArtworkCoilFetcher.Factory() }
-        single {
-            ImageLoader.Builder(appContext)
-                .okHttpClient(get<OkHttpClient>())
-                .dispatcher(Dispatchers.Default)
-                .allowHardware(true)
-                .memoryCache { MemoryCache.Builder(appContext).maxSizeBytes(40 * 1024 * 1024).build() }
-                .diskCache { DiskCache.Builder().directory(appContext.cacheDir.resolve("image_cache")).maxSizeBytes(100L * 1024 * 1024).build() }
-                .respectCacheHeaders(false)
-                .build()
-        }
 
         // Android DSP
         single { PlayerLogBuffer() }
@@ -513,7 +494,6 @@ fun androidKoinModules(application: Application): List<Module> {
                 handlers = get(named("backupHandlers"))
             )
         }
-        single { AppDataBackupManager(appContext, get(), get(), get(), get(), get(), get(), get()) }
         single { DebugPerformanceReportCollector(appContext, get(), get(), get(), get()) }
         single { AdvancedPerformanceDiagnosticsController(get()) }
         single {
@@ -560,6 +540,10 @@ fun androidKoinModules(application: Application): List<Module> {
         }
     }
 
+    val networkModule = module {
+        single<HttpClient> { createClientsKtorHttpClient(get()) }
+    }
+
     return sharedFoundationModules(
         databaseModule = databaseModule,
         preferencesModule = preferencesModule,
@@ -569,6 +553,7 @@ fun androidKoinModules(application: Application): List<Module> {
         syncPlatformModule = syncPlatformModule,
         playbackModule = playbackModule,
         gatewaysModule = gatewaysModule,
+        networkModule = networkModule,
         extraModules = listOf(androidSupportModule)
     )
 }

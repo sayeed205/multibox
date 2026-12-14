@@ -2,86 +2,138 @@ package com.hitarashi.multibox.data.listenbrainz
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import com.hitarashi.multibox.data.worker.ScrobbleFlushWorker
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@Serializable
+private data class EncryptedListenBrainzPayload(
+    val token: String? = null,
+    val userName: String? = null,
+    val authInvalid: Boolean = false,
+    val serverUrl: String? = null
+)
 
 class AndroidListenBrainzCredentialStore(
-    private val context: Context
+    context: Context
 ) : ListenBrainzCredentialStore {
 
-    private val prefs: SharedPreferences = createCredentialPrefs()
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
 
-    override fun read(): ListenBrainzCredentials = ListenBrainzCredentials(
-        token = prefs.getString(KEY_TOKEN, null),
-        userName = prefs.getString(KEY_USER_NAME, null),
-        authInvalid = prefs.getBoolean(KEY_AUTH_INVALID, false),
-        serverUrl = prefs.getString(KEY_SERVER_URL, null)
-    )
+    override fun read(): ListenBrainzCredentials {
+        val encrypted = prefs.getString(KEY_PAYLOAD, null) ?: return ListenBrainzCredentials()
+        return runCatching {
+            val plaintext = decrypt(encrypted)
+            val payload = json.decodeFromString<EncryptedListenBrainzPayload>(plaintext)
+            ListenBrainzCredentials(
+                token = payload.token,
+                userName = payload.userName,
+                authInvalid = payload.authInvalid,
+                serverUrl = payload.serverUrl
+            )
+        }.getOrElse { error ->
+            Timber.w(error, "$TAG: Failed to decrypt ListenBrainz credentials; clearing stale payload")
+            clear()
+            ListenBrainzCredentials()
+        }
+    }
 
     override fun saveConnection(token: String, userName: String, serverUrl: String?) {
-        prefs.edit {
-            putString(KEY_TOKEN, token)
-            putString(KEY_USER_NAME, userName)
-            putBoolean(KEY_AUTH_INVALID, false)
-            if (serverUrl != null) {
-                putString(KEY_SERVER_URL, serverUrl)
-            } else {
-                remove(KEY_SERVER_URL)
-            }
-        }
-    }
-
-    override fun markAuthInvalid() {
-        prefs.edit { putBoolean(KEY_AUTH_INVALID, true) }
-    }
-
-    override fun clear() {
-        prefs.edit {
-            remove(KEY_TOKEN)
-            remove(KEY_USER_NAME)
-            remove(KEY_AUTH_INVALID)
-            remove(KEY_SERVER_URL)
-        }
-    }
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        writePayload(
+            EncryptedListenBrainzPayload(
+                token = token,
+                userName = userName,
+                authInvalid = false,
+                serverUrl = serverUrl
+            )
         )
     }
 
-    private fun createCredentialPrefs(): SharedPreferences = try {
-        createEncryptedPrefs()
-    } catch (e: Exception) {
-        Timber.e(e, "$TAG: EncryptedSharedPreferences unreadable, deleting and recreating")
-        context.deleteSharedPreferences(PREFS_NAME)
-        try {
-            createEncryptedPrefs()
-        } catch (e2: Exception) {
-            Timber.e(e2, "$TAG: Encrypted prefs unavailable, falling back to plain")
-            context.getSharedPreferences("${PREFS_NAME}_plain", Context.MODE_PRIVATE)
+    override fun markAuthInvalid() {
+        val current = read()
+        writePayload(
+            EncryptedListenBrainzPayload(
+                token = current.token,
+                userName = current.userName,
+                authInvalid = true,
+                serverUrl = current.serverUrl
+            )
+        )
+    }
+
+    override fun clear() {
+        prefs.edit { remove(KEY_PAYLOAD) }
+    }
+
+    private fun writePayload(payload: EncryptedListenBrainzPayload) {
+        val serialized = json.encodeToString(EncryptedListenBrainzPayload.serializer(), payload)
+        val encrypted = runCatching { encrypt(serialized) }.getOrNull()
+        if (encrypted != null) {
+            prefs.edit { putString(KEY_PAYLOAD, encrypted) }
         }
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+
+    private fun encrypt(plaintext: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(1 + iv.size + ciphertext.size)
+        combined[0] = iv.size.toByte()
+        iv.copyInto(combined, destinationOffset = 1)
+        ciphertext.copyInto(combined, destinationOffset = 1 + iv.size)
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String): String {
+        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        val ivLength = combined[0].toInt() and 0xFF
+        val iv = combined.copyOfRange(1, 1 + ivLength)
+        val ciphertext = combined.copyOfRange(1 + ivLength, combined.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }
 
     private companion object {
         private const val TAG = "ListenBrainzCreds"
-        private const val PREFS_NAME = "listenbrainz_prefs"
-        private const val KEY_TOKEN = "token"
-        private const val KEY_USER_NAME = "user_name"
-        private const val KEY_AUTH_INVALID = "auth_invalid"
-        private const val KEY_SERVER_URL = "server_url"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "multibox_listenbrainz_aes_gcm_key"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val PREFS_NAME = "listenbrainz_prefs_v1"
+        private const val KEY_PAYLOAD = "encrypted_payload"
     }
 }
 

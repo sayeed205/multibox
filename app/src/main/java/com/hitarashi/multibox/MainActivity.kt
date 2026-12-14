@@ -64,7 +64,6 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.service.MusicService
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.presentation.components.CrashReportDialog
-import com.hitarashi.multibox.presentation.components.DacVolumeHud
 import com.hitarashi.multibox.presentation.navigation.MainIntentCommand
 import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
 import com.hitarashi.multibox.presentation.splash.MultiboxSplash
@@ -347,11 +346,6 @@ class MainActivity : ComponentActivity(), KoinComponent {
                             onFinished = { showAnimatedSplash = false }
                         )
                     }
-
-                    DacVolumeHud(
-                        usbDacManager = playbackCoordinator.usbDirectDacManager,
-                        activePlayerColorSchemePair = playbackCoordinator.activePlayerColorSchemePair
-                    )
                 }
             }
         }
@@ -384,9 +378,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
                 intent?.action = null
             }
             is MainIntentCommand.OpenDeepLink -> {
-                mapLegacyRouteToNavKey(command.route)?.let { key ->
-                    MultiboxDeepLinkBus.emit(MultiboxDeepLinkBus.Command.Navigate(key))
-                }
+                MultiboxDeepLinkBus.emit(MultiboxDeepLinkBus.Command.Navigate(command.key))
                 intent?.action = null
             }
             MainIntentCommand.ShowPlayer -> {
@@ -581,15 +573,4 @@ class MainActivity : ComponentActivity(), KoinComponent {
         }
         return super.dispatchKeyEvent(event)
     }
-
-    private fun mapLegacyRouteToNavKey(route: String): MultiboxNavKey? = when {
-        route.startsWith("album_detail/") -> MultiboxNavKey.AlbumDetail(route.removePrefix("album_detail/"))
-        route.startsWith("artist_detail/") -> MultiboxNavKey.ArtistDetail(route.removePrefix("artist_detail/"))
-        route.startsWith("playlist_detail/") -> MultiboxNavKey.PlaylistDetail(route.removePrefix("playlist_detail/"))
-        route.startsWith("genre_detail/") -> MultiboxNavKey.GenreDetail(route.removePrefix("genre_detail/"))
-        route == "updates" -> MultiboxNavKey.Updates
-        route == "settings" -> MultiboxNavKey.Settings
-        else -> null
-    }
-
 }

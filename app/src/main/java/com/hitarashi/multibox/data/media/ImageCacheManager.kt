@@ -1,30 +1,24 @@
 package com.hitarashi.multibox.data.media
 
 import android.content.Context
-import coil.annotation.ExperimentalCoilApi
-import coil.imageLoader
-import coil.memory.MemoryCache
+import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.memory.MemoryCache
 
-class ImageCacheManager constructor(
+class ImageCacheManager(
     private val context: Context
 ) {
-    /**
-     * Drops every decoded and on-disk image Coil holds.
-     *
-     * Needed when artwork changes for the whole library at once and there is no list of affected
-     * URIs to hand to [invalidateCoverArtCaches] — the per-URI path can only guess at Coil's
-     * size-suffixed memory keys, so it cannot be trusted for a library-wide change.
-     */
+    /** Drops every decoded and on-disk image Coil holds for library-wide artwork invalidation. */
     @OptIn(ExperimentalCoilApi::class)
     fun clearAllCoverArtCaches() {
-        val imageLoader = context.imageLoader
+        val imageLoader = SingletonImageLoader.get(context)
         imageLoader.memoryCache?.clear()
         imageLoader.diskCache?.clear()
     }
 
     @OptIn(ExperimentalCoilApi::class)
     fun invalidateCoverArtCaches(vararg uriStrings: String?) {
-        val imageLoader = context.imageLoader
+        val imageLoader = SingletonImageLoader.get(context)
         val memoryCache = imageLoader.memoryCache
         val diskCache = imageLoader.diskCache
         if (memoryCache == null && diskCache == null) return

@@ -55,17 +55,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
-import coil.size.Size
+import coil3.size.Size
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.preferences.sanitizeNavBarCornerRadius
-import com.hitarashi.multibox.presentation.components.OptimizedAlbumArt
-import com.hitarashi.multibox.presentation.components.WavySliderExpressive
-import com.hitarashi.multibox.presentation.components.player.AnimatedPlaybackControls
 import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
+import com.hitarashi.multibox.shared.ui.components.SmartImage
+import com.hitarashi.multibox.shared.ui.components.player.AnimatedPlaybackControls
+import com.hitarashi.multibox.shared.ui.components.player.WavySliderExpressive
+import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
 import com.hitarashi.multibox.utils.formatDuration
 import kotlin.math.abs
 import kotlin.math.roundToLong
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -85,16 +85,9 @@ fun ExternalPlayerOverlay(
     var awaitingSong by remember { mutableStateOf(true) }
 
     val sheetShape = remember(navBarCornerRadius) {
-        val radiusDp = navBarCornerRadius.dp
         AbsoluteSmoothCornerShape(
-            cornerRadiusTL = radiusDp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTR = radiusDp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusBL = radiusDp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBR = radiusDp,
-            smoothnessAsPercentBL = 60
+            cornerRadius = navBarCornerRadius.dp,
+            smoothnessAsPercent = 60
         )
     }
 
@@ -233,9 +226,9 @@ fun ExternalPlayerOverlay(
                                 shape = RoundedCornerShape(18.dp),
                                 tonalElevation = 4.dp
                             ) {
-                                OptimizedAlbumArt(
-                                    uri = currentSong.albumArtUriString,
-                                    title = currentSong.title,
+                                SmartImage(
+                                    model = currentSong.albumArtUriString,
+                                    contentDescription = currentSong.title,
                                     modifier = Modifier
                                         .size(96.dp)
                                         .clip(RoundedCornerShape(18.dp)),
@@ -349,14 +342,8 @@ fun ExternalPlayerOverlay(
                             onClick = onOpenFullPlayer,
                             modifier = Modifier.fillMaxWidth(),
                             shape = AbsoluteSmoothCornerShape(
-                                cornerRadiusTR = 16.dp,
-                                smoothnessAsPercentTR = 60,
-                                cornerRadiusBL = 16.dp,
-                                smoothnessAsPercentTL = 60,
-                                cornerRadiusTL = 16.dp,
-                                smoothnessAsPercentBL = 60,
-                                cornerRadiusBR = 16.dp,
-                                smoothnessAsPercentBR = 60
+                                cornerRadius = 16.dp,
+                                smoothnessAsPercent = 60
                             ),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = colorScheme.primaryContainer,

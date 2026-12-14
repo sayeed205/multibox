@@ -10,12 +10,11 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
-import coil.ImageLoader
-import coil.ImageLoaderFactory
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache as Coil3DiskCache
 import coil3.memory.MemoryCache as Coil3MemoryCache
+import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.hitarashi.multibox.data.diagnostics.AdvancedPerformanceDiagnosticsController
 import com.hitarashi.multibox.data.image.LocalArtworkCoil3Fetcher
 import okio.Path.Companion.toOkioPath
@@ -44,10 +43,9 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import timber.log.Timber
 
-class MultiboxApplication : Application(), ImageLoaderFactory, SingletonImageLoader.Factory, Configuration.Provider, KoinComponent {
+class MultiboxApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider, KoinComponent {
 
-    private val imageLoader: ImageLoader by inject()
-    private val localArtworkCoilFetcherFactory: com.hitarashi.multibox.data.image.LocalArtworkCoilFetcher.Factory by inject()
+    private val httpClient: io.ktor.client.HttpClient by inject()
     private val themeStateHolder: ThemeStateHolder by inject()
     private val artistImageRepository: ArtistImageRepository by inject()
     private val libraryStateHolder: LibraryStateHolder by inject()
@@ -148,17 +146,10 @@ class MultiboxApplication : Application(), ImageLoaderFactory, SingletonImageLoa
         }
     }
 
-    override fun newImageLoader(): ImageLoader {
-        return imageLoader.newBuilder()
-            .components {
-                add(localArtworkCoilFetcherFactory)
-            }
-            .build()
-    }
-
     override fun newImageLoader(context: PlatformContext): coil3.ImageLoader {
         return coil3.ImageLoader.Builder(context)
             .components {
+                add(KtorNetworkFetcherFactory(httpClient = { httpClient }))
                 add(LocalArtworkCoil3Fetcher.Factory())
             }
             .memoryCache {
@@ -179,7 +170,6 @@ class MultiboxApplication : Application(), ImageLoaderFactory, SingletonImageLoa
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
-        imageLoader.memoryCache?.trimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
             SingletonImageLoader.get(this).memoryCache?.clear()
         }
@@ -207,7 +197,6 @@ class MultiboxApplication : Application(), ImageLoaderFactory, SingletonImageLoa
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         ) {
-            imageLoader.memoryCache?.clear()
             SingletonImageLoader.get(this).memoryCache?.clear()
         }
     }

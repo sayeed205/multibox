@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import com.hitarashi.multibox.MainActivityIntentContract
+import com.hitarashi.multibox.shared.ui.navigation.MultiboxNavKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +13,7 @@ sealed interface MainIntentCommand {
     data object ShuffleAll : MainIntentCommand
     data class OpenPlaylist(val playlistId: String) : MainIntentCommand
     data object OpenUpdates : MainIntentCommand
-    data class OpenDeepLink(val route: String) : MainIntentCommand
+    data class OpenDeepLink(val key: MultiboxNavKey) : MainIntentCommand
     data object ShowPlayer : MainIntentCommand
     data class HandleViewUri(val uri: Uri, val clearIntentPayload: Boolean = true) : MainIntentCommand
     data class PlaySharedAudio(val uri: Uri) : MainIntentCommand
@@ -26,8 +27,8 @@ class MainIntentRouter {
     private val _pendingUpdatesNavigation = MutableStateFlow(false)
     val pendingUpdatesNavigation: StateFlow<Boolean> = _pendingUpdatesNavigation.asStateFlow()
 
-    private val _pendingDeepLinkRoute = MutableStateFlow<String?>(null)
-    val pendingDeepLinkRoute: StateFlow<String?> = _pendingDeepLinkRoute.asStateFlow()
+    private val _pendingDeepLinkKey = MutableStateFlow<MultiboxNavKey?>(null)
+    val pendingDeepLinkKey: StateFlow<MultiboxNavKey?> = _pendingDeepLinkKey.asStateFlow()
 
     fun consumePlaylistNavigation() {
         _pendingPlaylistNavigation.value = null
@@ -37,12 +38,12 @@ class MainIntentRouter {
         _pendingUpdatesNavigation.value = false
     }
 
-    fun consumeDeepLinkRoute() {
-        _pendingDeepLinkRoute.value = null
+    fun consumeDeepLinkKey() {
+        _pendingDeepLinkKey.value = null
     }
 
-    fun emitDeepLinkRoute(route: String) {
-        _pendingDeepLinkRoute.value = route
+    fun emitDeepLinkKey(key: MultiboxNavKey) {
+        _pendingDeepLinkKey.value = key
     }
 
     fun routeIntent(intent: Intent?): MainIntentCommand? {
@@ -51,7 +52,7 @@ class MainIntentRouter {
         when (command) {
             is MainIntentCommand.OpenPlaylist -> _pendingPlaylistNavigation.value = command.playlistId
             MainIntentCommand.OpenUpdates -> _pendingUpdatesNavigation.value = true
-            is MainIntentCommand.OpenDeepLink -> _pendingDeepLinkRoute.value = command.route
+            is MainIntentCommand.OpenDeepLink -> _pendingDeepLinkKey.value = command.key
             MainIntentCommand.ShuffleAll,
             MainIntentCommand.ShowPlayer,
             is MainIntentCommand.HandleViewUri,
@@ -117,17 +118,23 @@ class MainIntentRouter {
             action == MainActivityIntentContract.ACTION_OPEN_UPDATES -> MainIntentCommand.OpenUpdates
             action == MainActivityIntentContract.ACTION_OPEN_VIDEO_DETAIL ->
                 titleKey?.takeIf { it.isNotBlank() }?.let {
-                    MainIntentCommand.OpenDeepLink(Screen.VideoDetail.createRoute(it, episodeKey))
+                    MainIntentCommand.OpenDeepLink(
+                        MultiboxNavKey.VideoDetail(titleKey = it, highlightEpisodeKey = episodeKey)
+                    )
                 }
             action == MainActivityIntentContract.ACTION_PLAY_VIDEO ->
                 if (!titleKey.isNullOrBlank() && !episodeKey.isNullOrBlank()) {
-                    MainIntentCommand.OpenDeepLink(Screen.VideoPlayer.createRoute(titleKey, episodeKey))
+                    MainIntentCommand.OpenDeepLink(
+                        MultiboxNavKey.VideoPlayer(titleKey = titleKey, episodeKey = episodeKey)
+                    )
                 } else {
                     null
                 }
             action == MainActivityIntentContract.ACTION_OPEN_ALBUM ->
                 if (albumId != 0L) {
-                    MainIntentCommand.OpenDeepLink(Screen.AlbumDetail.createRoute(albumId))
+                    MainIntentCommand.OpenDeepLink(
+                        MultiboxNavKey.AlbumDetail(albumId = albumId.toString())
+                    )
                 } else {
                     null
                 }

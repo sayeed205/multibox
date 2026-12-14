@@ -2,16 +2,17 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.util.LruCache
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.createBitmap
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.size.Size
+import coil3.toBitmap
 import com.hitarashi.multibox.data.preferences.AlbumArtColorAccuracy
 import com.hitarashi.multibox.data.preferences.AlbumArtPaletteStyle
 import com.hitarashi.multibox.data.database.AlbumArtThemeDao
@@ -199,17 +200,12 @@ class ColorSchemeProcessor constructor(
                 .diskCachePolicy(diskCachePolicy)
                 .build()
             
-            val drawable = context.imageLoader.execute(request).drawable ?: return null
-            
-            createBitmap(
-                drawable.intrinsicWidth.coerceAtLeast(1),
-                drawable.intrinsicHeight.coerceAtLeast(1)
-            ).also { bmp ->
-                Canvas(bmp).let { canvas ->
-                    drawable.setBounds(0, 0, canvas.width, canvas.height)
-                    drawable.draw(canvas)
-                }
-            }
+            val image = SingletonImageLoader.get(context).execute(request).image ?: return null
+            image.toBitmap(
+                width = image.width.coerceAtLeast(1),
+                height = image.height.coerceAtLeast(1),
+                config = Bitmap.Config.ARGB_8888
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

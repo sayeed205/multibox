@@ -3,6 +3,7 @@ package com.hitarashi.multibox.presentation.navigation
 import android.content.Intent
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.MainActivityIntentContract
+import com.hitarashi.multibox.shared.ui.navigation.MultiboxNavKey
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
@@ -31,7 +32,19 @@ class MainIntentRouterTest {
                 action = MainActivityIntentContract.ACTION_OPEN_ALBUM,
                 albumId = 99L
             )
-        ).isEqualTo(MainIntentCommand.OpenDeepLink(Screen.AlbumDetail.createRoute(99L)))
+        ).isEqualTo(MainIntentCommand.OpenDeepLink(MultiboxNavKey.AlbumDetail(albumId = "99")))
+
+        assertThat(
+            MainIntentRouter.resolveActionCommand(
+                action = MainActivityIntentContract.ACTION_OPEN_VIDEO_DETAIL,
+                titleKey = "tt1234",
+                episodeKey = "ep2"
+            )
+        ).isEqualTo(
+            MainIntentCommand.OpenDeepLink(
+                MultiboxNavKey.VideoDetail(titleKey = "tt1234", highlightEpisodeKey = "ep2")
+            )
+        )
 
         assertThat(
             MainIntentRouter.resolveActionCommand(

@@ -281,9 +281,8 @@ dependencies {
     implementation(libs.ass.media)
     implementation(libs.androidx.media3.exoplayer.midi)
     implementation(libs.androidx.media3.transformer)
-    implementation(libs.androidx.media)
-    implementation(libs.coil.compose)
     implementation(libs.coil3.compose)
+    implementation(libs.coil3.network.ktor3)
     implementation(libs.taglib)
     implementation(libs.jaudiotagger)
     implementation(libs.vorbisjava.core)
@@ -291,16 +290,13 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.logging.interceptor)
-    implementation(libs.gson)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.collections.immutable)
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.documentfile)
-    implementation(libs.androidx.security.crypto)
 
     implementation(libs.timber)
-    implementation(libs.smooth.corner.rect.android.compose)
     implementation(libs.androidx.glance)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)

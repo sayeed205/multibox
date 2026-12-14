@@ -97,10 +97,12 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Precision
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.toBitmap
 
 import androidx.core.net.toUri
 
@@ -152,11 +154,11 @@ suspend fun loadArtworkBytesViaCoil(context: Context, uri: Uri): ByteArray? {
         .build()
 
     return runCatching {
-        val drawable = appContext.imageLoader.execute(request).drawable ?: return@runCatching null
+        val image = SingletonImageLoader.get(appContext).execute(request).image ?: return@runCatching null
         val fallbackSizePx = ArtworkTransportSanitizer.WIDGET_CONFIG.maxDimensionPx
-        val bitmap = drawable.toBitmap(
-            width = drawable.intrinsicWidth.takeIf { it > 0 } ?: fallbackSizePx,
-            height = drawable.intrinsicHeight.takeIf { it > 0 } ?: fallbackSizePx,
+        val bitmap = image.toBitmap(
+            width = image.width.takeIf { it > 0 } ?: fallbackSizePx,
+            height = image.height.takeIf { it > 0 } ?: fallbackSizePx,
             config = Bitmap.Config.ARGB_8888,
         )
         val encodedBytes = ByteArrayOutputStream().use { output ->
