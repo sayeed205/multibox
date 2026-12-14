@@ -61,13 +61,18 @@ import com.hitarashi.multibox.shared.ui.navigation.PlayerSheetBackCoordinator
 import com.hitarashi.multibox.shared.ui.selection.effectiveLibraryStorageFilter
 import com.hitarashi.multibox.shared.ui.selection.flattenDistinctGroups
 import com.hitarashi.multibox.utils.LyricsUtils
+import com.hitarashi.multibox.utils.PlatformLock
 import com.hitarashi.multibox.utils.ValidatedLyricsImport
+import com.hitarashi.multibox.utils.platformIoDispatcher
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -201,6 +206,7 @@ class SharedPlayerViewModel(
 
     private val _searchNavDoubleTapEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
     val searchNavDoubleTapEvents: SharedFlow<Unit> = _searchNavDoubleTapEvents.asSharedFlow()
+    private var pendingSearchFocus = false
 
     private val _isImmersiveTemporarilyDisabled = MutableStateFlow(false)
 
@@ -478,8 +484,12 @@ class SharedPlayerViewModel(
     private val _selectedSongForInfo = MutableStateFlow<Song?>(null)
     val selectedSongForInfo: StateFlow<Song?> = _selectedSongForInfo.asStateFlow()
 
+    private val albumSchemeLock = PlatformLock()
     private val albumSchemeFlows = LinkedHashMap<String, MutableStateFlow<ColorSchemePair?>>()
-    private val albumSchemeCache = LinkedHashMap<String, ColorSchemePair?>()
+    private val albumSchemeCache = LinkedHashMap<String, ColorSchemePair>()
+    private val albumSchemeInFlight = HashMap<String, Job>()
+    private val albumSchemeSemaphore = Semaphore(4)
+    private val emptyAlbumSchemeFlow = MutableStateFlow<ColorSchemePair?>(null).asStateFlow()
 
     private var lastTrackedSongId: String? = null
     private var lastTrackedIsPlaying: Boolean = false
@@ -513,6 +523,7 @@ class SharedPlayerViewModel(
         observeSearchState()
         observeSyncState()
         observeLyricsUpdates()
+        dailyMixStateHolder.loadPersistedDailyMix()
         dailyMixStateHolder.checkAndUpdateIfNeeded(musicRepository.getFavoriteSongIdsFlow())
     }
 
@@ -724,9 +735,24 @@ class SharedPlayerViewModel(
 
     private fun observeSyncState() {
         viewModelScope.launch {
+            var wasSyncing = false
             syncGateway.isSyncing.collect { syncing ->
                 _playerUiState.update { it.copy(isSyncingLibrary = syncing) }
+                if (wasSyncing && !syncing) {
+                    dailyMixStateHolder.checkAndUpdateIfNeeded(favoriteSongIds)
+                }
+                wasSyncing = syncing
             }
+        }
+        viewModelScope.launch {
+            musicRepository.getHomeMixPreviewSongs(1)
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { hasSongs ->
+                    if (hasSongs && dailyMixStateHolder.dailyMixSongs.value.isEmpty()) {
+                        dailyMixStateHolder.checkAndUpdateIfNeeded(favoriteSongIds)
+                    }
+                }
         }
     }
 
@@ -753,20 +779,32 @@ class SharedPlayerViewModel(
     }
 
     fun getAlbumColorSchemeFlow(artworkUri: String): StateFlow<ColorSchemePair?> =
-        albumSchemeFlows.getOrPut(artworkUri) {
-            MutableStateFlow(albumSchemeCache[artworkUri])
-        }
+        observeAlbumColorScheme(artworkUri)
 
     suspend fun ensureAlbumColorScheme(artworkUri: String) {
-        if (artworkUri.isBlank()) return
-        val existing = albumSchemeCache[artworkUri]
+        val clean = artworkUri.trim().takeIf { it.isNotEmpty() } ?: return
+        val existing = albumSchemeLock.withLock { albumSchemeCache[clean] }
         if (existing != null) {
-            albumSchemeFlows.getOrPut(artworkUri) { MutableStateFlow(existing) }.value = existing
+            albumSchemeLock.withLock {
+                albumSchemeFlows.getOrPut(clean) { MutableStateFlow(existing) }.value = existing
+            }
             return
         }
-        val generated = runCatching { colorSchemeProvider.getOrGenerateColorScheme(artworkUri) }.getOrNull()
-        albumSchemeCache[artworkUri] = generated
-        albumSchemeFlows.getOrPut(artworkUri) { MutableStateFlow(generated) }.value = generated
+        val generated = try {
+            albumSchemeSemaphore.withPermit {
+                colorSchemeProvider.getOrGenerateColorScheme(clean)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (generated != null) {
+            albumSchemeLock.withLock {
+                cacheAlbumSchemeLocked(clean, generated)
+                albumSchemeFlows.getOrPut(clean) { MutableStateFlow(generated) }.value = generated
+            }
+        }
     }
 
     fun addCustomGenre(genre: String, iconResId: Int? = null) {
@@ -816,23 +854,57 @@ class SharedPlayerViewModel(
     fun observeSongs(songIds: List<String>): Flow<List<Song>> =
         musicRepository.getSongsByIds(songIds)
 
-    fun observeAlbumColorScheme(artworkUri: String?): Flow<ColorSchemePair?> = flow {
-        val clean = artworkUri?.trim()?.takeIf { it.isNotEmpty() }
-        if (clean == null) {
-            emit(null)
-            return@flow
+    fun observeRecentlyAddedSongs(limit: Int = 500): Flow<List<Song>> =
+        musicRepository.getHomeMixPreviewSongs(limit)
+
+    fun observeAlbumColorScheme(artworkUri: String?): StateFlow<ColorSchemePair?> {
+        val clean = artworkUri?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyAlbumSchemeFlow
+        return albumSchemeLock.withLock {
+            val cached = albumSchemeCache[clean]
+            val targetFlow = albumSchemeFlows.getOrPut(clean) { MutableStateFlow(cached) }
+            if (cached != null && targetFlow.value == null) {
+                targetFlow.value = cached
+            }
+            if (targetFlow.value == null && albumSchemeInFlight[clean]?.isActive != true) {
+                val job = viewModelScope.launch(platformIoDispatcher) {
+                    try {
+                        val computed = albumSchemeSemaphore.withPermit {
+                            colorSchemeProvider.getOrGenerateColorScheme(clean)
+                        }
+                        if (computed != null) {
+                            albumSchemeLock.withLock {
+                                cacheAlbumSchemeLocked(clean, computed)
+                                targetFlow.value = computed
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.w(e) { "Failed to generate album color scheme for $clean" }
+                    } finally {
+                        albumSchemeLock.withLock {
+                            if (albumSchemeInFlight[clean] === coroutineContext[Job]) {
+                                albumSchemeInFlight.remove(clean)
+                            }
+                        }
+                    }
+                }
+                albumSchemeInFlight[clean] = job
+            }
+            targetFlow.asStateFlow()
         }
-        if (albumSchemeCache.containsKey(clean)) {
-            emit(albumSchemeCache[clean])
-            return@flow
-        }
-        emit(null)
-        val computed = runCatching { colorSchemeProvider.getOrGenerateColorScheme(clean) }.getOrNull()
-        albumSchemeCache[clean] = computed
-        if (albumSchemeCache.size > 64) {
+    }
+
+    fun requestAlbumColorSchemeRefresh(artworkUri: String?) {
+        observeAlbumColorScheme(artworkUri)
+    }
+
+    private fun cacheAlbumSchemeLocked(key: String, value: ColorSchemePair) {
+        albumSchemeCache.remove(key)
+        albumSchemeCache[key] = value
+        if (albumSchemeCache.size > 128) {
             albumSchemeCache.keys.firstOrNull()?.let { albumSchemeCache.remove(it) }
         }
-        emit(computed)
     }
 
     val paletteRegenerationTargets: StateFlow<List<Song>> = musicRepository.getDistinctAlbumArtSongs()
@@ -1892,6 +1964,45 @@ class SharedPlayerViewModel(
         }
     }
 
+    suspend fun resolveAppleTrackIdForSong(song: Song): String? {
+        val songId = song.id.toLongOrNull() ?: return null
+        return runCatching {
+            telegramDownloadManager.resolveTrackIdMapForSongIds(listOf(songId))[songId]
+        }.getOrNull()
+    }
+
+    suspend fun resolveSongSharePayload(song: Song): Pair<String, String> {
+        val label = "${song.title} - ${song.displayArtist}".trim().ifBlank { song.title }
+        val trackId = resolveAppleTrackIdForSong(song)
+        val trackMeta = trackId?.let { tid ->
+            runCatching { appleCatalogRepository.getTrackMetadataMap(listOf(tid))[tid] }.getOrNull()
+        }
+        val appleUrl = trackMeta?.url?.takeIf { it.isNotBlank() }
+            ?: trackId?.takeIf { it.isNotBlank() && it.all(Char::isDigit) }?.let { tid ->
+                val storefront = trackMeta?.storefront?.takeIf { it.isNotBlank() }
+                if (storefront != null) {
+                    "https://music.apple.com/$storefront/song/$tid"
+                } else {
+                    "https://music.apple.com/song/$tid"
+                }
+            }
+        return label to (appleUrl ?: label)
+    }
+
+    fun downloadSingleSong(song: Song) {
+        val songId = song.id.toLongOrNull() ?: return
+        viewModelScope.launch {
+            telegramDownloadManager.enqueueDownloadBySongId(songId)
+        }
+    }
+
+    fun removeSingleSongDownload(song: Song) {
+        val songId = song.id.toLongOrNull() ?: return
+        viewModelScope.launch {
+            telegramDownloadManager.deleteBatchDownloadsBySongIds(listOf(songId))
+        }
+    }
+
     fun expandPlayerSheet() {
         _sheetState.value = PlayerSheetState.EXPANDED
     }
@@ -1929,7 +2040,14 @@ class SharedPlayerViewModel(
     }
 
     fun onSearchNavIconDoubleTapped() {
+        pendingSearchFocus = true
         _searchNavDoubleTapEvents.tryEmit(Unit)
+    }
+
+    fun consumePendingSearchFocus(): Boolean {
+        val wasPending = pendingSearchFocus
+        pendingSearchFocus = false
+        return wasPending
     }
 
     suspend fun resolveIndexedAlbumId(albumId: Long, songId: String?): Long {

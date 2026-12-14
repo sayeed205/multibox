@@ -129,10 +129,55 @@ fun formatListeningDurationCompact(milliseconds: Long): String {
     }
 }
 
+data class SongTimelineItem(
+    val song: Song,
+    val timestampMillis: Long
+)
+
 data class RecentlyPlayedSongUiModel(
     val song: Song,
     val lastPlayedTimestamp: Long
 )
+
+fun normalizeEpochMillis(rawTimestamp: Long): Long = when {
+    rawTimestamp <= 0L -> 0L
+    rawTimestamp < 10_000_000_000L -> rawTimestamp * 1_000L
+    else -> rawTimestamp
+}
+
+@OptIn(ExperimentalTime::class)
+fun mapRecentlyAddedSongs(
+    songs: List<Song>,
+    range: StatsTimeRange? = null,
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+    maxItems: Int = Int.MAX_VALUE
+): List<SongTimelineItem> {
+    if (maxItems <= 0 || songs.isEmpty()) return emptyList()
+
+    val (startBound, endBound) = range.resolveBounds(
+        nowMillis = nowMillis.coerceAtLeast(0L),
+        timeZone = TimeZone.currentSystemDefault()
+    )
+
+    val sorted = songs.asSequence()
+        .map { song -> song to normalizeEpochMillis(song.dateAdded) }
+        .sortedWith(
+            compareByDescending<Pair<Song, Long>> { it.second }
+                .thenByDescending { it.first.id }
+        )
+
+    val result = ArrayList<SongTimelineItem>(songs.size.coerceAtMost(maxItems))
+    for ((song, timestampMillis) in sorted) {
+        if (result.size >= maxItems) break
+        val effectiveTimestamp = timestampMillis.coerceAtMost(endBound)
+        if (startBound != null && (timestampMillis <= 0L || effectiveTimestamp < startBound)) continue
+        result += SongTimelineItem(
+            song = song,
+            timestampMillis = effectiveTimestamp
+        )
+    }
+    return result
+}
 
 @OptIn(ExperimentalTime::class)
 fun mapRecentlyPlayedSongs(

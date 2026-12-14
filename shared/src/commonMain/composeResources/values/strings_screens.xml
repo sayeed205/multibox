@@ -386,6 +386,9 @@
     <string name="dash_jellyfin_sync_favorites_failed">Could not sync favourites with Jellyfin</string>
     <string name="home_recently_added_title">Recently added</string>
     <string name="home_recently_added_play_cd">Play recently added songs</string>
+    <string name="home_recently_added_open_all_cd">Open recently added</string>
+    <string name="recently_added_empty_title">Nothing added in %1$s</string>
+    <string name="recently_added_empty_subtitle">Change the range or sync more music to see additions here.</string>
     <string name="tab_videos">Videos</string>
     <string name="tab_browse">Browse</string>
     <string name="tab_downloads">Downloads</string>

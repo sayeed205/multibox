@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -156,34 +157,38 @@ open class DailyMixStateHolder(
         }
     }
 
+    private suspend fun restoreOrderedMixSongs(ids: List<String>): List<Song> {
+        if (ids.isEmpty()) return emptyList()
+        val songs = withContext(platformIoDispatcher) {
+            musicRepository.getSongsByIds(ids).firstOrNull().orEmpty()
+        }
+        if (songs.isEmpty()) return emptyList()
+        val songMap = songs.associateBy { it.id }
+        return ids.mapNotNull { songMap[it] }
+    }
+
     /**
      * Load persisted daily mix from storage using direct DB queries by IDs
      * instead of combining with the full allSongs flow.
      */
     fun loadPersistedDailyMix() {
         scope?.launch {
-            val dailyMixIds = userPreferencesRepository.dailyMixSongIdsFlow.first()
-            if (dailyMixIds.isNotEmpty() && _dailyMixSongs.value.isEmpty()) {
-                val songs = withContext(platformIoDispatcher) {
-                    musicRepository.getSongsByIds(dailyMixIds).first()
-                }
-                if (songs.isNotEmpty()) {
-                    val songMap = songs.associateBy { it.id }
-                    val orderedSongs = dailyMixIds.mapNotNull { songMap[it] }
+            if (_dailyMixSongs.value.isEmpty()) {
+                val orderedSongs = restoreOrderedMixSongs(
+                    userPreferencesRepository.dailyMixSongIdsFlow.firstOrNull().orEmpty()
+                )
+                if (orderedSongs.isNotEmpty() && _dailyMixSongs.value.isEmpty()) {
                     _dailyMixSongs.value = orderedSongs.toImmutableList()
                 }
             }
         }
 
         scope?.launch {
-            val yourMixIds = userPreferencesRepository.yourMixSongIdsFlow.first()
-            if (yourMixIds.isNotEmpty() && _yourMixSongs.value.isEmpty()) {
-                val songs = withContext(platformIoDispatcher) {
-                    musicRepository.getSongsByIds(yourMixIds).first()
-                }
-                if (songs.isNotEmpty()) {
-                    val songMap = songs.associateBy { it.id }
-                    val orderedSongs = yourMixIds.mapNotNull { songMap[it] }
+            if (_yourMixSongs.value.isEmpty()) {
+                val orderedSongs = restoreOrderedMixSongs(
+                    userPreferencesRepository.yourMixSongIdsFlow.firstOrNull().orEmpty()
+                )
+                if (orderedSongs.isNotEmpty() && _yourMixSongs.value.isEmpty()) {
                     _yourMixSongs.value = orderedSongs.toImmutableList()
                 }
             }
@@ -227,10 +232,14 @@ open class DailyMixStateHolder(
         val now = Clock.System.now().toEpochMilliseconds()
         if (!isDifferentDay(lastUpdate, now) && hasDailyMixInLibrary()) {
             refreshTodaysMixes()
-            return
+            if (_dailyMixSongs.value.isNotEmpty()) {
+                return
+            }
         }
         withContext(platformIoDispatcher) { generateMixes(favoriteSongIdsFlow, keepReplacedDailyMix = true) }
-        userPreferencesRepository.saveLastDailyMixUpdateTimestamp(now)
+        if (_dailyMixSongs.value.isNotEmpty()) {
+            userPreferencesRepository.saveLastDailyMixUpdateTimestamp(now)
+        }
     }
 
     /**
@@ -255,9 +264,25 @@ open class DailyMixStateHolder(
 
     /** Keeps today's picks and their order, minus songs a sync removed, with current details. */
     private suspend fun refreshTodaysMixes() {
+        if (_dailyMixSongs.value.isEmpty()) {
+            val restored = restoreOrderedMixSongs(
+                userPreferencesRepository.dailyMixSongIdsFlow.firstOrNull().orEmpty()
+            )
+            if (restored.isNotEmpty() && _dailyMixSongs.value.isEmpty()) {
+                _dailyMixSongs.value = restored.toImmutableList()
+            }
+        }
+        if (_yourMixSongs.value.isEmpty()) {
+            val restored = restoreOrderedMixSongs(
+                userPreferencesRepository.yourMixSongIdsFlow.firstOrNull().orEmpty()
+            )
+            if (restored.isNotEmpty() && _yourMixSongs.value.isEmpty()) {
+                _yourMixSongs.value = restored.toImmutableList()
+            }
+        }
         val shownIds = (_dailyMixSongs.value + _yourMixSongs.value).map { it.id }.distinct()
         if (shownIds.isEmpty()) return
-        val inLibrary = musicRepository.getSongsByIds(shownIds).first().associateBy { it.id }
+        val inLibrary = musicRepository.getSongsByIds(shownIds).firstOrNull().orEmpty().associateBy { it.id }
         val checkedIds = shownIds.toSet()
         // A song that joined a mix after the read (e.g. the saved mix finished loading) stays.
         fun List<Song>.refreshed() = mapNotNull { song ->

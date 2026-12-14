@@ -67,7 +67,7 @@ import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
 import com.hitarashi.multibox.shared.ui.theme.LocalUseSystemFont
-import com.hitarashi.multibox.shared.ui.util.RecentlyPlayedSongUiModel
+import com.hitarashi.multibox.shared.ui.util.SongTimelineItem
 import com.hitarashi.multibox.shared.ui.util.collectRecentlyPlayedSongIds
 import com.hitarashi.multibox.shared.ui.util.mapRecentlyPlayedSongs
 import com.hitarashi.multibox.shared.ui.util.stringResource as statsRangeStringResource
@@ -107,22 +107,10 @@ fun RecentlyPlayedScreen(
     onOpenGenre: (String) -> Unit = {}
 ) {
     val queueRecentlyPlayed = stringResource(Res.string.presentation_batch_b_queue_recently_played)
-    val shuffleLabel = stringResource(Res.string.shortcut_shuffle_short)
-    val todayLabel = stringResource(Res.string.presentation_batch_b_date_today)
-    val yesterdayLabel = stringResource(Res.string.presentation_batch_b_date_yesterday)
-
+    val screenTitle = stringResource(Res.string.presentation_batch_b_recently_played_title)
     val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
-    val currentSongId by remember(playerViewModel.stablePlayerState) {
-        playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val isPlaying by remember(playerViewModel.stablePlayerState) {
-        playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = false)
-    val swipeToQueue = rememberSwipeToQueue(playerViewModel)
 
     var selectedRange by rememberSaveable { mutableStateOf(StatsTimeRange.WEEK) }
-    val lazyListState = rememberLazyListState()
-    var songForOptions by remember { mutableStateOf<Song?>(null) }
 
     val recentSongIds = remember(playbackHistory, selectedRange) {
         collectRecentlyPlayedSongIds(
@@ -139,25 +127,81 @@ fun RecentlyPlayedScreen(
             .map<List<Song>, List<Song>?> { it }
     }.collectAsStateWithLifecycle(initialValue = recentSongsInitialValue)
 
-    val recentlyPlayedSongs = remember(playbackHistory, recentlyPlayedSourceSongs, selectedRange) {
+    val timelineItems = remember(playbackHistory, recentlyPlayedSourceSongs, selectedRange) {
         val sourceSongs = recentlyPlayedSourceSongs ?: return@remember persistentListOf()
         mapRecentlyPlayedSongs(
             playbackHistory = playbackHistory,
             songs = sourceSongs,
             range = selectedRange,
             maxItems = Int.MAX_VALUE
-        ).toImmutableList()
+        ).map { item ->
+            SongTimelineItem(
+                song = item.song,
+                timestampMillis = item.lastPlayedTimestamp
+            )
+        }.toImmutableList()
     }
-    val groupedSongs = remember(recentlyPlayedSongs, selectedRange, todayLabel, yesterdayLabel) {
-        groupRecentlyPlayedSongs(
-            songs = recentlyPlayedSongs,
+
+    val rangeName = stringResource(selectedRange.statsRangeStringResource()).lowercase()
+
+    SongTimelineScreen(
+        title = screenTitle,
+        queueName = queueRecentlyPlayed,
+        isLoading = recentlyPlayedSourceSongs == null,
+        items = timelineItems,
+        selectedRange = selectedRange,
+        onRangeSelected = { selectedRange = it },
+        emptyTitle = stringResource(Res.string.presentation_batch_b_recent_empty_title, rangeName),
+        emptySubtitle = stringResource(Res.string.presentation_batch_b_recent_empty_subtitle),
+        playerViewModel = playerViewModel,
+        onBack = onBack,
+        onOpenAlbum = onOpenAlbum,
+        onOpenArtist = onOpenArtist,
+        onOpenGenre = onOpenGenre
+    )
+}
+
+@Composable
+internal fun SongTimelineScreen(
+    title: String,
+    queueName: String,
+    isLoading: Boolean,
+    items: ImmutableList<SongTimelineItem>,
+    selectedRange: StatsTimeRange,
+    onRangeSelected: (StatsTimeRange) -> Unit,
+    emptyTitle: String,
+    emptySubtitle: String,
+    playerViewModel: SharedPlayerViewModel,
+    onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenGenre: (String) -> Unit = {}
+) {
+    val shuffleLabel = stringResource(Res.string.shortcut_shuffle_short)
+    val todayLabel = stringResource(Res.string.presentation_batch_b_date_today)
+    val yesterdayLabel = stringResource(Res.string.presentation_batch_b_date_yesterday)
+
+    val currentSongId by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val isPlaying by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val swipeToQueue = rememberSwipeToQueue(playerViewModel)
+
+    val lazyListState = rememberLazyListState()
+    var songForOptions by remember { mutableStateOf<Song?>(null) }
+
+    val groupedSongs = remember(items, selectedRange, todayLabel, yesterdayLabel) {
+        groupTimelineSongs(
+            songs = items,
             range = selectedRange,
             todayLabel = todayLabel,
             yesterdayLabel = yesterdayLabel
         )
     }
-    val queueSongs = remember(recentlyPlayedSongs) {
-        recentlyPlayedSongs.map { it.song }.toImmutableList()
+    val queueSongs = remember(items) {
+        items.map { it.song }.toImmutableList()
     }
     LaunchedEffect(queueSongs) {
         if (queueSongs.isNotEmpty()) {
@@ -183,7 +227,7 @@ fun RecentlyPlayedScreen(
             .fillMaxSize()
             .background(backgroundBrush)
     ) {
-        if (recentlyPlayedSourceSongs == null) {
+        if (isLoading) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -197,35 +241,35 @@ fun RecentlyPlayedScreen(
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "recently_played_header") {
+                item(key = "timeline_header") {
                     ExpressiveRecentlyPlayedHeader(
-                        title = stringResource(Res.string.presentation_batch_b_recently_played_title),
+                        title = title,
                         scrollState = lazyListState
                     )
                 }
 
-                item(key = "recently_played_range_selector") {
+                item(key = "timeline_range_selector") {
                     RecentlyPlayedRangeSelector(
                         selected = selectedRange,
-                        onRangeSelected = { selectedRange = it }
+                        onRangeSelected = onRangeSelected
                     )
                 }
 
                 if (queueSongs.isNotEmpty()) {
-                    item(key = "recently_played_actions") {
+                    item(key = "timeline_actions") {
                         RecentlyPlayedActions(
                             onPlay = {
                                 if (queueSongs.isEmpty()) return@RecentlyPlayedActions
                                 playerViewModel.playSongs(
                                     songs = queueSongs,
                                     startIndex = 0,
-                                    sourceName = queueRecentlyPlayed
+                                    sourceName = queueName
                                 )
                             },
                             onShuffle = {
                                 playerViewModel.playSongsShuffled(
                                     songsToPlay = queueSongs,
-                                    queueName = queueRecentlyPlayed,
+                                    queueName = queueName,
                                     startAtZero = true
                                 )
                             },
@@ -235,16 +279,17 @@ fun RecentlyPlayedScreen(
                     }
                 }
 
-                if (recentlyPlayedSongs.isEmpty()) {
-                    item(key = "recently_played_empty") {
-                        RecentlyPlayedEmptyState(
-                            range = selectedRange,
+                if (items.isEmpty()) {
+                    item(key = "timeline_empty") {
+                        TimelineEmptyState(
+                            title = emptyTitle,
+                            subtitle = emptySubtitle,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
                 } else {
                     groupedSongs.forEachIndexed { groupIndex, group ->
-                        item(key = "recently_played_time_${groupIndex}_${group.key}") {
+                        item(key = "timeline_time_${groupIndex}_${group.key}") {
                             RecentlyPlayedTimestampDivider(
                                 label = group.label,
                                 isHourBucket = group.isHourBucket,
@@ -254,7 +299,7 @@ fun RecentlyPlayedScreen(
                         items(
                             items = group.songs,
                             key = { songUi -> songUi.song.id },
-                            contentType = { "recently_played_song" }
+                            contentType = { "timeline_song" }
                         ) { item ->
                             EnhancedSongListItem(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -266,7 +311,7 @@ fun RecentlyPlayedScreen(
                                     playerViewModel.playSongs(
                                         songs = queueSongs,
                                         startIndex = idx,
-                                        sourceName = queueRecentlyPlayed
+                                        sourceName = queueName
                                     )
                                 },
                                 onSwipeToQueue = swipeToQueue?.let { { it(item.song) } },
@@ -300,7 +345,7 @@ fun RecentlyPlayedScreen(
         RecentlyPlayedSongOptionsSheet(
             song = song,
             queueSongs = queueSongs,
-            queueName = queueRecentlyPlayed,
+            queueName = queueName,
             playerViewModel = playerViewModel,
             onDismiss = { songForOptions = null },
             onNavigateToAlbum = { onOpenAlbum(it.albumId.toString()) },
@@ -544,11 +589,11 @@ private fun RecentlyPlayedTimestampDivider(
 }
 
 @Composable
-private fun RecentlyPlayedEmptyState(
-    range: StatsTimeRange,
+private fun TimelineEmptyState(
+    title: String,
+    subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    val rangeName = stringResource(range.statsRangeStringResource()).lowercase()
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = AbsoluteSmoothCornerShape(
@@ -568,12 +613,12 @@ private fun RecentlyPlayedEmptyState(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = stringResource(Res.string.presentation_batch_b_recent_empty_title, rangeName),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = stringResource(Res.string.presentation_batch_b_recent_empty_subtitle),
+                text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -585,28 +630,28 @@ private data class TimestampGroup(
     val key: String,
     val label: String,
     val isHourBucket: Boolean,
-    val songs: List<RecentlyPlayedSongUiModel>
+    val songs: List<SongTimelineItem>
 )
 
-private fun groupRecentlyPlayedSongs(
-    songs: List<RecentlyPlayedSongUiModel>,
+private fun groupTimelineSongs(
+    songs: List<SongTimelineItem>,
     range: StatsTimeRange,
     todayLabel: String,
     yesterdayLabel: String
 ): List<TimestampGroup> {
     if (songs.isEmpty()) return emptyList()
     val timeZone = TimeZone.currentSystemDefault()
-    val sorted = songs.sortedByDescending { it.lastPlayedTimestamp }
+    val sorted = songs.sortedByDescending { it.timestampMillis }
 
     val groups = mutableListOf<TimestampGroup>()
     var currentBucketKey: String? = null
     var currentLabel: String? = null
     var currentIsHourBucket = false
-    var bucket = mutableListOf<RecentlyPlayedSongUiModel>()
+    var bucket = mutableListOf<SongTimelineItem>()
 
     sorted.forEach { item ->
         val timeBucket = resolveTimestampBucket(
-            timestamp = item.lastPlayedTimestamp,
+            timestamp = item.timestampMillis,
             range = range,
             timeZone = timeZone,
             todayLabel = todayLabel,

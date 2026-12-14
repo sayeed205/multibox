@@ -41,9 +41,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
 import com.hitarashi.multibox.data.model.Playlist
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.model.isSmartPlaylist
@@ -59,8 +62,10 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewMode
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
+import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.launch
 import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.action_add_to_queue
 import multibox.shared.generated.resources.cd_add_to_playlist
@@ -89,6 +94,9 @@ fun RecentlyPlayedSongOptionsSheet(
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    val downloadStates by playerViewModel.telegramDownloadManager.downloadStates.collectAsStateWithLifecycle()
+    val bridge = rememberPlatformAppBridge()
+    val scope = rememberCoroutineScope()
     var showPlaylistPicker by remember(song.id) { mutableStateOf(false) }
 
     LaunchedEffect(song.id) {
@@ -96,6 +104,21 @@ fun RecentlyPlayedSongOptionsSheet(
     }
     val sheetSong = selectedSongForInfo?.takeIf { it.id == song.id } ?: song
     val isFavorite = favoriteSongIds.contains(sheetSong.id)
+    var resolvedAppleTrackId by remember(sheetSong.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(sheetSong.id, sheetSong.isTelegramTrack) {
+        resolvedAppleTrackId = if (sheetSong.isTelegramTrack) {
+            playerViewModel.resolveAppleTrackIdForSong(sheetSong)
+        } else {
+            null
+        }
+    }
+    val activeDownloadState = resolvedAppleTrackId?.let { trackId ->
+        downloadStates.entries.firstOrNull { it.key.appleTrackId == trackId }?.value
+    }
+    val isDownloading = activeDownloadState is TelegramDownloadState.Queued ||
+        activeDownloadState is TelegramDownloadState.Downloading
+    val downloadProgressPct = (activeDownloadState as? TelegramDownloadState.Downloading)
+        ?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
 
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
@@ -222,43 +245,100 @@ fun RecentlyPlayedSongOptionsSheet(
                 }
             }
 
+            val hasNavigationOptions = sheetSong.albumId != 0L ||
+                sheetSong.artistId != 0L ||
+                !sheetSong.genre.isNullOrBlank()
+            if (hasNavigationOptions) {
+                Surface(
+                    shape = ShapeCache.smooth24,
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        var hasPrecedingNavItem = false
+                        if (sheetSong.albumId != 0L) {
+                            SongOptionRow(
+                                symbol = MaterialSymbols.Album,
+                                label = "Go to ${stringResource(Res.string.presentation_batch_g_genre_sort_album)}: ${sheetSong.album}",
+                                onClick = {
+                                    onNavigateToAlbum(sheetSong)
+                                    onDismiss()
+                                }
+                            )
+                            hasPrecedingNavItem = true
+                        }
+                        if (sheetSong.artistId != 0L) {
+                            if (hasPrecedingNavItem) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            }
+                            SongOptionRow(
+                                symbol = MaterialSymbols.Person,
+                                label = "Go to ${stringResource(Res.string.presentation_batch_g_genre_sort_artist)}: ${sheetSong.displayArtist}",
+                                onClick = {
+                                    onNavigateToArtist(sheetSong.artistId.toString())
+                                    onDismiss()
+                                }
+                            )
+                            hasPrecedingNavItem = true
+                        }
+                        sheetSong.genre?.takeIf { it.isNotBlank() }?.let { genre ->
+                            if (hasPrecedingNavItem) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            }
+                            SongOptionRow(
+                                symbol = MaterialSymbols.MusicNote,
+                                label = "Go to Genre: $genre",
+                                onClick = {
+                                    onNavigateToGenre(sheetSong)
+                                    onDismiss()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             Surface(
                 shape = ShapeCache.smooth24,
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (sheetSong.albumId != 0L) {
+                    if (sheetSong.isTelegramTrack) {
+                        val downloadLabel = when {
+                            sheetSong.isOfflineDownloaded -> "Remove downloaded file"
+                            isDownloading -> downloadProgressPct?.let { "Downloading ($it%)…" } ?: "Downloading…"
+                            else -> "Download"
+                        }
+                        val downloadSymbol = if (sheetSong.isOfflineDownloaded) {
+                            MaterialSymbols.DeleteOutline
+                        } else {
+                            MaterialSymbols.Download
+                        }
                         SongOptionRow(
-                            symbol = MaterialSymbols.Album,
-                            label = "Go to ${stringResource(Res.string.presentation_batch_g_genre_sort_album)}: ${sheetSong.album}",
+                            symbol = downloadSymbol,
+                            label = downloadLabel,
+                            enabled = !isDownloading,
                             onClick = {
-                                onNavigateToAlbum(sheetSong)
+                                if (sheetSong.isOfflineDownloaded) {
+                                    playerViewModel.removeSingleSongDownload(sheetSong)
+                                } else {
+                                    playerViewModel.downloadSingleSong(sheetSong)
+                                }
                                 onDismiss()
                             }
                         )
-                    }
-                    if (sheetSong.artistId != 0L) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        SongOptionRow(
-                            symbol = MaterialSymbols.Person,
-                            label = "Go to ${stringResource(Res.string.presentation_batch_g_genre_sort_artist)}: ${sheetSong.displayArtist}",
-                            onClick = {
-                                onNavigateToArtist(sheetSong.artistId.toString())
+                    }
+                    SongOptionRow(
+                        symbol = MaterialSymbols.Share,
+                        label = "Share",
+                        onClick = {
+                            scope.launch {
+                                val (shareTitle, shareText) = playerViewModel.resolveSongSharePayload(sheetSong)
+                                bridge.shareText(title = shareTitle, text = shareText)
                                 onDismiss()
                             }
-                        )
-                    }
-                    sheetSong.genre?.takeIf { it.isNotBlank() }?.let { genre ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        SongOptionRow(
-                            symbol = MaterialSymbols.MusicNote,
-                            label = "Go to Genre: $genre",
-                            onClick = {
-                                onNavigateToGenre(sheetSong)
-                                onDismiss()
-                            }
-                        )
-                    }
+                        }
+                    )
                 }
             }
 
@@ -288,10 +368,13 @@ fun RecentlyPlayedSongOptionsSheet(
 private fun SongOptionRow(
     symbol: MaterialSymbol,
     label: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.55f),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = {
             Box(
