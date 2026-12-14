@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.model.Song
 import java.nio.file.Files
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -11,6 +12,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MpvAudioPlayerEngineTest {
 
     private class FakeTransport : MpvTransport {
@@ -113,5 +115,37 @@ class MpvAudioPlayerEngineTest {
 
         engine.release()
         loopback.close()
+    }
+
+    @Test
+    fun playSongsAppliesInitialStartPositionWhenFileLoads() = runTest {
+        val tempFile = Files.createTempFile("track-start-", ".mp3").toFile()
+        try {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val transport = FakeTransport()
+            val loopback = TdlibLoopbackStreamServer(object : TelegramFileStreamGateway {})
+            val engine = MpvAudioPlayerEngine(loopback, transport, dispatcher)
+
+            engine.playSongs(
+                songs = listOf(testSong("seek-1", tempFile.absolutePath)),
+                startIndex = 0,
+                playImmediately = true,
+                startPositionMs = 45_000L
+            )
+            assertThat(engine.currentPositionMs.value).isEqualTo(45_000L)
+
+            advanceUntilIdle()
+            transport.emit(MpvCommandSpec.MpvMessage.Event("file-loaded"))
+            advanceUntilIdle()
+
+            assertThat(
+                transport.sentCommands.any { it.contains("\"seek\"") && it.contains("45.0") }
+            ).isTrue()
+
+            engine.release()
+            loopback.close()
+        } finally {
+            tempFile.delete()
+        }
     }
 }

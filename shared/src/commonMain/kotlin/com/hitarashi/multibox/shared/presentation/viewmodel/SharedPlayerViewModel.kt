@@ -917,7 +917,8 @@ class SharedPlayerViewModel(
         songs: List<Song>,
         startIndex: Int = 0,
         sourceName: String = "Queue",
-        playImmediately: Boolean = true
+        playImmediately: Boolean = true,
+        startPositionMs: Long = 0L
     ) {
         if (songs.isEmpty()) return
         val clampedIndex = startIndex.coerceIn(0, songs.lastIndex)
@@ -930,7 +931,12 @@ class SharedPlayerViewModel(
             updatedQueue = songs,
             updatedSourceName = sourceName
         )
-        audioPlayerEngine.playSongs(songs, clampedIndex, playImmediately)
+        audioPlayerEngine.playSongs(
+            songs = songs,
+            startIndex = clampedIndex,
+            playImmediately = playImmediately,
+            startPositionMs = startPositionMs.coerceAtLeast(0L)
+        )
     }
 
     fun playShuffled(songs: List<Song>, sourceName: String = "Shuffled") {
@@ -960,13 +966,9 @@ class SharedPlayerViewModel(
             val queue = _playerUiState.value.currentPlaybackQueue
             val existingIdx = queue.indexOfFirst { it.id == song.id }
             if (existingIdx >= 0) {
-                playSongs(queue, startIndex = existingIdx, playImmediately = true)
+                playSongs(queue, startIndex = existingIdx, playImmediately = true, startPositionMs = targetMs)
             } else {
-                playSongs(listOf(song), startIndex = 0, playImmediately = true)
-            }
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(180L)
-                seekTo(targetMs)
+                playSongs(listOf(song), startIndex = 0, playImmediately = true, startPositionMs = targetMs)
             }
         }
     }

@@ -129,13 +129,13 @@ private fun rememberPlayerSheetContentDescription(
     }
 }
 
-private data class PlayerUiSheetSliceV2(
+private data class PlayerUiSheetSlice(
     val currentQueueSourceName: String = "",
     val preparingSongId: String? = null
 )
 
 @Composable
-fun UnifiedPlayerSheetV2(
+fun UnifiedPlayerSheet(
     playerViewModel: SharedPlayerViewModel,
     sheetCollapsedTargetY: Float,
     containerHeight: Dp,
@@ -193,13 +193,13 @@ fun UnifiedPlayerSheetV2(
     val playerUiSheetSlice by remember {
         playerViewModel.playerUiState
             .map { state ->
-                PlayerUiSheetSliceV2(
+                PlayerUiSheetSlice(
                     currentQueueSourceName = state.currentQueueSourceName,
                     preparingSongId = state.preparingSongId
                 )
             }
             .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = PlayerUiSheetSliceV2())
+    }.collectAsStateWithLifecycle(initialValue = PlayerUiSheetSlice())
     val currentQueueSourceName = playerUiSheetSlice.currentQueueSourceName
     val preparingSongId = playerUiSheetSlice.preparingSongId
 

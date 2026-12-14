@@ -38,7 +38,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class SharedPhase4KoinTest {
+class SharedCoreKoinTest {
 
     @Test
     fun dspPreferencesAndTelegramModulesResolveAndPersistThroughKoin() = runTest {

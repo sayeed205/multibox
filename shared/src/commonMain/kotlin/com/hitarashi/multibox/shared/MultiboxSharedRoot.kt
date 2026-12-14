@@ -102,7 +102,7 @@ import com.hitarashi.multibox.shared.ui.components.PlayerInternalNavigationBar
 import com.hitarashi.multibox.shared.ui.components.calculatePlayerSheetCollapsedTargetY
 import com.hitarashi.multibox.shared.ui.components.player.DacVolumeHud
 import com.hitarashi.multibox.shared.ui.components.player.MiniPlayerBottomSpacer
-import com.hitarashi.multibox.shared.ui.components.player.UnifiedPlayerSheetV2
+import com.hitarashi.multibox.shared.ui.components.player.UnifiedPlayerSheet
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarSurfaceHeight
 import com.hitarashi.multibox.shared.ui.components.sanitizeNavigationBarBottomInset
@@ -1196,7 +1196,7 @@ private fun MultiboxMainContainer(
                 miniPlayerPaddingEnd = horizontalPadding
             }
 
-            UnifiedPlayerSheetV2(
+            UnifiedPlayerSheet(
                 playerViewModel = playerViewModel,
                 sheetCollapsedTargetY = sheetCollapsedTargetY,
                 collapsedStateHorizontalPadding = miniPlayerPaddingStart,

@@ -103,7 +103,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
-class SharedPhase5KoinTest {
+class SharedPlaybackKoinTest {
 
     @Test
     fun allExtractedFeatureModulesResolveThroughSharedKoin() = runTest {
@@ -194,7 +194,7 @@ class SharedPhase5KoinTest {
             assertNotNull(koin.get<AudioPlayerEngine>())
             assertNotNull(koin.get<VideoPlayerEngine>())
 
-            // Phase 6B Shared ViewModels
+            // Shared ViewModels
             assertNotNull(koin.get<AccountOverviewViewModel>())
             assertNotNull(koin.get<AccountsViewModel>())
             assertNotNull(koin.get<TelegramBackfillViewModel>())

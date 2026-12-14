@@ -35,6 +35,7 @@ class MpvAudioPlayerEngine(
 
     private var shuffledOrder: List<Int> = emptyList()
     private var suppressNextEndFile: Boolean = false
+    private var pendingStartPositionSec: Double? = null
 
     init {
         scope.launch {
@@ -44,36 +45,42 @@ class MpvAudioPlayerEngine(
         }
     }
 
-    override fun playSongs(songs: List<Song>, startIndex: Int, playImmediately: Boolean) {
+    override fun playSongs(
+        songs: List<Song>,
+        startIndex: Int,
+        playImmediately: Boolean,
+        startPositionMs: Long
+    ) {
         if (songs.isEmpty()) {
             stop()
             return
         }
         val clampedIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val clampedStartMs = startPositionMs.coerceAtLeast(0L)
         val selected = songs[clampedIndex]
         shuffledOrder = if (_state.value.isShuffleEnabled) {
             buildShuffleOrder(songs.size, clampedIndex)
         } else {
             emptyList()
         }
-            _state.update {
-                it.copy(
-                    queue = songs.toList(),
-                    currentQueueIndex = clampedIndex,
-                    currentSong = selected,
-                    totalDurationMs = selected.duration.coerceAtLeast(0L),
-                    playWhenReady = playImmediately,
-                    isPlaying = false,
-                    isBuffering = true,
-                    audioMimeType = null,
-                    audioBitrate = null,
-                    audioSampleRate = null,
-                    audioBitDepth = null,
-                    errorMessage = null
-                )
-            }
-        _currentPositionMs.value = 0L
-        loadIndexIntoMpv(clampedIndex, playImmediately)
+        _state.update {
+            it.copy(
+                queue = songs.toList(),
+                currentQueueIndex = clampedIndex,
+                currentSong = selected,
+                totalDurationMs = selected.duration.coerceAtLeast(0L),
+                playWhenReady = playImmediately,
+                isPlaying = false,
+                isBuffering = true,
+                audioMimeType = null,
+                audioBitrate = null,
+                audioSampleRate = null,
+                audioBitDepth = null,
+                errorMessage = null
+            )
+        }
+        _currentPositionMs.value = clampedStartMs
+        loadIndexIntoMpv(clampedIndex, playImmediately, clampedStartMs)
     }
 
     override fun playPause() {
@@ -265,10 +272,15 @@ class MpvAudioPlayerEngine(
 
     private var loadJob: Job? = null
 
-    private fun loadIndexIntoMpv(index: Int, playImmediately: Boolean) {
+    private fun loadIndexIntoMpv(
+        index: Int,
+        playImmediately: Boolean,
+        startPositionMs: Long = 0L
+    ) {
         val song = _state.value.queue.getOrNull(index) ?: return
         loadJob?.cancel()
         suppressNextEndFile = true
+        pendingStartPositionSec = startPositionMs.takeIf { it > 0L }?.let { it / 1000.0 }
         _state.update {
             it.copy(
                 audioMimeType = null,
@@ -370,6 +382,12 @@ class MpvAudioPlayerEngine(
                     _state.update { it.copy(isBuffering = true) }
                 }
                 "file-loaded" -> {
+                    pendingStartPositionSec?.let { startSec ->
+                        transport.sendRaw(
+                            MpvCommandSpec.seekAbsoluteCommand(transport.nextRequestId(), startSec)
+                        )
+                        pendingStartPositionSec = null
+                    }
                     _state.update {
                         it.copy(
                             isBuffering = false,

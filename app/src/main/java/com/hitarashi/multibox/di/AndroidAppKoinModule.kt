@@ -4,36 +4,14 @@ import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
-import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.view.ViewGroup
 import androidx.annotation.OptIn
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -131,14 +109,16 @@ import com.hitarashi.multibox.data.worker.LibrarySyncGateway
 import com.hitarashi.multibox.data.worker.LocalLibraryChangeTracker
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
+import com.hitarashi.multibox.presentation.viewmodel.AndroidAudioPlayerEngine
 import com.hitarashi.multibox.presentation.viewmodel.AndroidBackupGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidBackupTransferTextProvider
+import com.hitarashi.multibox.presentation.viewmodel.AndroidExoVideoSurface
 import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
 import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaylistPlatformGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidSettingsPlatformGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidSetupPermissionsGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidUsbDacGateway
-import com.hitarashi.multibox.presentation.viewmodel.AndroidVideoMediaSourceBuilder
+import com.hitarashi.multibox.presentation.viewmodel.AndroidVideoPlayerEngine
 import com.hitarashi.multibox.presentation.viewmodel.ArtworkColorSchemeProvider
 import com.hitarashi.multibox.presentation.viewmodel.AudioOutputGateway
 import com.hitarashi.multibox.presentation.viewmodel.AudioOutputStateHolder
@@ -149,7 +129,6 @@ import com.hitarashi.multibox.presentation.viewmodel.PlaybackStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.SleepTimerStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.ThemeStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.UsbDacGateway
-import com.hitarashi.multibox.presentation.viewmodel.VideoPlayerUiState
 import com.hitarashi.multibox.presentation.viewmodel.exts.DeckController
 import com.hitarashi.multibox.shared.di.AndroidVideoPlatformDelegate
 import com.hitarashi.multibox.shared.di.AudioBpmReader
@@ -171,10 +150,6 @@ import com.hitarashi.multibox.shared.ui.platform.PlatformLocaleBridge
 import com.hitarashi.multibox.utils.AppLocaleManager
 import com.hitarashi.multibox.utils.AppShortcutManager
 import com.hitarashi.multibox.utils.FolderArtworkSettingsCoordinator
-import com.hitarashi.multibox.utils.MediaItemBuilder
-import io.github.peerless2012.ass.media.AssHandler
-import io.github.peerless2012.ass.media.kt.withAssSupport
-import io.github.peerless2012.ass.media.type.AssRenderType
 import io.ktor.client.HttpClient
 import java.io.File
 import java.net.InetAddress
@@ -182,22 +157,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.Dns
@@ -311,23 +276,23 @@ fun androidKoinModules(application: Application): List<Module> {
 
     val playbackModule = module {
         single<AudioPlayerEngine> {
-            AndroidAudioPlayerEngineAdapter(
+            AndroidAudioPlayerEngine(
                 playbackStateHolder = get(),
                 dualPlayerEngine = get(),
                 musicRepository = get()
             )
         }
         single {
-            AndroidVideoPlayerEngineAdapter(
+            AndroidVideoPlayerEngine(
                 context = appContext,
                 telegramGateway = get<TelegramFileStreamGateway>()
             )
         }
-        single<VideoPlayerEngine> { get<AndroidVideoPlayerEngineAdapter>() }
-        single<AndroidVideoPlatformDelegate> { get<AndroidVideoPlayerEngineAdapter>() }
+        single<VideoPlayerEngine> { get<AndroidVideoPlayerEngine>() }
+        single<AndroidVideoPlatformDelegate> { get<AndroidVideoPlayerEngine>() }
         single {
             VideoSurfaceRenderer { modifier ->
-                AndroidExoVideoSurface(videoAdapter = get(), modifier = modifier)
+                AndroidExoVideoSurface(videoEngine = get(), modifier = modifier)
             }
         }
         single<VideoOrientationController> {
@@ -617,617 +582,4 @@ private fun createHttpLoggingInterceptor(): HttpLoggingInterceptor = HttpLogging
     redactHeader("X-Emby-Token")
     redactHeader("X-Emby-Authorization")
     redactHeader("X-MediaBrowser-Token")
-}
-
-private class AndroidAudioPlayerEngineAdapter(
-    private val playbackStateHolder: PlaybackStateHolder,
-    private val dualPlayerEngine: DualPlayerEngine,
-    private val musicRepository: com.hitarashi.multibox.data.repository.MusicRepository
-) : AudioPlayerEngine {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val queueFlow = MutableStateFlow<List<Song>>(emptyList())
-    private var playRequestToken: Long = 0L
-    private var pendingQueueAttachJob: Job? = null
-    private var restoredQueueJob: Job? = null
-
-    init {
-        scope.launch {
-            dualPlayerEngine.activeMediaItem.collect { snapshot ->
-                if (snapshot?.mediaItem == null) return@collect
-                if (queueFlow.value.isNotEmpty() || restoredQueueJob?.isActive == true) return@collect
-                val master = dualPlayerEngine.masterPlayer
-                val mediaIds = if (dualPlayerEngine.isUsingWindowedQueue()) {
-                    dualPlayerEngine.getFullQueue().map { it.mediaId }
-                } else {
-                    (0 until master.mediaItemCount).map { master.getMediaItemAt(it).mediaId }
-                }
-                if (mediaIds.isEmpty()) return@collect
-                restoredQueueJob = launch {
-                    val songsById = withContext(Dispatchers.IO) {
-                        musicRepository.getSongsByIdsOnce(mediaIds).associateBy { it.id }
-                    }
-                    val restoredSongs = mediaIds.mapNotNull { songsById[it] }
-                    if (queueFlow.value.isEmpty() && restoredSongs.isNotEmpty()) {
-                        queueFlow.value = restoredSongs
-                    }
-                }
-            }
-        }
-    }
-
-    private fun pcmEncodingToBitDepth(pcmEncoding: Int): Int? = when (pcmEncoding) {
-        C.ENCODING_PCM_8BIT -> 8
-        C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
-        C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
-        C.ENCODING_PCM_32BIT,
-        C.ENCODING_PCM_32BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_FLOAT,
-        C.ENCODING_PCM_FLOAT_BIG_ENDIAN -> 32
-        else -> null
-    }
-
-    private fun isLocalSong(song: Song): Boolean {
-        if (song.isOfflineDownloaded) return true
-        val scheme = MediaItemBuilder.playbackUri(song).scheme?.lowercase()
-        return scheme != "tg" && scheme != "http" && scheme != "https"
-    }
-
-    override val currentPositionMs: StateFlow<Long>
-        get() = playbackStateHolder.currentPosition
-
-    override val state: StateFlow<AudioPlaybackSnapshot> = combine(
-        playbackStateHolder.stablePlayerState,
-        queueFlow,
-        dualPlayerEngine.activeAudioFormat
-    ) { stable, queue, formatSnapshot ->
-        val matchingFormat = formatSnapshot?.takeIf {
-            it.mediaId == null || it.mediaId == stable.currentSong?.id
-        }
-        AudioPlaybackSnapshot(
-            currentSong = stable.currentSong,
-            currentQueueIndex = stable.currentMediaItemIndex,
-            queue = queue,
-            isPlaying = stable.isPlaying,
-            playWhenReady = stable.playWhenReady,
-            totalDurationMs = stable.totalDuration,
-            isShuffleEnabled = stable.isShuffleEnabled,
-            repeatMode = PlaybackRepeatMode.fromCode(stable.repeatMode),
-            isBuffering = stable.isBuffering,
-            audioMimeType = matchingFormat?.sampleMimeType?.takeIf { it.isNotBlank() },
-            audioBitrate = matchingFormat?.bitrate?.takeIf { it > 0 },
-            audioSampleRate = matchingFormat?.sampleRate?.takeIf { it > 0 },
-            audioBitDepth = matchingFormat?.pcmEncoding?.let(::pcmEncodingToBitDepth)
-        )
-    }.stateIn(
-        scope = scope,
-        started = SharingStarted.Eagerly,
-        initialValue = AudioPlaybackSnapshot()
-    )
-
-    override fun playSongs(songs: List<Song>, startIndex: Int, playImmediately: Boolean) {
-        val requestToken = ++playRequestToken
-        pendingQueueAttachJob?.cancel()
-
-        if (songs.isEmpty()) {
-            queueFlow.value = emptyList()
-            stop()
-            return
-        }
-
-        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
-        val selected = songs[safeIndex]
-        val isBufferingNow = playImmediately && !isLocalSong(selected)
-
-        // Update UI state immediately before queueFlow emits so stale playback never lingers
-        // while MediaController/ExoPlayer replaces the current item or resolves a slow stream.
-        playbackStateHolder.clearCurrentPositionHints(selected.id)
-        playbackStateHolder.setCurrentPosition(0L)
-        playbackStateHolder.updateStablePlayerState { current ->
-            val songChanged = current.currentSong?.id != selected.id
-            current.copy(
-                currentSong = selected,
-                currentMediaItemIndex = safeIndex,
-                isPlaying = false,
-                playWhenReady = playImmediately,
-                isBuffering = isBufferingNow,
-                totalDuration = selected.duration.coerceAtLeast(0L),
-                lyrics = if (songChanged) null else current.lyrics,
-                isLoadingLyrics = if (songChanged) true else current.isLoadingLyrics
-            )
-        }
-        queueFlow.value = songs
-
-        val controller = playbackStateHolder.mediaController ?: return
-        if (controller.isPlaying || controller.playWhenReady) {
-            controller.pause()
-        }
-        val startMediaItem = MediaItemBuilder.build(selected)
-        controller.setMediaItem(startMediaItem, 0L)
-        controller.prepare()
-        if (playImmediately) {
-            controller.play()
-        }
-
-        if (songs.size > 1) {
-            pendingQueueAttachJob = scope.launch {
-                val (before, after) = withContext(Dispatchers.Default) {
-                    val beforeItems = if (safeIndex > 0) {
-                        songs.subList(0, safeIndex).map(MediaItemBuilder::build)
-                    } else {
-                        emptyList()
-                    }
-                    val afterItems = if (safeIndex < songs.lastIndex) {
-                        songs.subList(safeIndex + 1, songs.size).map(MediaItemBuilder::build)
-                    } else {
-                        emptyList()
-                    }
-                    beforeItems to afterItems
-                }
-                delay(120L)
-                if (requestToken != playRequestToken) return@launch
-                val activeController = playbackStateHolder.mediaController ?: return@launch
-                if (activeController.currentMediaItem?.mediaId != selected.id ||
-                    activeController.mediaItemCount != 1
-                ) {
-                    return@launch
-                }
-                if (after.isNotEmpty()) {
-                    activeController.addMediaItems(1, after)
-                }
-                if (before.isNotEmpty()) {
-                    activeController.addMediaItems(0, before)
-                }
-            }
-        }
-    }
-
-    override fun playPause() { scope.launch { playbackStateHolder.playPause() } }
-    override fun play() { scope.launch { playbackStateHolder.mediaController?.play() } }
-    override fun pause() { scope.launch { playbackStateHolder.mediaController?.pause() } }
-    override fun next() { scope.launch { playbackStateHolder.nextSong() } }
-    override fun previous() { scope.launch { playbackStateHolder.previousSong() } }
-    override fun seekTo(positionMs: Long) { scope.launch { playbackStateHolder.seekTo(positionMs) } }
-
-    override fun skipToQueueItem(index: Int) {
-        val selected = queueFlow.value.getOrNull(index)
-        if (selected != null) {
-            val isBufferingNow = !isLocalSong(selected)
-            playbackStateHolder.clearCurrentPositionHints(selected.id)
-            playbackStateHolder.setCurrentPosition(0L)
-            playbackStateHolder.updateStablePlayerState { current ->
-                val songChanged = current.currentSong?.id != selected.id
-                current.copy(
-                    currentSong = selected,
-                    currentMediaItemIndex = index,
-                    isPlaying = false,
-                    playWhenReady = true,
-                    isBuffering = isBufferingNow,
-                    totalDuration = selected.duration.coerceAtLeast(0L),
-                    lyrics = if (songChanged) null else current.lyrics,
-                    isLoadingLyrics = if (songChanged) true else current.isLoadingLyrics
-                )
-            }
-        }
-        scope.launch {
-            val controller = playbackStateHolder.mediaController ?: return@launch
-            if (index in 0 until controller.mediaItemCount) {
-                if (controller.isPlaying || controller.playWhenReady) {
-                    controller.pause()
-                }
-                controller.seekToDefaultPosition(index)
-                controller.prepare()
-                controller.play()
-            }
-        }
-    }
-
-    override fun setRepeatMode(mode: PlaybackRepeatMode) {
-        scope.launch { playbackStateHolder.setRepeatMode(mode.code) }
-    }
-
-    override fun setShuffleEnabled(enabled: Boolean) {
-        scope.launch {
-            val stable = playbackStateHolder.stablePlayerState.value
-            if (stable.isShuffleEnabled != enabled && queueFlow.value.isNotEmpty()) {
-                playbackStateHolder.toggleShuffle(
-                    currentSongs = queueFlow.value,
-                    currentSong = stable.currentSong,
-                    updateQueueCallback = { queueFlow.value = it }
-                )
-            }
-        }
-    }
-
-    override fun setPlaybackSpeed(speed: Float) {
-        scope.launch { playbackStateHolder.mediaController?.setPlaybackSpeed(speed) }
-    }
-
-    override fun setFastProgressUpdatesEnabled(enabled: Boolean) {
-        playbackStateHolder.setSliderUiMounted(enabled)
-    }
-
-    override fun setQueue(songs: List<Song>) {
-        queueFlow.value = songs
-    }
-
-    override fun removeQueueItem(index: Int) {
-        scope.launch {
-            playbackStateHolder.mediaController?.removeMediaItem(index)
-            val updated = queueFlow.value.toMutableList()
-            if (index in updated.indices) {
-                updated.removeAt(index)
-                queueFlow.value = updated
-            }
-        }
-    }
-
-    override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        scope.launch {
-            playbackStateHolder.mediaController?.moveMediaItem(fromIndex, toIndex)
-            val updated = queueFlow.value.toMutableList()
-            if (fromIndex in updated.indices && toIndex in updated.indices) {
-                val item = updated.removeAt(fromIndex)
-                updated.add(toIndex, item)
-                queueFlow.value = updated
-            }
-        }
-    }
-
-    override fun stop() { scope.launch { playbackStateHolder.mediaController?.stop() } }
-    override fun release() = Unit
-}
-
-@OptIn(UnstableApi::class)
-private class AndroidVideoPlayerEngineAdapter(
-    private val context: Context,
-    telegramGateway: TelegramFileStreamGateway
-) : VideoPlayerEngine, com.hitarashi.multibox.shared.di.AndroidVideoPlatformDelegate {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val mediaSourceBuilder = AndroidVideoMediaSourceBuilder(context, telegramGateway)
-    private val _state = MutableStateFlow(VideoPlaybackSnapshot())
-    override val state: StateFlow<VideoPlaybackSnapshot> = _state.asStateFlow()
-
-    private val _chapters = MutableStateFlow<List<com.hitarashi.multibox.shared.ui.platform.VideoChapter>>(emptyList())
-    override val chapters: StateFlow<List<com.hitarashi.multibox.shared.ui.platform.VideoChapter>> = _chapters.asStateFlow()
-
-    private val _embeddedSubtitleTracks = MutableStateFlow<List<com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack>>(emptyList())
-    override val embeddedSubtitleTracks: StateFlow<List<com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack>> = _embeddedSubtitleTracks.asStateFlow()
-
-    internal var assHandler: AssHandler? = null
-        private set
-    private var exoPlayer: ExoPlayer? = null
-    internal var attachedPlayerView: PlayerView? = null
-    internal var currentResizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
-    internal var currentSubtitleFraction: Float = 0.056f
-    private val _activePlayer = MutableStateFlow<ExoPlayer?>(null)
-    val activePlayer: StateFlow<ExoPlayer?> = _activePlayer.asStateFlow()
-    private var positionJob: Job? = null
-
-    private fun ensurePlayerOnMain(): ExoPlayer {
-        exoPlayer?.let { return it }
-        val handler = AssHandler(AssRenderType.OVERLAY_OPEN_GL).also { assHandler = it }
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .withAssSupport(handler)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 90_000, 2_500, 4_000)
-            .build()
-        val audioAttributes = AudioAttributes.Builder()
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .setUsage(C.USAGE_MEDIA)
-            .build()
-        return ExoPlayer.Builder(context, renderersFactory)
-            .setLoadControl(loadControl)
-            .setSeekParameters(SeekParameters.EXACT)
-            .build()
-            .apply {
-                setAudioAttributes(audioAttributes, true)
-                setHandleAudioBecomingNoisy(true)
-                handler.init(this)
-                addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        attachedPlayerView?.keepScreenOn = isPlaying
-                        syncSnapshot(this@apply)
-                    }
-                    override fun onPlaybackStateChanged(playbackState: Int) = syncSnapshot(this@apply)
-                    override fun onTracksChanged(tracks: Tracks) {
-                        val extracted = extractChapters(tracks)
-                        if (extracted.isNotEmpty()) _chapters.value = extracted
-                        val subs = extractSubs(tracks)
-                        _embeddedSubtitleTracks.value = subs
-                        val wantsSub = _state.value.bundle?.subtitleStream != null &&
-                            !trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-                        if (wantsSub && subs.isNotEmpty() && subs.none { it.isSelected }) {
-                            val firstTextGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT }
-                            if (firstTextGroup != null) {
-                                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                                    .setOverrideForType(TrackSelectionOverride(firstTextGroup.mediaTrackGroup, subs.first().trackIndex))
-                                    .build()
-                            }
-                        }
-                    }
-                    override fun onPlayerError(error: PlaybackException) {
-                        _state.update {
-                            it.copy(
-                                isPlaying = false,
-                                isBuffering = false,
-                                errorMessage = error.cause?.localizedMessage ?: error.localizedMessage ?: error.errorCodeName
-                            )
-                        }
-                    }
-                })
-                exoPlayer = this
-                _activePlayer.value = this
-            }
-    }
-
-    private fun syncSnapshot(player: ExoPlayer) {
-        val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _state.value.durationMs
-        _state.update {
-            it.copy(
-                isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                positionMs = player.currentPosition.coerceAtLeast(0L),
-                durationMs = duration,
-                errorMessage = if (player.playerError == null) null else it.errorMessage
-            )
-        }
-    }
-
-    private fun startPositionTicker() {
-        positionJob?.cancel()
-        positionJob = scope.launch {
-            while (isActive) {
-                exoPlayer?.let(::syncSnapshot)
-                delay(250L)
-            }
-        }
-    }
-
-    override suspend fun load(
-        media: MediaTitleWithStreams,
-        episode: MediaEpisodeGroup,
-        bundle: ResolvedPlaybackBundle,
-        startPositionMs: Long
-    ) = withContext(Dispatchers.Main.immediate) {
-        val player = ensurePlayerOnMain()
-        val handler = assHandler ?: return@withContext
-        _state.value = VideoPlaybackSnapshot(
-            media = media,
-            episode = episode,
-            bundle = bundle,
-            positionMs = startPositionMs.coerceAtLeast(0L),
-            isBuffering = true
-        )
-        val uiState = VideoPlayerUiState(
-            titleKey = media.title.titleKey,
-            episodeKey = episode.episode.episodeKey,
-            media = media,
-            episode = episode,
-            bundle = bundle,
-            initialPositionMs = startPositionMs
-        )
-        val source = mediaSourceBuilder.buildMediaSource(bundle, handler, uiState)
-        if (startPositionMs > 0L) player.setMediaSource(source, startPositionMs) else player.setMediaSource(source)
-        player.prepare()
-        player.playWhenReady = true
-        startPositionTicker()
-    }
-
-    override fun playPause() {
-        scope.launch {
-            val player = exoPlayer ?: return@launch
-            if (player.isPlaying) player.pause() else player.play()
-        }
-    }
-
-    override fun play() { scope.launch { exoPlayer?.play() } }
-    override fun pause() { scope.launch { exoPlayer?.pause() } }
-    override fun seekTo(positionMs: Long) { scope.launch { exoPlayer?.seekTo(positionMs.coerceAtLeast(0L)) } }
-
-    override fun setPlaybackSpeed(speed: Float) {
-        scope.launch {
-            val clamped = speed.coerceIn(0.25f, 3f)
-            exoPlayer?.setPlaybackSpeed(clamped)
-            _state.update { it.copy(playbackSpeed = clamped) }
-        }
-    }
-
-    override fun setVolume(volume: Float) {
-        scope.launch {
-            val clamped = volume.coerceIn(0f, 1f)
-            exoPlayer?.volume = clamped
-            _state.update { it.copy(volume = clamped) }
-        }
-    }
-
-    override fun stop() {
-        scope.launch {
-            positionJob?.cancel()
-            exoPlayer?.stop()
-            _state.update { it.copy(isPlaying = false, isBuffering = false) }
-        }
-    }
-
-    override fun applyResizeMode(mode: com.hitarashi.multibox.shared.ui.platform.VideoResizeMode) {
-        val mapped = when (mode) {
-            com.hitarashi.multibox.shared.ui.platform.VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-            com.hitarashi.multibox.shared.ui.platform.VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            com.hitarashi.multibox.shared.ui.platform.VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-        }
-        currentResizeMode = mapped
-        attachedPlayerView?.resizeMode = mapped
-    }
-
-    override fun applySubtitleScale(scale: Float, fractionalTextSize: Float) {
-        currentSubtitleFraction = fractionalTextSize
-        assHandler?.render?.setFontScale(scale)
-        attachedPlayerView?.subtitleView?.setFractionalTextSize(fractionalTextSize)
-    }
-
-    override fun preparePreferredSubtitleLanguages(bundleHasSubtitle: Boolean, preferredLangs: List<String>) {
-        scope.launch {
-            val player = ensurePlayerOnMain()
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !bundleHasSubtitle)
-                .setPreferredTextLanguages(*preferredLangs.toTypedArray())
-                .setSelectUndeterminedTextLanguage(bundleHasSubtitle)
-                .build()
-        }
-    }
-
-    override fun selectEmbeddedSubtitleTrack(track: com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack) {
-        scope.launch {
-            val player = exoPlayer ?: return@launch
-            val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-            val targetGroup = textGroups.getOrNull(track.groupIndex) ?: return@launch
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(TrackSelectionOverride(targetGroup.mediaTrackGroup, track.trackIndex))
-                .build()
-        }
-    }
-
-    override fun setEmbeddedSubtitlesDisabled(disabled: Boolean) {
-        scope.launch {
-            val player = exoPlayer ?: return@launch
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disabled)
-                .build()
-        }
-    }
-
-    override fun retryPlayback() {
-        scope.launch {
-            val player = exoPlayer ?: return@launch
-            _state.update { it.copy(errorMessage = null, isBuffering = true) }
-            player.prepare()
-            player.playWhenReady = true
-        }
-    }
-
-    override fun release() {
-        scope.launch {
-            positionJob?.cancel()
-            exoPlayer?.release()
-            exoPlayer = null
-            attachedPlayerView = null
-            _activePlayer.value = null
-            assHandler?.release()
-            assHandler = null
-            _chapters.value = emptyList()
-            _embeddedSubtitleTracks.value = emptyList()
-            _state.value = VideoPlaybackSnapshot()
-        }
-    }
-
-    private fun extractChapters(tracks: Tracks): List<com.hitarashi.multibox.shared.ui.platform.VideoChapter> {
-        val chapters = ArrayList<com.hitarashi.multibox.shared.ui.platform.VideoChapter>()
-        val seen = HashSet<Pair<Long, String>>()
-        for (group in tracks.groups) {
-            for (trackIndex in 0 until group.length) {
-                val metadata = group.getTrackFormat(trackIndex).metadata ?: continue
-                for (entryIndex in 0 until metadata.length()) {
-                    val chapter = metadata.get(entryIndex) as? Chapter ?: continue
-                    if (chapter.isHidden) continue
-                    val title = chapter.title?.value?.trim().orEmpty()
-                    if (title.isEmpty()) continue
-                    val startMs = chapter.startTimeMs.coerceAtLeast(0L)
-                    if (seen.add(startMs to title)) {
-                        chapters.add(
-                            com.hitarashi.multibox.shared.ui.platform.VideoChapter(
-                                title = title,
-                                startTimeMs = startMs,
-                                endTimeMs = chapter.endTimeMs.coerceAtLeast(startMs)
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        return chapters.sortedBy { it.startTimeMs }
-    }
-
-    private fun extractSubs(tracks: Tracks): List<com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack> {
-        val result = ArrayList<com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack>()
-        val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-        textGroups.forEachIndexed { groupIdx, group ->
-            for (i in 0 until group.length) {
-                val format = group.getTrackFormat(i)
-                val lang = format.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
-                val title = format.label?.takeIf { it.isNotBlank() }
-                    ?: format.labels.firstOrNull()?.value?.takeIf { it.isNotBlank() }
-                val label = when {
-                    title != null && lang != null && !title.contains(lang, ignoreCase = true) ->
-                        "${lang.uppercase()} · $title"
-                    title != null -> title
-                    lang != null -> lang.uppercase()
-                    else -> "Track ${result.size + 1}"
-                }
-                result += com.hitarashi.multibox.shared.ui.platform.PlayerSubtitleTrack(
-                    groupIndex = groupIdx,
-                    trackIndex = i,
-                    label = label,
-                    language = lang,
-                    isSelected = group.isTrackSelected(i)
-                )
-            }
-        }
-        return result
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun AndroidExoVideoSurface(
-    videoAdapter: AndroidVideoPlayerEngineAdapter,
-    modifier: Modifier = Modifier
-) {
-    val player by videoAdapter.activePlayer.collectAsStateWithLifecycle()
-    val transparentSubtitleStyle = CaptionStyleCompat(
-        AndroidColor.WHITE,
-        AndroidColor.TRANSPARENT,
-        AndroidColor.TRANSPARENT,
-        CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-        AndroidColor.BLACK,
-        null
-    )
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
-                resizeMode = videoAdapter.currentResizeMode
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                subtitleView?.apply {
-                    setViewType(SubtitleView.VIEW_TYPE_CANVAS)
-                    setStyle(transparentSubtitleStyle)
-                    setApplyEmbeddedStyles(false)
-                    setApplyEmbeddedFontSizes(false)
-                    setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
-                    videoAdapter.assHandler?.let { withAssSupport(it) }
-                }
-                videoAdapter.attachedPlayerView = this
-            }
-        },
-        update = { playerView ->
-            videoAdapter.attachedPlayerView = playerView
-            if (playerView.player !== player) {
-                playerView.player = player
-            }
-            playerView.resizeMode = videoAdapter.currentResizeMode
-            playerView.subtitleView?.apply {
-                setStyle(transparentSubtitleStyle)
-                setApplyEmbeddedStyles(false)
-                setApplyEmbeddedFontSizes(false)
-                setFractionalTextSize(videoAdapter.currentSubtitleFraction)
-            }
-        }
-    )
 }

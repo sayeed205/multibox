@@ -51,7 +51,12 @@ interface AudioPlayerEngine {
     val state: StateFlow<AudioPlaybackSnapshot>
     val currentPositionMs: StateFlow<Long>
 
-    fun playSongs(songs: List<Song>, startIndex: Int = 0, playImmediately: Boolean = true)
+    fun playSongs(
+        songs: List<Song>,
+        startIndex: Int = 0,
+        playImmediately: Boolean = true,
+        startPositionMs: Long = 0L
+    )
     fun playPause()
     fun play()
     fun pause()
