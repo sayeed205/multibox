@@ -615,8 +615,13 @@ class TdlibMediaCatalogGateway(
                 return@runCatching state
             }
 
-            val deadlineMs = Clock.System.now().toEpochMilliseconds() + timeoutMs.coerceAtLeast(1_000L)
-            while (Clock.System.now().toEpochMilliseconds() < deadlineMs) {
+            var lastStreamRequestAtMs = Clock.System.now().toEpochMilliseconds()
+            var pollsSinceRequest = 0
+            val deadlineMs = lastStreamRequestAtMs + timeoutMs.coerceAtLeast(1_000L)
+            while (true) {
+                val nowMs = Clock.System.now().toEpochMilliseconds()
+                if (nowMs >= deadlineMs) break
+
                 val updated = withTimeoutOrNull(180L) {
                     authGateway.updates
                         .filterIsInstance<UpdateFile>()
@@ -628,6 +633,24 @@ class TdlibMediaCatalogGateway(
 
                 if (hasReadableBytes(state, safePos) || isPastEof(state, safePos)) {
                     return@runCatching state
+                }
+
+                // TDLib keeps one active download window per fileId; if an adjacent open or prefetch
+                // reset downloadOffset away from safePos, re-assert the requested byte offset.
+                pollsSinceRequest++
+                val afterPollMs = Clock.System.now().toEpochMilliseconds()
+                if (!state.isDownloadingCompleted &&
+                    state.downloadOffset != safePos &&
+                    (pollsSinceRequest >= 5 || afterPollMs - lastStreamRequestAtMs >= 1_000L)
+                ) {
+                    pollsSinceRequest = 0
+                    lastStreamRequestAtMs = afterPollMs
+                    requestFileStream(fileId, safePos).getOrNull()?.let { refreshed ->
+                        state = refreshed
+                        if (hasReadableBytes(state, safePos) || isPastEof(state, safePos)) {
+                            return@runCatching state
+                        }
+                    }
                 }
             }
             throw IllegalStateException(

@@ -160,6 +160,9 @@ open class SearchStateHolder(
                                 )
                                 return@launch
                             }
+                            scope?.launch {
+                                runCatching { catalogRepo.matchAndEnrichOwnedFromSearch(rawCatalog) }
+                            }
                             combine(
                                 catalogRepo.observeOwnedTrackIds(),
                                 catalogRepo.observeOwnedAlbumIds(),

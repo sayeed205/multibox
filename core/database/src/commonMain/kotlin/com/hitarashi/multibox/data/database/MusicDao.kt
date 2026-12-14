@@ -690,6 +690,20 @@ interface MusicDao {
     ): Flow<List<SongEntity>>
 
     @Query("""
+        SELECT """ + SONG_LIST_PROJECTION + """
+        FROM songs
+        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND (LOWER(content_uri_string) NOT LIKE 'tg://%' OR TRIM(file_path) != '')
+        ORDER BY date_added DESC, id DESC
+        LIMIT :limit
+    """)
+    fun getOfflineReadyPreviewSongs(
+        limit: Int,
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean
+    ): Flow<List<SongEntity>>
+
+    @Query("""
         SELECT id, parent_directory_path, title, album_art_uri_string FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (

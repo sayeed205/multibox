@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +158,11 @@ fun RecentlyPlayedScreen(
     }
     val queueSongs = remember(recentlyPlayedSongs) {
         recentlyPlayedSongs.map { it.song }.toImmutableList()
+    }
+    LaunchedEffect(queueSongs) {
+        if (queueSongs.isNotEmpty()) {
+            playerViewModel.enrichSongsOnDemand(queueSongs.take(30))
+        }
     }
 
     val surfaceColor = MaterialTheme.colorScheme.surface

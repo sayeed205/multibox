@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.hitarashi.multibox.data.telegram.TelegramBackfillScope
 import com.hitarashi.multibox.shared.ui.components.TelegramBackfillStatusBanner
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -89,6 +90,21 @@ fun WatchHomeScreen(
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
     val heroItems = uiState.heroCarouselItems
+    LaunchedEffect(heroItems, uiState.latestAdded, uiState.genreSections) {
+        val keys = buildList {
+            heroItems.forEach { add(it) }
+            uiState.latestAdded.take(15).forEach { add(it) }
+            uiState.genreSections.take(3).forEach { sec ->
+                sec.items.take(8).forEach { add(it) }
+            }
+        }
+            .filter { it.title.metadataFetchedAt == 0L || it.title.posterUrl.isNullOrBlank() }
+            .map { it.title.titleKey }
+            .distinct()
+        if (keys.isNotEmpty()) {
+            viewModel.enrichTitlesOnDemand(keys)
+        }
+    }
     val hasHeroBackdrop = uiState.spaceTitles.isNotEmpty() && heroItems.isNotEmpty()
     val heroPagerState = rememberPagerState(pageCount = { heroItems.size })
     val heroScrollUpPx by remember {
@@ -147,25 +163,26 @@ fun WatchHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
                     if (uiState.spaceTitles.isEmpty()) {
-                        item(key = "telegram_backfill_banner_empty") {
-                            TelegramBackfillStatusBanner(
-                                modifier = Modifier
-                                    .statusBarsPadding()
-                                    .padding(top = 72.dp, start = 16.dp, end = 16.dp)
-                            )
-                        }
                         item(key = "empty_space") {
-                            EpisodicOnboardingCard(
-                                experience = experience,
-                                hasBotChannels = uiState.hasBotChannels,
-                                isSyncing = uiState.isSyncing,
-                                onSync = { viewModel.syncCatalog() },
-                                onOpenTelegramCatalog = onOpenTelegramCatalog,
-                                onOpenAccounts = onOpenAccounts,
+                            Column(
                                 modifier = Modifier
-                                    .padding(top = 12.dp)
-                                    .padding(horizontal = 16.dp)
-                            )
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(top = 80.dp, start = 16.dp, end = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TelegramBackfillStatusBanner(
+                                    scope = TelegramBackfillScope.VIDEO
+                                )
+                                EpisodicOnboardingCard(
+                                    experience = experience,
+                                    hasBotChannels = uiState.hasBotChannels,
+                                    isSyncing = uiState.isSyncing,
+                                    onSync = { viewModel.syncCatalog() },
+                                    onOpenTelegramCatalog = onOpenTelegramCatalog,
+                                    onOpenAccounts = onOpenAccounts
+                                )
+                            }
                         }
                     } else {
                         item(key = "hero_pager") {
@@ -187,6 +204,7 @@ fun WatchHomeScreen(
 
                         item(key = "telegram_backfill_banner") {
                             TelegramBackfillStatusBanner(
+                                scope = TelegramBackfillScope.VIDEO,
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }

@@ -242,4 +242,11 @@ open class ReadingsHubViewModel(
     fun dismissStatusMessage() {
         _statusMessage.value = null
     }
+
+    fun enrichSeriesOnDemand(seriesKeys: Collection<String>) {
+        if (seriesKeys.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { readingsRepository.hydrateSeriesOnDemand(seriesKeys) }
+        }
+    }
 }

@@ -124,6 +124,8 @@ import com.hitarashi.multibox.data.model.isSmartPlaylist
 import com.hitarashi.multibox.shared.presentation.viewmodel.AppleMusicOnlineSearchUiState
 import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
+import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import com.hitarashi.multibox.shared.presentation.viewmodel.encodePercentEncoded
 import com.hitarashi.multibox.shared.ui.components.AlbumMultiSelectionOptionSheet
 import com.hitarashi.multibox.shared.ui.components.BatchPlaylistPickerSheet
@@ -210,6 +212,8 @@ fun SearchScreen(
     playlistViewModel: PlaylistViewModel = koinViewModel()
 ) {
     var searchQuery by rememberSaveable { mutableStateOf(playerViewModel.searchQuery) }
+    val searchBarState = rememberSearchBarState()
+    val textFieldState = rememberTextFieldState(initialText = searchQuery)
     val statusBarTopInset = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
@@ -251,6 +255,7 @@ fun SearchScreen(
                 is AppleMusicLinkTarget.Search -> {
                     if (target.query.isNotBlank()) {
                         searchQuery = target.query
+                        textFieldState.setTextAndPlaceCursorAtEnd(target.query)
                         playerViewModel.updateSearchQuery(target.query)
                         playerViewModel.performSearch(target.query)
                     }
@@ -360,20 +365,12 @@ fun SearchScreen(
                     unfocusedContainerColor = Color.Transparent,
                     cursorColor = MaterialTheme.colorScheme.primary
                 )
-                val searchBarState = rememberSearchBarState()
-                val textFieldState = rememberTextFieldState(initialText = searchQuery)
-
                 LaunchedEffect(textFieldState) {
                     snapshotFlow { textFieldState.text.toString() }.collectLatest { currentText ->
                         if (searchQuery != currentText) {
                             searchQuery = currentText
                             playerViewModel.updateSearchQuery(currentText)
                         }
-                    }
-                }
-                LaunchedEffect(searchQuery) {
-                    if (textFieldState.text.toString() != searchQuery) {
-                        textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
                     }
                 }
 
@@ -1074,6 +1071,13 @@ fun SearchResultsList(
                 }
             }
         }
+    }
+
+    ViewportListEnrichmentEffect(listState = listState) { range ->
+        val visibleSongs = collectWindowItems(range, resultItemKeys.size) { index ->
+            (resultItemKeys.getOrNull(index) as? SearchResultItem.SongItem)?.song
+        }
+        playerViewModel.enrichSongsOnDemand(visibleSongs)
     }
 
     LazyColumn(

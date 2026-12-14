@@ -494,6 +494,32 @@ class CatalogMusicRepositoryTest {
         }
 
         @Test
+        fun `searchSongs deduplicates identical song copies preferring playable offline`() = runTest(testDispatcher) {
+            val remoteCopy = createSongEntity(
+                id = -10L,
+                title = "Duplicate Song",
+                artistName = "Same Artist",
+                genre = "Pop",
+                filePath = "",
+                parentDirectoryPath = ""
+            ).copy(contentUriString = "tg://chat/1/msg/2?file=3", bitrate = 320_000)
+            val offlineCopy = createSongEntity(
+                id = -11L,
+                title = "Duplicate Song",
+                artistName = "Same Artist",
+                genre = "Pop",
+                filePath = "/cache/dup.flac",
+                parentDirectoryPath = ""
+            ).copy(contentUriString = "tg://chat/9/msg/8?file=7", bitrate = 900_000)
+            every { mockMusicDao.searchSongsLimited("duplicate", any(), any(), any()) } returns
+                flowOf(listOf(remoteCopy, offlineCopy))
+
+            val results = musicRepository.searchSongs("duplicate").first()
+
+            assertEquals(listOf("-11"), results.map { it.id })
+        }
+
+        @Test
         fun `lyrics filter finds a phrase in a later batch without running metadata search`() = runTest {
             val tracker = mockk<InvalidationTracker>()
             every { mockDatabase.invalidationTracker } returns tracker

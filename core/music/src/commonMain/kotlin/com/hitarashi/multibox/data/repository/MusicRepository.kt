@@ -11,6 +11,7 @@ import com.hitarashi.multibox.data.model.SearchHistoryItem
 import com.hitarashi.multibox.data.model.SearchResultItem
 import com.hitarashi.multibox.data.model.Song
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface MusicRepository {
     fun getAudioFiles(): Flow<List<Song>>
@@ -98,6 +99,15 @@ interface MusicRepository {
     fun getDistinctAlbumArtSongs(): Flow<List<Song>>
 
     fun getHomeMixPreviewSongs(limit: Int): Flow<List<Song>>
+
+    fun getOfflineReadyPreviewSongs(limit: Int): Flow<List<Song>> =
+        getAudioFiles().map { songs ->
+            songs.asSequence()
+                .filter { it.isPlayableOffline }
+                .sortedByDescending { it.dateAdded }
+                .take(limit)
+                .toList()
+        }
 
     suspend fun getAllAlbumsOnce(
         storageFilter: com.hitarashi.multibox.data.model.StorageFilter = com.hitarashi.multibox.data.model.StorageFilter.ALL,

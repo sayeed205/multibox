@@ -401,6 +401,11 @@ class CatalogMusicRepository(
             musicDao.getHomeMixPreviewSongs(limit, dirs, apply).map { it.toSongs() }
         }.flowOn(platformIoDispatcher)
 
+    override fun getOfflineReadyPreviewSongs(limit: Int): Flow<List<Song>> =
+        directoryScopeFlow().flatMapLatest { (dirs, apply) ->
+            musicDao.getOfflineReadyPreviewSongs(limit, dirs, apply).map { it.toSongs() }
+        }.flowOn(platformIoDispatcher)
+
     override suspend fun getAllAlbumsOnce(storageFilter: StorageFilter, minTracks: Int): List<Album> {
         val (dirs, apply) = directoryScopeOnce()
         return musicDao.getAlbums(dirs, apply, storageFilter.value, minTracks).first().toAlbums()
@@ -445,8 +450,43 @@ class CatalogMusicRepository(
     override fun searchSongs(query: String): Flow<List<Song>> {
         if (query.isBlank()) return flowOf(emptyList())
         return directoryScopeFlow().flatMapLatest { (dirs, apply) ->
-            musicDao.searchSongsLimited(query, dirs, apply, SEARCH_RESULTS_LIMIT).map { it.toSongs() }
+            musicDao.searchSongsLimited(query, dirs, apply, SEARCH_RESULTS_LIMIT)
+                .map { deduplicateSearchSongs(it.toSongs()) }
         }.flowOn(platformIoDispatcher)
+    }
+
+    private fun deduplicateSearchSongs(songs: List<Song>): List<Song> {
+        if (songs.size <= 1) return songs
+        data class DedupKey(
+            val title: String,
+            val artist: String,
+            val album: String,
+            val durationSec: Long
+        )
+        val bestIndexByKey = HashMap<DedupKey, Int>(songs.size)
+        val chosen = ArrayList<Song>(songs.size)
+        songs.forEach { song ->
+            val key = DedupKey(
+                title = song.title.trim().lowercase(),
+                artist = song.displayArtist.trim().lowercase(),
+                album = song.album.trim().lowercase(),
+                durationSec = song.duration / 1000L
+            )
+            val existingIdx = bestIndexByKey[key]
+            if (existingIdx == null) {
+                bestIndexByKey[key] = chosen.size
+                chosen.add(song)
+            } else {
+                val existing = chosen[existingIdx]
+                val preferCandidate = (!existing.isPlayableOffline && song.isPlayableOffline) ||
+                    (existing.isPlayableOffline == song.isPlayableOffline &&
+                        (song.bitrate ?: 0) > (existing.bitrate ?: 0))
+                if (preferCandidate) {
+                    chosen[existingIdx] = song
+                }
+            }
+        }
+        return chosen
     }
 
     override fun searchAlbums(query: String, minTracks: Int): Flow<List<Album>> {

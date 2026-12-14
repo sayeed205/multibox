@@ -28,7 +28,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.LaunchedEffect
+import com.hitarashi.multibox.shared.ui.components.ViewportGridEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.clearText
@@ -334,7 +338,18 @@ fun ReadingsLibraryScreen(
                         }
                     }
                 } else {
+                    val gridState = rememberLazyGridState()
+                    ViewportGridEnrichmentEffect(gridState = gridState) { range ->
+                        val keys = collectWindowItems(range, filtered.size) { index ->
+                            filtered.getOrNull(index)
+                                ?.takeIf { it.entity.metadataFetchedAt == 0L || it.entity.coverUrl.isNullOrBlank() }
+                                ?.entity
+                                ?.seriesKey
+                        }
+                        viewModel.enrichSeriesOnDemand(keys)
+                    }
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(minSize = 112.dp),
                         contentPadding = PaddingValues(
                             start = 16.dp,
@@ -578,6 +593,14 @@ fun ReadingsSearchScreen(
             ) {
                 if (localMatches.isNotEmpty()) {
                     item(key = "hdr_local") {
+                        LaunchedEffect(localMatches) {
+                            val keys = localMatches.take(20)
+                                .filter { it.entity.metadataFetchedAt == 0L || it.entity.coverUrl.isNullOrBlank() }
+                                .map { it.entity.seriesKey }
+                            if (keys.isNotEmpty()) {
+                                viewModel.enrichSeriesOnDemand(keys)
+                            }
+                        }
                         Text(
                             text = if (query.isBlank()) "In Your Library" else "Library Matches",
                             style = MaterialTheme.typography.titleMedium,

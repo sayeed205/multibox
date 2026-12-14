@@ -318,6 +318,13 @@ open class VideoHubViewModel(
         statusMessage.value = null
     }
 
+    fun enrichTitlesOnDemand(titleKeys: Collection<String>) {
+        if (titleKeys.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { videoCatalogRepository.hydrateTitlesOnDemand(titleKeys) }
+        }
+    }
+
     fun syncCatalog() {
         if (isSyncing.value) return
         viewModelScope.launch {

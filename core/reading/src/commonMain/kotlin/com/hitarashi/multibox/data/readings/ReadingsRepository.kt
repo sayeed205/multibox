@@ -34,6 +34,7 @@ import com.hitarashi.multibox.data.database.toExternalIds
 import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.data.telegram.TelegramPageScanOutcome
 import com.hitarashi.multibox.data.video.MediaScrobbleCoordinator
+import com.hitarashi.multibox.utils.MetadataOnDemandCoordinator
 import com.hitarashi.multibox.utils.platformIoDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -238,6 +239,7 @@ class ReadingsRepository(
 ) {
     private val log = Logger.withTag("ReadingsRepository")
     private val syncMutex = Mutex()
+    private val metadataCoordinator = MetadataOnDemandCoordinator()
     private val previewStore = CatalogPreviewStore<ReadingSearchHit, ReadingSeriesUiModel>(
         keyOfHit = { hit -> hit.ids.canonicalReadingKey(hit.type) },
         buildModel = { seriesKey, hit, existing ->
@@ -319,16 +321,20 @@ class ReadingsRepository(
         }
     }
 
-    suspend fun refreshSeriesMetadata(seriesKey: String): Result<Unit> = withContext(platformIoDispatcher) {
-        runCatching {
-            val existing = readingDao.getSeries(seriesKey) ?: return@runCatching
-            val type = ReadingMediaType.fromWire(existing.readingType) ?: ReadingMediaType.MANGA
-            val resolved = readingMetadataClient.resolveReading(
-                type = type,
-                ids = existing.toExternalIds(),
-                titleHint = existing.title
-            ).getOrNull() ?: return@runCatching
-            val merged = existing.toExternalIds().mergeWith(resolved.ids)
+    suspend fun refreshSeriesMetadata(seriesKey: String): Result<Unit> =
+        refreshSeriesMetadataWithOutcome(seriesKey).map { }
+
+    private suspend fun refreshSeriesMetadataWithOutcome(seriesKey: String): Result<Boolean> =
+        withContext(platformIoDispatcher) {
+            runCatching {
+                val existing = readingDao.getSeries(seriesKey) ?: return@runCatching false
+                val type = ReadingMediaType.fromWire(existing.readingType) ?: ReadingMediaType.MANGA
+                val resolved = readingMetadataClient.resolveReading(
+                    type = type,
+                    ids = existing.toExternalIds(),
+                    titleHint = existing.title
+                ).getOrNull() ?: return@runCatching false
+                val merged = existing.toExternalIds().mergeWith(resolved.ids)
             val ratings = resolved.providerRatings.takeIf { it.isNotEmpty() }
             val artworks = resolved.artworkOptions.takeIf { it.isNotEmpty() }
             val mergedChapterTitles = mergeChapterTitles(
@@ -383,6 +389,7 @@ class ReadingsRepository(
                     readingDao.upsertChapters(updatedChapters)
                 }
             }
+            true
         }
     }
 
@@ -548,31 +555,96 @@ class ReadingsRepository(
     @OptIn(ExperimentalAtomicApi::class)
     suspend fun hydrateMissingMetadata(
         concurrency: Int = 4,
+        limit: Int = Int.MAX_VALUE,
         onProgress: suspend (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): Int = withContext(platformIoDispatcher) {
         val pending = readingDao.getSeriesPendingMetadata()
         if (pending.isEmpty()) return@withContext 0
 
-        val total = pending.size
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val limitedKeys = pending.asSequence().take(limit).map { it.seriesKey }.toList()
+        val eligibleKeys = metadataCoordinator.claimEligible(limitedKeys, nowMs)
+        if (eligibleKeys.isEmpty()) return@withContext 0
+
+        val eligibleSet = eligibleKeys.toHashSet()
+        val targets = pending.filter { it.seriesKey in eligibleSet }
+        val total = targets.size
         val semaphore = Semaphore(concurrency.coerceIn(1, 6))
         val completed = AtomicInt(0)
         val updatedCount = AtomicInt(0)
         onProgress(0, total)
 
-        coroutineScope {
-            pending.map { series ->
-                async {
-                    semaphore.withPermit {
-                        if (refreshSeriesMetadata(series.seriesKey).isSuccess) {
-                            updatedCount.incrementAndFetch()
+        try {
+            coroutineScope {
+                targets.map { series ->
+                    async {
+                        semaphore.withPermit {
+                            val ok = refreshSeriesMetadataWithOutcome(series.seriesKey).getOrDefault(false)
+                            if (ok) {
+                                metadataCoordinator.markSucceeded(series.seriesKey)
+                                updatedCount.incrementAndFetch()
+                            } else {
+                                metadataCoordinator.markFailed(
+                                    series.seriesKey,
+                                    Clock.System.now().toEpochMilliseconds()
+                                )
+                            }
+                            val done = completed.incrementAndFetch()
+                            onProgress(done, total)
                         }
-                        val done = completed.incrementAndFetch()
-                        onProgress(done, total)
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
+        } finally {
+            metadataCoordinator.releaseUnprocessed(eligibleKeys)
         }
         updatedCount.load()
+    }
+
+    /**
+     * Hydrates only visible/about-to-be-visible Reading series missing metadata or cover art
+     * on demand, with single-flight deduplication and backoff cooldowns for misses.
+     */
+    suspend fun hydrateSeriesOnDemand(
+        seriesKeys: Collection<String>,
+        concurrency: Int = 3
+    ): Int = withContext(platformIoDispatcher) {
+        if (seriesKeys.isEmpty()) return@withContext 0
+        val distinctKeys = seriesKeys.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        if (distinctKeys.isEmpty()) return@withContext 0
+
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val claimed = metadataCoordinator.claimEligible(distinctKeys, nowMs)
+        if (claimed.isEmpty()) return@withContext 0
+
+        val semaphore = Semaphore(concurrency.coerceIn(1, 5))
+        var updatedCount = 0
+        val countMutex = Mutex()
+        try {
+            coroutineScope {
+                claimed.map { key ->
+                    async {
+                        semaphore.withPermit {
+                            val existing = readingDao.getSeries(key)
+                            if (existing == null || (existing.metadataFetchedAt > 0L && !existing.coverUrl.isNullOrBlank())) {
+                                metadataCoordinator.markSucceeded(key)
+                                return@withPermit
+                            }
+                            val ok = refreshSeriesMetadataWithOutcome(key).getOrDefault(false)
+                            if (ok) {
+                                metadataCoordinator.markSucceeded(key)
+                                countMutex.withLock { updatedCount++ }
+                            } else {
+                                metadataCoordinator.markFailed(key, Clock.System.now().toEpochMilliseconds())
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            metadataCoordinator.releaseUnprocessed(claimed)
+        }
+        updatedCount
     }
 
     suspend fun finalizeBackfillCleanup(activeChatIds: List<Long>) = withContext(platformIoDispatcher) {

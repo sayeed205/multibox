@@ -32,6 +32,7 @@ import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +101,11 @@ fun DailyMixScreen(
     val playItLabel = stringResource(Res.string.presentation_batch_b_play_it)
     val shuffleLabel = stringResource(Res.string.shortcut_shuffle_short)
     val dailyMixSongs by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
+    LaunchedEffect(dailyMixSongs) {
+        if (dailyMixSongs.isNotEmpty()) {
+            playerViewModel.enrichSongsOnDemand(dailyMixSongs)
+        }
+    }
     val currentSongId by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)

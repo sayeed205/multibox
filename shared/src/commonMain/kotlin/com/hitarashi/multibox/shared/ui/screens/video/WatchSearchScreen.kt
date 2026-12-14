@@ -24,7 +24,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import com.hitarashi.multibox.shared.ui.components.ViewportGridEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
@@ -288,7 +291,18 @@ fun WatchSearchScreen(
                 )
             }
         } else {
+            val gridState = rememberLazyGridState()
+            ViewportGridEnrichmentEffect(gridState = gridState) { range ->
+                val keys = collectWindowItems(range, visibleItems.size) { index ->
+                    visibleItems.getOrNull(index)
+                        ?.takeIf { it.title.metadataFetchedAt == 0L || it.title.posterUrl.isNullOrBlank() }
+                        ?.title
+                        ?.titleKey
+                }
+                viewModel.enrichTitlesOnDemand(keys)
+            }
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 112.dp),
                 contentPadding = PaddingValues(
                     start = 16.dp,

@@ -21,10 +21,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+private const val HOME_OFFLINE_PREVIEW_LIMIT = 12
 
 @Immutable
 data class HomeDiscoveryUiState(
@@ -81,18 +84,11 @@ open class HomeDiscoveryViewModel(
 
     val uiState: StateFlow<HomeDiscoveryUiState> = combine(
         homePrefsFlow,
-        musicRepository.getAudioFiles(),
+        musicRepository.getOfflineReadyPreviewSongs(HOME_OFFLINE_PREVIEW_LIMIT),
         musicRepository.getArtists(),
         musicRepository.getAlbums(),
         combine(appleBundleState, isLoadingAppleState) { bundle, loading -> bundle to loading }
-    ) { (offlineEnabled, collagePattern, collageAutoRotate), allSongs, allArtists, allAlbums, (appleBundle, isLoadingApple) ->
-        val offlineSongs = allSongs
-            .asSequence()
-            .filter { it.isPlayableOffline }
-            .sortedByDescending { it.dateAdded }
-            .take(12)
-            .toList()
-
+    ) { (offlineEnabled, collagePattern, collageAutoRotate), offlineSongs, allArtists, allAlbums, (appleBundle, isLoadingApple) ->
         val offlineArtistIds = if (offlineEnabled) {
             offlineSongs.mapTo(HashSet()) { it.artistId }
         } else {
@@ -135,6 +131,7 @@ open class HomeDiscoveryViewModel(
             collageAutoRotate = collageAutoRotate
         )
     }
+        .conflate()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,

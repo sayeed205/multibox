@@ -575,6 +575,74 @@ class TdlibMediaCatalogGatewayTest {
     }
 
     @Test
+    fun `awaitFileBytes reasserts stream offset if TDLib downloadOffset drifts away`() = runTest {
+        val tempFile = File.createTempFile("tg_reassert_test", ".m4a").apply {
+            writeBytes(ByteArray(4096) { 3 })
+            deleteOnExit()
+        }
+        val env = TestEnv()
+        var downloadOffsetRequests = 0
+        coEvery {
+            env.client.downloadFile(77, any(), 3000L, any(), false)
+        } answers {
+            downloadOffsetRequests++
+            if (downloadOffsetRequests == 1) {
+                tdlSuccess(
+                    makeRemoteFile(
+                        id = 77,
+                        uniqueId = "u77",
+                        size = 4096L,
+                        expected = 4096L,
+                        local = makeLocalFile(
+                            path = tempFile.absolutePath,
+                            isDownloadingActive = true,
+                            isDownloadingCompleted = false,
+                            downloadOffset = 0L,
+                            downloadedPrefixSize = 512L
+                        )
+                    )
+                )
+            } else {
+                tdlSuccess(
+                    makeRemoteFile(
+                        id = 77,
+                        uniqueId = "u77",
+                        size = 4096L,
+                        expected = 4096L,
+                        local = makeLocalFile(
+                            path = tempFile.absolutePath,
+                            isDownloadingActive = true,
+                            isDownloadingCompleted = false,
+                            downloadOffset = 3000L,
+                            downloadedPrefixSize = 1096L
+                        )
+                    )
+                )
+            }
+        }
+        coEvery { env.client.getFile(77) } returns tdlSuccess(
+            makeRemoteFile(
+                id = 77,
+                uniqueId = "u77",
+                size = 4096L,
+                expected = 4096L,
+                local = makeLocalFile(
+                    path = tempFile.absolutePath,
+                    isDownloadingActive = true,
+                    isDownloadingCompleted = false,
+                    downloadOffset = 0L,
+                    downloadedPrefixSize = 512L
+                )
+            )
+        )
+
+        val state = env.gateway.awaitFileBytes(fileId = 77, position = 3000L, timeoutMs = 5_000L).getOrThrow()
+
+        assertThat(downloadOffsetRequests).isAtLeast(2)
+        assertThat(state.availableBytesFrom(3000L)).isEqualTo(1096L)
+    }
+
+    @Test
     fun `addProfileAudio and removeProfileAudio dispatch TDLib profile audio calls and validate fileId`() = runTest {
         val env = TestEnv()
         coEvery { env.client.addProfileAudio(any()) } returns tdlSuccess(Ok())

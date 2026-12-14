@@ -23,6 +23,9 @@ class AppleMusicTokenStore(
         val METADATA_RETRY_AT_MS = longPreferencesKey("apple_metadata_retry_at_ms")
         val METADATA_RETRY_PENDING_COUNT = stringPreferencesKey("apple_metadata_retry_pending_count")
         val METADATA_RETRY_STRATEGY_VERSION = longPreferencesKey("apple_metadata_retry_strategy_version")
+        val BACKFILL_RETRY_AT_MS = longPreferencesKey("apple_backfill_retry_at_ms")
+        val BACKFILL_RETRY_PENDING_COUNT = stringPreferencesKey("apple_backfill_retry_pending_count")
+        val BACKFILL_STRATEGY_VERSION = longPreferencesKey("apple_backfill_strategy_version")
     }
 
     override suspend fun getValidToken(nowMs: Long): String? {
@@ -70,19 +73,64 @@ class AppleMusicTokenStore(
         }
     }
 
-    suspend fun getMetadataRetryState(): Triple<Long, Int, Long>? {
+    suspend fun getMetadataRetryState(): Triple<Long, Int, Long>? = readRetryState(
+        atKey = Keys.METADATA_RETRY_AT_MS,
+        countKey = Keys.METADATA_RETRY_PENDING_COUNT,
+        versionKey = Keys.METADATA_RETRY_STRATEGY_VERSION
+    )
+
+    suspend fun saveMetadataRetryState(attemptedAtMs: Long, pendingCount: Int, strategyVersion: Long) {
+        writeRetryState(
+            atKey = Keys.METADATA_RETRY_AT_MS,
+            countKey = Keys.METADATA_RETRY_PENDING_COUNT,
+            versionKey = Keys.METADATA_RETRY_STRATEGY_VERSION,
+            attemptedAtMs = attemptedAtMs,
+            pendingCount = pendingCount,
+            strategyVersion = strategyVersion
+        )
+    }
+
+    suspend fun getBackfillRetryState(): Triple<Long, Int, Long>? = readRetryState(
+        atKey = Keys.BACKFILL_RETRY_AT_MS,
+        countKey = Keys.BACKFILL_RETRY_PENDING_COUNT,
+        versionKey = Keys.BACKFILL_STRATEGY_VERSION
+    )
+
+    suspend fun saveBackfillRetryState(attemptedAtMs: Long, pendingCount: Int, strategyVersion: Long) {
+        writeRetryState(
+            atKey = Keys.BACKFILL_RETRY_AT_MS,
+            countKey = Keys.BACKFILL_RETRY_PENDING_COUNT,
+            versionKey = Keys.BACKFILL_STRATEGY_VERSION,
+            attemptedAtMs = attemptedAtMs,
+            pendingCount = pendingCount,
+            strategyVersion = strategyVersion
+        )
+    }
+
+    private suspend fun readRetryState(
+        atKey: Preferences.Key<Long>,
+        countKey: Preferences.Key<String>,
+        versionKey: Preferences.Key<Long>
+    ): Triple<Long, Int, Long>? {
         val prefs = dataStore.data.first()
-        val atMs = prefs[Keys.METADATA_RETRY_AT_MS] ?: return null
-        val count = prefs[Keys.METADATA_RETRY_PENDING_COUNT]?.toIntOrNull() ?: return null
-        val version = prefs[Keys.METADATA_RETRY_STRATEGY_VERSION] ?: 0L
+        val atMs = prefs[atKey] ?: return null
+        val count = prefs[countKey]?.toIntOrNull() ?: return null
+        val version = prefs[versionKey] ?: 0L
         return Triple(atMs, count, version)
     }
 
-    suspend fun saveMetadataRetryState(attemptedAtMs: Long, pendingCount: Int, strategyVersion: Long) {
+    private suspend fun writeRetryState(
+        atKey: Preferences.Key<Long>,
+        countKey: Preferences.Key<String>,
+        versionKey: Preferences.Key<Long>,
+        attemptedAtMs: Long,
+        pendingCount: Int,
+        strategyVersion: Long
+    ) {
         dataStore.edit { prefs ->
-            prefs[Keys.METADATA_RETRY_AT_MS] = attemptedAtMs
-            prefs[Keys.METADATA_RETRY_PENDING_COUNT] = pendingCount.toString()
-            prefs[Keys.METADATA_RETRY_STRATEGY_VERSION] = strategyVersion
+            prefs[atKey] = attemptedAtMs
+            prefs[countKey] = pendingCount.toString()
+            prefs[versionKey] = strategyVersion
         }
     }
 }

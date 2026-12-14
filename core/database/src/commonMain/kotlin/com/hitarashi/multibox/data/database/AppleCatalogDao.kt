@@ -25,6 +25,15 @@ interface AppleCatalogDao {
     @Query("SELECT DISTINCT apple_track_id FROM telegram_track_variants")
     suspend fun getAllVariantTrackIds(): List<String>
 
+    @Query("SELECT DISTINCT apple_track_id FROM telegram_track_variants WHERE apple_track_id IN (:trackIds)")
+    suspend fun getExistingVariantTrackIds(trackIds: List<String>): List<String>
+
+    @Query("SELECT DISTINCT apple_track_id FROM telegram_track_variants WHERE telegram_chat_id = :chatId AND telegram_message_id IN (:messageIds)")
+    suspend fun getTrackIdsByMessageIds(chatId: Long, messageIds: List<Long>): List<String>
+
+    @Query("SELECT apple_track_id FROM telegram_track_variants GROUP BY apple_track_id ORDER BY MAX(added_at) DESC LIMIT :limit")
+    suspend fun getRecentVariantTrackIds(limit: Int): List<String>
+
     @Query("UPDATE telegram_track_variants SET local_path = :localPath WHERE apple_track_id = :trackId AND codec = :codec")
     suspend fun updateVariantLocalPath(trackId: String, codec: String, localPath: String)
 
@@ -168,6 +177,9 @@ interface AppleCatalogDao {
 
     @Query("SELECT * FROM apple_albums WHERE album_id = :albumId LIMIT 1")
     suspend fun getAppleAlbumById(albumId: String): AppleAlbumEntity?
+
+    @Query("SELECT * FROM apple_albums WHERE album_id IN (:albumIds)")
+    suspend fun getAppleAlbumsByIds(albumIds: List<String>): List<AppleAlbumEntity>
 
     @Query("SELECT * FROM apple_albums WHERE projection_album_id = :projectionAlbumId LIMIT 1")
     suspend fun getAppleAlbumByProjectionId(projectionAlbumId: Long): AppleAlbumEntity?

@@ -438,7 +438,7 @@ interface TelegramFileStreamGateway {
     suspend fun awaitFileBytes(
         fileId: Int,
         position: Long,
-        timeoutMs: Long = 20_000L
+        timeoutMs: Long = 45_000L
     ): Result<TelegramFileStreamState> =
         Result.failure(UnsupportedOperationException("Progressive file streaming is unavailable."))
 }

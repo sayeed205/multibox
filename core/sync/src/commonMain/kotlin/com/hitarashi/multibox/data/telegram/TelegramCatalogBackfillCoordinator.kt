@@ -6,6 +6,7 @@ import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.database.TelegramChannelSyncDao
 import com.hitarashi.multibox.data.database.TelegramChannelSyncStateEntity
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.readings.ReadingsRepository
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
@@ -16,6 +17,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -177,7 +181,10 @@ class TelegramCatalogBackfillCoordinator(
             }
 
             val binding = bindingStore.observeBotBinding().first()
-            val channels = orderedChannels(binding?.channels.orEmpty())
+            val activeExperience = runCatching {
+                userPreferencesRepository.activeExperienceFlow.first()
+            }.getOrDefault(AppExperience.MUSIC)
+            val channels = orderedChannels(binding?.channels.orEmpty(), activeExperience)
             if (channels.isEmpty()) {
                 _progress.value = TelegramBackfillProgress()
                 return@runCatching true
@@ -212,7 +219,12 @@ class TelegramCatalogBackfillCoordinator(
                 if (st.headScanned) continue
 
                 updateScanningProgress(ch, existingByChat, channels)
-                val outcome = scanChannelPage(ch, beforeMessageId = null, pageSize = PASS1_PAGE_SIZE)
+                val outcome = scanChannelPage(
+                    channel = ch,
+                    beforeMessageId = null,
+                    pageSize = PASS1_PAGE_SIZE,
+                    enrichMusicInline = true
+                )
                     .getOrElse { err ->
                         log.w(err) { "Pass 1 head scan failed for chat=${ch.chatId}" }
                         _progress.value = _progress.value.copy(
@@ -254,7 +266,8 @@ class TelegramCatalogBackfillCoordinator(
                     val outcome = scanChannelPage(
                         channel = ch,
                         beforeMessageId = cursor,
-                        pageSize = PASS2_PAGE_SIZE
+                        pageSize = PASS2_PAGE_SIZE,
+                        enrichMusicInline = false
                     ).getOrElse { err ->
                         log.w(err) { "Pass 2 backfill failed for chat=${ch.chatId} cursor=$cursor" }
                         _progress.value = _progress.value.copy(
@@ -293,6 +306,8 @@ class TelegramCatalogBackfillCoordinator(
                 return@runCatching true
             }
 
+            hydratePendingMetadataStep(videoAndReadingLimit = PASS1_HYDRATE_LIMIT)
+
             val videoChatIds = channels.filter { it.purpose.isVideoMediaCatalog }.map { it.chatId }
             if (videoChatIds.isNotEmpty()) {
                 videoCatalogRepository.finalizeBackfillCleanup(videoChatIds)
@@ -301,8 +316,6 @@ class TelegramCatalogBackfillCoordinator(
             if (readingChatIds.isNotEmpty()) {
                 readingsRepository.finalizeBackfillCleanup(readingChatIds)
             }
-
-            hydratePendingMetadataStep()
 
             val totalScanned = existingByChat.values.sumOf { it.scannedMessagesCount }
             _progress.value = _progress.value.copy(
@@ -323,13 +336,15 @@ class TelegramCatalogBackfillCoordinator(
     private suspend fun scanChannelPage(
         channel: TelegramAssignedChannel,
         beforeMessageId: Long?,
-        pageSize: Int
+        pageSize: Int,
+        enrichMusicInline: Boolean = true
     ): Result<TelegramPageScanOutcome> = when {
         channel.purpose.isMusicCatalog -> appleCatalogRepository.syncMusicChannelPage(
             chatId = channel.chatId,
             chatTitle = channel.title,
             beforeMessageId = beforeMessageId,
-            pageSize = pageSize
+            pageSize = pageSize,
+            enrichInline = enrichMusicInline
         )
         channel.purpose == TelegramChannelPurpose.READINGS -> readingsRepository.syncReadingChannelPage(
             chatId = channel.chatId,
@@ -343,7 +358,7 @@ class TelegramCatalogBackfillCoordinator(
         )
     }
 
-    private suspend fun hydratePendingMetadataStep() {
+    private suspend fun hydratePendingMetadataStep(videoAndReadingLimit: Int = PASS1_HYDRATE_LIMIT) {
         _progress.value = _progress.value.copy(
             phase = TelegramBackfillPhase.ENRICHING,
             currentChannelTitle = null,
@@ -351,24 +366,41 @@ class TelegramCatalogBackfillCoordinator(
             hydratedCount = 0,
             pendingHydrationTotal = 0
         )
-        videoCatalogRepository.hydrateMissingMetadata(concurrency = 5) { done, total ->
-            _progress.value = _progress.value.copy(
-                phase = TelegramBackfillPhase.ENRICHING,
-                hydratedCount = done,
-                pendingHydrationTotal = total
-            )
+        coroutineScope {
+            val videoJob = async {
+                runCatching {
+                    videoCatalogRepository.hydrateMissingMetadata(
+                        concurrency = 5,
+                        limit = videoAndReadingLimit
+                    ) { done, total ->
+                        _progress.value = _progress.value.copy(
+                            phase = TelegramBackfillPhase.ENRICHING,
+                            hydratedCount = done,
+                            pendingHydrationTotal = total
+                        )
+                    }
+                }.onFailure { if (it !is CancellationException) log.w(it) { "Video metadata hydration failed" } }
+            }
+            val readingJob = async {
+                runCatching {
+                    readingsRepository.hydrateMissingMetadata(
+                        concurrency = 4,
+                        limit = videoAndReadingLimit
+                    ) { done, total ->
+                        _progress.value = _progress.value.copy(
+                            phase = TelegramBackfillPhase.ENRICHING,
+                            hydratedCount = done,
+                            pendingHydrationTotal = total
+                        )
+                    }
+                }.onFailure { if (it !is CancellationException) log.w(it) { "Readings metadata hydration failed" } }
+            }
+            val musicJob = async {
+                runCatching { appleCatalogRepository.retryMissingMetadataIfNeeded() }
+                    .onFailure { if (it !is CancellationException) log.w(it) { "Music metadata enrichment step failed" } }
+            }
+            awaitAll(videoJob, readingJob, musicJob)
         }
-        if (shouldPauseOrStop()) return
-        readingsRepository.hydrateMissingMetadata(concurrency = 4) { done, total ->
-            _progress.value = _progress.value.copy(
-                phase = TelegramBackfillPhase.ENRICHING,
-                hydratedCount = done,
-                pendingHydrationTotal = total
-            )
-        }
-        if (shouldPauseOrStop()) return
-        runCatching { appleCatalogRepository.fetchMissingMetadata() }
-            .onFailure { log.w(it) { "Music metadata enrichment step failed" } }
     }
 
     private suspend fun shouldPauseOrStop(): Boolean =
@@ -408,8 +440,21 @@ class TelegramCatalogBackfillCoordinator(
         )
     }
 
-    private fun orderedChannels(raw: List<TelegramAssignedChannel>): List<TelegramAssignedChannel> =
-        raw.sortedBy { it.purpose.backfillPriority() }.distinctBy { it.chatId }
+    private fun orderedChannels(
+        raw: List<TelegramAssignedChannel>,
+        activeExperience: AppExperience = AppExperience.MUSIC
+    ): List<TelegramAssignedChannel> = raw
+        .sortedBy { ch ->
+            val spaceBoost = when (activeExperience) {
+                AppExperience.MUSIC -> if (ch.purpose.isMusicCatalog) -100 else 0
+                AppExperience.MOVIES -> if (ch.purpose == TelegramChannelPurpose.MOVIE_VIDEO) -100 else if (ch.purpose.isVideoMediaCatalog) -50 else 0
+                AppExperience.SHOWS -> if (ch.purpose == TelegramChannelPurpose.SHOW_VIDEO) -100 else if (ch.purpose.isVideoMediaCatalog) -50 else 0
+                AppExperience.ANIME -> if (ch.purpose == TelegramChannelPurpose.ANIME_VIDEO) -100 else if (ch.purpose.isVideoMediaCatalog) -50 else 0
+                AppExperience.READINGS -> if (ch.purpose == TelegramChannelPurpose.READINGS) -100 else 0
+            }
+            spaceBoost + ch.purpose.backfillPriority()
+        }
+        .distinctBy { it.chatId }
 
     private fun TelegramChannelPurpose.backfillPriority(): Int = when (this) {
         TelegramChannelPurpose.MOVIE_VIDEO -> 0
@@ -437,5 +482,6 @@ class TelegramCatalogBackfillCoordinator(
     companion object {
         private const val PASS1_PAGE_SIZE = 300
         private const val PASS2_PAGE_SIZE = 500
+        private const val PASS1_HYDRATE_LIMIT = 80
     }
 }

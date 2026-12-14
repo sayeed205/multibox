@@ -9,6 +9,7 @@ import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.database.TelegramChannelSyncDao
 import com.hitarashi.multibox.data.database.TelegramChannelSyncStateEntity
+import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.readings.ReadingsRepository
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
@@ -194,5 +195,71 @@ class TelegramCatalogBackfillCoordinatorTest {
         assertThat(outcome).isInstanceOf(BotHandshakeOutcome.Connected::class.java)
         verify(exactly = 1) { backfillCoordinator.startInitialOrResume(forceRestart = false) }
         coVerify(exactly = 0) { adapter.syncInitialOrEmpty(any()) }
+    }
+
+    @Test
+    fun `prioritizes active experience channels, skips Pass 2 inline Apple fetch, and bounds Pass 1 hydration`() = runTest {
+        val bot = TelegramBotSummary(1L, 1L, "Multibox", "multibox_bot")
+        val showCh = TelegramAssignedChannel(-1001L, TelegramChannelPurpose.SHOW_VIDEO, "Shows")
+        val musicCh = TelegramAssignedChannel(-1003L, TelegramChannelPurpose.MUSIC, "Music")
+        val bindingStore = mockk<TelegramBotBindingStore> {
+            every { observeBotBinding() } returns flowOf(TelegramBotBinding(bot = bot, channels = listOf(showCh, musicCh)))
+        }
+        val stateMap = LinkedHashMap<Long, TelegramChannelSyncStateEntity>()
+        val syncDao = mockk<TelegramChannelSyncDao>(relaxed = true) {
+            every { observeAll() } returns flowOf(emptyList())
+            coEvery { getAll() } answers { stateMap.values.toList() }
+            coEvery { upsert(any()) } answers {
+                val item = firstArg<TelegramChannelSyncStateEntity>()
+                stateMap[item.chatId] = item
+            }
+            coEvery { upsertAll(any()) } answers {
+                firstArg<List<TelegramChannelSyncStateEntity>>().forEach { stateMap[it.chatId] = it }
+            }
+        }
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { telegramBackfillPausedFlow } returns flowOf(false)
+            every { offlineModeEnabledFlow } returns flowOf(false)
+            every { activeExperienceFlow } returns flowOf(AppExperience.MUSIC)
+        }
+        val callOrder = mutableListOf<String>()
+        val videoRepo = mockk<VideoCatalogRepository>(relaxed = true) {
+            coEvery { syncVideoChannelPage(-1001L, beforeMessageId = null, pageSize = 300) } answers {
+                callOrder += "video:head"
+                Result.success(TelegramPageScanOutcome(10, 10, oldestScannedMessageId = 1L, newestScannedMessageId = 10L, reachedHistoryEnd = true))
+            }
+        }
+        val readingsRepo = mockk<ReadingsRepository>(relaxed = true)
+        val appleRepo = mockk<AppleCatalogRepository>(relaxed = true) {
+            coEvery { syncMusicChannelPage(-1003L, "Music", beforeMessageId = null, pageSize = 300, enrichInline = true) } answers {
+                callOrder += "music:head"
+                Result.success(TelegramPageScanOutcome(300, 300, oldestScannedMessageId = 500L, newestScannedMessageId = 800L, reachedHistoryEnd = false))
+            }
+            coEvery { syncMusicChannelPage(-1003L, "Music", beforeMessageId = 500L, pageSize = 500, enrichInline = false) } answers {
+                callOrder += "music:page2"
+                Result.success(TelegramPageScanOutcome(100, 100, oldestScannedMessageId = 1L, newestScannedMessageId = 499L, reachedHistoryEnd = true))
+            }
+        }
+
+        val coordinator = TelegramCatalogBackfillCoordinator(
+            bindingStore = bindingStore,
+            syncDao = syncDao,
+            userPreferencesRepository = prefs,
+            videoCatalogRepository = videoRepo,
+            readingsRepository = readingsRepo,
+            appleCatalogRepository = appleRepo,
+            scheduleWorker = {},
+            cancelWorker = {},
+            coordinatorScope = backgroundScope
+        )
+
+        coordinator.runBackfillWork().getOrThrow()
+
+        assertThat(callOrder).containsExactly("music:head", "video:head", "music:page2").inOrder()
+        coVerify(exactly = 1) {
+            appleRepo.syncMusicChannelPage(-1003L, "Music", beforeMessageId = 500L, pageSize = 500, enrichInline = false)
+        }
+        coVerify(atLeast = 1) { videoRepo.hydrateMissingMetadata(concurrency = any(), limit = 80, onProgress = any()) }
+        coVerify(atLeast = 1) { readingsRepo.hydrateMissingMetadata(concurrency = any(), limit = 80, onProgress = any()) }
     }
 }

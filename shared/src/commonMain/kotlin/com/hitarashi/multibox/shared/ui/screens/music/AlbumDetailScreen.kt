@@ -244,6 +244,11 @@ fun AlbumDetailScreen(
                 val songs = remember(allSongs, offlineModeEnabled) {
                     if (offlineModeEnabled) allSongs.filter { it.isPlayableOffline } else allSongs
                 }
+                LaunchedEffect(songs) {
+                    if (songs.isNotEmpty()) {
+                        playerViewModel.enrichSongsOnDemand(songs)
+                    }
+                }
                 val hiddenOfflineCount = (allSongs.size - songs.size).coerceAtLeast(0)
                 val immutableSongs = remember(songs) { songs.toImmutableList() }
                 val officialRows = remember(uiState.officialTrackRows, offlineModeEnabled) {

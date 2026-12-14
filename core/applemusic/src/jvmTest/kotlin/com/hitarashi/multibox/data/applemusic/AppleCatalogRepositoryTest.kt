@@ -2,7 +2,10 @@ package com.hitarashi.multibox.data.applemusic
 
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.clients.AppleMusicCatalogClient
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAudioVariant
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicCatalogSearchResults
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import kotlin.time.Clock
 
 class AppleCatalogRepositoryTest {
 
@@ -43,9 +47,17 @@ class AppleCatalogRepositoryTest {
         coEvery { getAllVariants() } returns emptyList()
         coEvery { getVariantsForChat(any()) } returns emptyList()
         coEvery { getVariantsByMessages(any(), any()) } returns emptyList()
+        coEvery { getVariantsForTrackIds(any()) } returns emptyList()
+        coEvery { getExistingVariantTrackIds(any()) } returns emptyList()
+        coEvery { getTrackIdsByMessageIds(any(), any()) } returns emptyList()
+        coEvery { getRecentVariantTrackIds(any()) } returns emptyList()
+        coEvery { getTracksByIds(any()) } returns emptyList()
+        coEvery { getCachedTrackIds(any()) } returns emptyList()
         coEvery { getCachedTracksWithVariants() } returns emptyList()
         coEvery { getAllAppleArtists() } returns emptyList()
+        coEvery { getAppleArtistsByIds(any()) } returns emptyList()
         coEvery { getAllAppleAlbums() } returns emptyList()
+        coEvery { getAppleAlbumsByIds(any()) } returns emptyList()
     }
     private val musicDao = mockk<MusicDao>(relaxUnitFun = true) {
         coEvery { getSongIdsBySourceType(SourceType.TELEGRAM) } returns emptyList()
@@ -585,5 +597,227 @@ class AppleCatalogRepositoryTest {
                 listOf(expectedSong1Id.toString(), expectedSong2Id.toString())
             )
         }
+    }
+
+    @Test
+    fun `backfillRichArtistsAndAlbumsIfNeeded deduplicates shared albums and persists cooldown`() = runTest {
+        val sharedAlbumTracks = (1..3).map { idx ->
+            AppleTrackEntity(
+                trackId = "t$idx",
+                title = "Track $idx",
+                artistName = "Artist",
+                albumName = "Album",
+                albumCatalogId = "alb-1",
+                artistCatalogIdsJson = """["art-1","art-missing"]"""
+            )
+        }
+        val relations = sharedAlbumTracks.map { track ->
+            AppleTrackWithVariantsRelation(
+                track = track,
+                variants = listOf(
+                    TelegramTrackVariantEntity(
+                        appleTrackId = track.trackId,
+                        codec = "alac",
+                        telegramChatId = -1001L,
+                        telegramMessageId = track.trackId.removePrefix("t").toLong(),
+                        fileId = 1,
+                        uniqueFileId = track.trackId,
+                        fileName = "${track.trackId}.m4a"
+                    )
+                )
+            )
+        }
+
+        coEvery { dao.getCachedTracksWithVariants() } returns relations
+        coEvery { dao.getAllAppleArtists() } returns emptyList()
+        coEvery { dao.getAllAppleAlbums() } returns emptyList()
+        coEvery { tokenStore.getBackfillRetryState() } returns null
+        coEvery { scraper.fetchSongsByIds(listOf("t1")) } returns mapOf(
+            "t1" to AppleMusicTrackMetadata(
+                trackId = "t1",
+                title = "Track 1",
+                artistName = "Artist",
+                albumName = "Album",
+                albumCatalogId = "alb-1",
+                artistCatalogIds = listOf("art-1", "art-missing"),
+                artists = listOf(AppleMusicArtistSummary(artistId = "art-1", name = "Artist")),
+                albumSummary = AppleMusicAlbumSummary(
+                    albumId = "alb-1",
+                    title = "Album",
+                    artistName = "Artist"
+                )
+            )
+        )
+
+        repository().backfillRichArtistsAndAlbumsIfNeeded()
+
+        coVerify(exactly = 1) { scraper.fetchSongsByIds(listOf("t1")) }
+        coVerify(exactly = 1) { tokenStore.saveBackfillRetryState(any(), 1, 1L) }
+
+        // Next cold start with a fresh repository instance hits the persisted 7-day cooldown.
+        coEvery { tokenStore.getBackfillRetryState() } returns Triple(
+            Clock.System.now().toEpochMilliseconds(),
+            1,
+            1L
+        )
+        repository().backfillRichArtistsAndAlbumsIfNeeded()
+        coVerify(exactly = 1) { scraper.fetchSongsByIds(any()) }
+    }
+
+    @Test
+    fun `projectTracksToLibrary queries only touched track IDs without scanning entire catalog`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val variant = TelegramTrackVariantEntity(
+            appleTrackId = "900",
+            codec = "alac",
+            telegramChatId = -100111L,
+            telegramMessageId = 77L,
+            fileId = 555,
+            uniqueFileId = "u555",
+            fileName = "song.m4a",
+            mimeType = "audio/mp4",
+            fileSizeBytes = 10_000_000L,
+            durationSec = 200,
+            addedAt = 1_700_000_000L
+        )
+        val appleEntity = AppleTrackEntity(
+            trackId = "900",
+            title = "Starboy",
+            artistName = "The Weeknd",
+            albumName = "Starboy",
+            genresJson = """["Pop"]""",
+            releaseDate = "2016-11-25",
+            trackNumber = 1,
+            discNumber = 1,
+            durationMs = 230_000L,
+            artworkUrlTemplate = "https://is1.mzstatic.com/{w}x{h}.{f}",
+            albumCatalogId = "1440871397",
+            artistCatalogIdsJson = """["479756766"]"""
+        )
+        coEvery { dao.getVariantsForTrackIds(listOf("900")) } returns listOf(variant)
+        coEvery { dao.getTracksByIds(listOf("900")) } returns listOf(appleEntity)
+
+        repository().projectTracksToLibrary(listOf("900"))
+
+        coVerify(exactly = 0) { dao.getAllVariants() }
+        coVerify(exactly = 0) { dao.getCachedTracksWithVariants() }
+        coVerify(exactly = 1) {
+            musicDao.incrementalSyncMusicData(
+                match { it.size == 1 && it.first().title == "Starboy" },
+                any(),
+                any(),
+                any(),
+                emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun `matchAndEnrichOwnedFromSearch persists owned unenriched tracks and ignores unowned hits`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val ownedVariant = TelegramTrackVariantEntity(
+            appleTrackId = "owned-1",
+            codec = "alac",
+            telegramChatId = -100111L,
+            telegramMessageId = 10L,
+            fileId = 101,
+            uniqueFileId = "u101",
+            fileName = "owned.m4a",
+            addedAt = 1_700_000_000L
+        )
+        val ownedMeta = AppleMusicTrackMetadata(
+            trackId = "owned-1",
+            title = "After Hours",
+            artistName = "The Weeknd",
+            albumName = "After Hours"
+        )
+        val unownedMeta = AppleMusicTrackMetadata(
+            trackId = "unowned-2",
+            title = "Someone Else",
+            artistName = "Other Artist",
+            albumName = "Other Album"
+        )
+        coEvery { dao.getExistingVariantTrackIds(any()) } returns listOf("owned-1")
+        coEvery { dao.getCachedTrackIds(listOf("owned-1")) } returns emptyList()
+        coEvery { dao.getVariantsForTrackIds(listOf("owned-1")) } returns listOf(ownedVariant)
+        coEvery { dao.getTracksByIds(listOf("owned-1")) } returns listOf(
+            AppleTrackEntity(
+                trackId = "owned-1",
+                title = "After Hours",
+                artistName = "The Weeknd",
+                albumName = "After Hours"
+            )
+        )
+
+        val enriched = repository().matchAndEnrichOwnedFromSearch(
+            AppleMusicCatalogSearchResults(songs = listOf(ownedMeta, unownedMeta))
+        )
+
+        assertThat(enriched).isEqualTo(1)
+        coVerify(exactly = 1) { dao.upsertTracks(match { it.map { t -> t.trackId } == listOf("owned-1") }) }
+        coVerify(exactly = 1) {
+            musicDao.incrementalSyncMusicData(
+                match { it.size == 1 && it.first().title == "After Hours" },
+                any(),
+                any(),
+                any(),
+                any()
+            )
+        }
+    }
+
+    @Test
+    fun `enrichTrackIdsOnDemand skips cached IDs and cools down unresolved IDs`() = runTest {
+        coEvery { dao.getExistingVariantTrackIds(any()) } returns listOf("cached-1", "miss-1")
+        coEvery { dao.getCachedTrackIds(any()) } returns listOf("cached-1")
+        coEvery { scraper.fetchSongsByIds(listOf("miss-1")) } returns emptyMap()
+
+        val repo = repository()
+        assertThat(repo.enrichTrackIdsOnDemand(listOf("cached-1", "miss-1"))).isEqualTo(0)
+        // Immediate second viewport scroll for the same unresolved ID must hit backoff cooldown.
+        assertThat(repo.enrichTrackIdsOnDemand(listOf("miss-1"))).isEqualTo(0)
+
+        coVerify(exactly = 1) { scraper.fetchSongsByIds(listOf("miss-1")) }
+    }
+
+    @Test
+    fun `syncMusicChannelPage with enrichInline false indexes variants without calling Apple API`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        coEvery {
+            feedGateway.scanChatAudio(
+                chatId = -1001L,
+                afterMessageId = null,
+                maxMessages = 400
+            )
+        } returns Result.success(
+            TelegramAudioScanResult(
+                messages = listOf(
+                    TelegramCatalogAudioMessage(
+                        chatId = -1001L,
+                        messageId = 55L,
+                        fileId = 55,
+                        uniqueFileId = "u55",
+                        fileName = "01 - Track.m4a",
+                        mimeType = "audio/mp4",
+                        fileSizeBytes = 10_000_000L,
+                        durationSec = 180,
+                        caption = """{"codec":"alac","track_id":"444"}""",
+                        dateEpochSec = 1_700_000_000L
+                    )
+                ),
+                reachedHistoryEnd = true,
+                oldestScannedMessageId = 55L
+            )
+        )
+
+        val outcome = repository().syncMusicChannelPage(
+            chatId = -1001L,
+            chatTitle = "Music",
+            enrichInline = false
+        ).getOrThrow()
+
+        assertThat(outcome.parsedItems).isEqualTo(1)
+        coVerify(exactly = 0) { scraper.fetchSongsByIds(any()) }
+        coVerify(exactly = 1) { dao.upsertVariants(match { it.single().appleTrackId == "444" }) }
     }
 }

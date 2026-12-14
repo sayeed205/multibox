@@ -39,6 +39,8 @@ import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
 import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
+import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
 import com.hitarashi.multibox.shared.ui.components.songFastScrollLabel
@@ -252,6 +254,11 @@ fun LibrarySongsTab(
         else -> {
             Box(modifier = Modifier.fillMaxSize()) {
                 val activeListState = if (songs.itemCount > 0) listState else dummyListState
+                ViewportListEnrichmentEffect(listState = activeListState) { range ->
+                    playerViewModel.enrichSongsOnDemand(
+                        collectWindowItems(range, songs.itemCount, songs::peek)
+                    )
+                }
                 LazyColumn(
                     modifier = Modifier
                         .padding(

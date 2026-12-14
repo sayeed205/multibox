@@ -110,6 +110,14 @@ open class ReadingDetailViewModel(
         ReadingDetailUiState(seriesKey = seriesKey)
     )
 
+    init {
+        if (seriesKey.isNotBlank()) {
+            viewModelScope.launch {
+                runCatching { readingsRepository.hydrateSeriesOnDemand(listOf(seriesKey)) }
+            }
+        }
+    }
+
     fun selectChapterFilter(filter: ReadingChapterFilter) {
         chapterFilterFlow.value = filter
     }

@@ -94,6 +94,7 @@ import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSection
 import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSectionMinSongsToShow
 import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSongOptionsSheet
 import com.hitarashi.multibox.shared.ui.components.StatsOverviewCard
+import com.hitarashi.multibox.data.telegram.TelegramBackfillScope
 import com.hitarashi.multibox.shared.ui.components.TelegramBackfillStatusBanner
 import com.hitarashi.multibox.shared.ui.components.resolveMainScreenBottomGradientHeight
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
@@ -207,6 +208,16 @@ fun HomeScreen(
     }
 
     val shouldShowYourMixLoadingPlaceholder = yourMixSongs.isEmpty() && !hasHomeLoadingMinimumElapsed
+    LaunchedEffect(yourMixSongs, homeMixPreviewSongs, discoveryState.offlineReadySongs) {
+        val visibleHomeSongs = buildList {
+            addAll(yourMixSongs.take(12))
+            addAll(homeMixPreviewSongs.take(12))
+            addAll(discoveryState.offlineReadySongs.take(12))
+        }
+        if (visibleHomeSongs.isNotEmpty()) {
+            playerViewModel.enrichSongsOnDemand(visibleHomeSongs)
+        }
+    }
     val recentSongIds = remember(playbackHistory) {
         collectRecentlyPlayedSongIds(playbackHistory = playbackHistory, maxItems = 64)
     }
@@ -391,6 +402,7 @@ fun HomeScreen(
                 ) {
                     item(key = "telegram_backfill_banner") {
                         TelegramBackfillStatusBanner(
+                            scope = TelegramBackfillScope.MUSIC,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }

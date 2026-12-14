@@ -1209,4 +1209,45 @@ class VideoCatalogRepositoryTest {
         assertThat(page.reachedHistoryEnd).isFalse()
         assertThat(titlesSlot.captured.single().title).isEqualTo("Breaking Bad")
     }
+
+    @Test
+    fun `hydrateTitlesOnDemand skips already hydrated titles and cools down failures`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true) {
+            every { observeBotBinding() } returns flowOf(null)
+        }
+        val resolver = mockk<MediaMetadataClient>(relaxed = true)
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        val hydrated = MediaTitleEntity(
+            titleKey = "done:1",
+            mediaType = "movie",
+            title = "Hydrated",
+            posterUrl = "https://img/done.jpg",
+            tmdbId = "1",
+            metadataFetchedAt = 100L
+        )
+        val pendingMiss = MediaTitleEntity("miss:2", "movie", "Missing", tmdbId = "2", metadataFetchedAt = 0L)
+        coEvery { dao.getTitleByKey("done:1") } returns hydrated
+        coEvery { dao.getTitleByKey("miss:2") } returns pendingMiss
+        coEvery { resolver.resolveMedia(VideoMediaType.MOVIE, any(), any()) } returns Result.failure(IllegalStateException("404"))
+
+        val repo = VideoCatalogRepository(
+            telegramChannelFeedGateway = mockk(relaxed = true),
+            telegramFileStreamGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            botBindingStore = bindingStore,
+            metadataClient = resolver,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        assertThat(repo.hydrateTitlesOnDemand(listOf("done:1", "miss:2"))).isEqualTo(0)
+        // Repeat viewport request for miss:2 is skipped by backoff cooldown.
+        assertThat(repo.hydrateTitlesOnDemand(listOf("miss:2"))).isEqualTo(0)
+
+        coVerify(exactly = 1) { resolver.resolveMedia(VideoMediaType.MOVIE, MediaExternalIds(tmdb = "2"), any()) }
+        coVerify(exactly = 0) { resolver.resolveMedia(VideoMediaType.MOVIE, MediaExternalIds(tmdb = "1"), any()) }
+    }
 }

@@ -36,6 +36,7 @@ import com.hitarashi.multibox.data.database.toExternalIds
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
 import com.hitarashi.multibox.data.telegram.TelegramPageScanOutcome
+import com.hitarashi.multibox.utils.MetadataOnDemandCoordinator
 import com.hitarashi.multibox.utils.platformIoDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -389,6 +390,7 @@ class VideoCatalogRepository(
 ) {
     private val logger = Logger.withTag("VideoCatalog")
     private val syncMutex = Mutex()
+    private val metadataCoordinator = MetadataOnDemandCoordinator()
 
     fun observeCatalogTitles(): Flow<List<MediaTitleWithStreams>> =
         mediaCatalogDao.observeAllTitlesWithDetails().map { relations ->
@@ -737,30 +739,96 @@ class VideoCatalogRepository(
 
     suspend fun hydrateMissingMetadata(
         concurrency: Int = 5,
+        limit: Int = Int.MAX_VALUE,
         onProgress: suspend (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): Int = withContext(platformIoDispatcher) {
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext 0
         val pending = mediaCatalogDao.getTitlesPendingMetadata()
         if (pending.isEmpty()) return@withContext 0
 
-        val total = pending.size
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val limitedKeys = pending.asSequence().take(limit).map { it.titleKey }.toList()
+        val eligibleKeys = metadataCoordinator.claimEligible(limitedKeys, nowMs)
+        if (eligibleKeys.isEmpty()) return@withContext 0
+
+        val eligibleSet = eligibleKeys.toHashSet()
+        val targets = pending.filter { it.titleKey in eligibleSet }
+        val total = targets.size
         val semaphore = Semaphore(concurrency.coerceIn(1, 8))
         val completed = AtomicInt(0)
         val updatedCount = AtomicInt(0)
         onProgress(0, total)
 
-        coroutineScope {
-            pending.map { entity ->
-                async {
-                    semaphore.withPermit {
-                        if (hydrateTitleEntity(entity)) {
-                            updatedCount.incrementAndFetch()
+        try {
+            coroutineScope {
+                targets.map { entity ->
+                    async {
+                        semaphore.withPermit {
+                            val ok = runCatching { hydrateTitleEntity(entity) }.getOrDefault(false)
+                            if (ok) {
+                                metadataCoordinator.markSucceeded(entity.titleKey)
+                                updatedCount.incrementAndFetch()
+                            } else {
+                                metadataCoordinator.markFailed(
+                                    entity.titleKey,
+                                    Clock.System.now().toEpochMilliseconds()
+                                )
+                            }
+                            val done = completed.incrementAndFetch()
+                            onProgress(done, total)
                         }
-                        val done = completed.incrementAndFetch()
-                        onProgress(done, total)
                     }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
+        } finally {
+            metadataCoordinator.releaseUnprocessed(eligibleKeys)
+        }
+        updatedCount.load()
+    }
+
+    /**
+     * Hydrates only visible/about-to-be-visible Watch titles (`metadataFetchedAt == 0L`) on demand,
+     * with single-flight deduplication and cooldowns on unresolved lookups.
+     */
+    suspend fun hydrateTitlesOnDemand(
+        titleKeys: Collection<String>,
+        concurrency: Int = 3
+    ): Int = withContext(platformIoDispatcher) {
+        if (titleKeys.isEmpty() || userPreferencesRepository.offlineModeEnabledFlow.first()) {
+            return@withContext 0
+        }
+        val distinctKeys = titleKeys.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        if (distinctKeys.isEmpty()) return@withContext 0
+
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val claimed = metadataCoordinator.claimEligible(distinctKeys, nowMs)
+        if (claimed.isEmpty()) return@withContext 0
+
+        val semaphore = Semaphore(concurrency.coerceIn(1, 5))
+        val updatedCount = AtomicInt(0)
+        try {
+            coroutineScope {
+                claimed.map { key ->
+                    async {
+                        semaphore.withPermit {
+                            val entity = mediaCatalogDao.getTitleByKey(key)
+                            if (entity == null || (entity.metadataFetchedAt > 0L && !entity.posterUrl.isNullOrBlank())) {
+                                metadataCoordinator.markSucceeded(key)
+                                return@withPermit
+                            }
+                            val ok = runCatching { hydrateTitleEntity(entity) }.getOrDefault(false)
+                            if (ok) {
+                                metadataCoordinator.markSucceeded(key)
+                                updatedCount.incrementAndFetch()
+                            } else {
+                                metadataCoordinator.markFailed(key, Clock.System.now().toEpochMilliseconds())
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            metadataCoordinator.releaseUnprocessed(claimed)
         }
         updatedCount.load()
     }

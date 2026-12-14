@@ -121,6 +121,8 @@ import com.hitarashi.multibox.shared.ui.components.SmartImage
 import com.hitarashi.multibox.shared.ui.components.SongPickerBottomSheet
 import com.hitarashi.multibox.shared.ui.components.SwipeToQueueBox
 import com.hitarashi.multibox.shared.ui.components.TightWrapText
+import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.formatMovementTitle
 import com.hitarashi.multibox.shared.ui.components.rememberCreateFilePickerLauncher
@@ -299,6 +301,12 @@ fun PlaylistDetailScreen(
     }
 
     val listState = rememberLazyListState()
+    ViewportListEnrichmentEffect(listState = listState) { range ->
+        val visible = collectWindowItems(range, localReorderableSongs.size) { index ->
+            localReorderableSongs.getOrNull(index)
+        }
+        playerViewModel.enrichSongsOnDemand(visible)
+    }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var lastMovedFrom by remember { mutableStateOf<Int?>(null) }

@@ -28,6 +28,8 @@ import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
 import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
+import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
+import com.hitarashi.multibox.shared.ui.components.collectWindowItems
 import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
 import com.hitarashi.multibox.shared.ui.components.songFastScrollLabel
@@ -171,6 +173,11 @@ fun LibraryFavoritesTab(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
+            ViewportListEnrichmentEffect(listState = listState) { range ->
+                playerViewModel.enrichSongsOnDemand(
+                    collectWindowItems(range, favoriteSongs.itemCount, favoriteSongs::peek)
+                )
+            }
             LazyColumn(
                 modifier = Modifier
                     .align(Alignment.TopCenter)

@@ -8,6 +8,7 @@ import com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.core.playback.AudioPlayerEngine
 import com.hitarashi.multibox.core.playback.PlaybackRepeatMode
+import com.hitarashi.multibox.core.playback.TelegramStreamLocator
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadManager
 import com.hitarashi.multibox.data.equalizer.EqualizerManager
@@ -19,11 +20,13 @@ import com.hitarashi.multibox.data.model.LibraryTabId
 import com.hitarashi.multibox.data.model.Lyrics
 import com.hitarashi.multibox.data.model.LyricsSourcePreference
 import com.hitarashi.multibox.data.model.MusicFolder
+import com.hitarashi.multibox.data.model.PlaybackQueueSnapshot
 import com.hitarashi.multibox.data.model.SearchFilterType
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.model.SortOption
 import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.data.model.toLibraryTabIdOrNull
+import com.hitarashi.multibox.data.model.windowAroundIndex
 import com.hitarashi.multibox.data.preferences.AlbumArtQuality
 import com.hitarashi.multibox.data.preferences.CarouselStyle
 import com.hitarashi.multibox.data.preferences.FullPlayerLoadingTweaks
@@ -480,6 +483,7 @@ class SharedPlayerViewModel(
 
     private var lastTrackedSongId: String? = null
     private var lastTrackedIsPlaying: Boolean = false
+    private var lastLyricsRequestedSongId: String? = null
 
     init {
         libraryStateHolder.initialize(viewModelScope)
@@ -575,6 +579,20 @@ class SharedPlayerViewModel(
                     )
                     updateArtworkScheme(nextSong?.albumArtUriString)
                     handleTrackTransitionTimers(prevSong?.id, nextSong?.id)
+                    if (nextSong == null) {
+                        lastLyricsRequestedSongId = null
+                    } else if (nextSong.id != lastLyricsRequestedSongId) {
+                        lastLyricsRequestedSongId = nextSong.id
+                        lyricsStateHolder.loadLyricsForSong(nextSong)
+                        snapshot.queue.getOrNull(snapshot.currentQueueIndex + 1)
+                            ?.takeIf { it.id != nextSong.id }
+                            ?.let { upcomingSong -> lyricsStateHolder.prefetchLyricsForSong(upcomingSong) }
+                        val windowEnd = (snapshot.currentQueueIndex + 4).coerceAtMost(snapshot.queue.size)
+                        val start = snapshot.currentQueueIndex.coerceAtLeast(0)
+                        enrichSongsOnDemand(
+                            if (start < windowEnd) snapshot.queue.subList(start, windowEnd) else listOf(nextSong)
+                        )
+                    }
                 } else if (snapshot.isPlaying != lastTrackedIsPlaying) {
                     lastTrackedIsPlaying = snapshot.isPlaying
                     listeningStatsTracker.onPlayStateChanged(snapshot.isPlaying, posMs)
@@ -909,7 +927,17 @@ class SharedPlayerViewModel(
         }
         if (songChanged) {
             updateArtworkScheme(song.albumArtUriString)
+            lastLyricsRequestedSongId = song.id
             lyricsStateHolder.loadLyricsForSong(song)
+            updatedQueue?.getOrNull(queueIndex + 1)
+                ?.takeIf { it.id != song.id }
+                ?.let { upcomingSong -> lyricsStateHolder.prefetchLyricsForSong(upcomingSong) }
+            val window = updatedQueue?.let { q ->
+                val start = queueIndex.coerceAtLeast(0)
+                val end = (queueIndex + 4).coerceAtMost(q.size)
+                if (start < end) q.subList(start, end) else listOf(song)
+            } ?: listOf(song)
+            enrichSongsOnDemand(window)
         }
     }
 
@@ -922,18 +950,22 @@ class SharedPlayerViewModel(
     ) {
         if (songs.isEmpty()) return
         val clampedIndex = startIndex.coerceIn(0, songs.lastIndex)
-        val selected = songs[clampedIndex]
-        queueStateHolder.setOriginalQueueOrder(songs)
+        val (activeQueue, activeStartIndex) = songs.windowAroundIndex(
+            targetIndex = clampedIndex,
+            maxItems = PlaybackQueueSnapshot.MAX_ACTIVE_TIMELINE_ITEMS
+        )
+        val selected = activeQueue[activeStartIndex]
+        queueStateHolder.setOriginalQueueOrder(activeQueue)
         applyOptimisticSongSwitch(
             song = selected,
-            queueIndex = clampedIndex,
+            queueIndex = activeStartIndex,
             playImmediately = playImmediately,
-            updatedQueue = songs,
+            updatedQueue = activeQueue,
             updatedSourceName = sourceName
         )
         audioPlayerEngine.playSongs(
-            songs = songs,
-            startIndex = clampedIndex,
+            songs = activeQueue,
+            startIndex = activeStartIndex,
             playImmediately = playImmediately,
             startPositionMs = startPositionMs.coerceAtLeast(0L)
         )
@@ -1361,6 +1393,24 @@ class SharedPlayerViewModel(
 
     suspend fun resolveAlbumIdForAppleTrack(trackId: String): String? =
         runCatching { appleCatalogRepository.resolveAlbumIdForTrack(trackId) }.getOrNull()
+
+    fun enrichSongsOnDemand(songs: Collection<Song>) {
+        if (songs.isEmpty() || offlineModeEnabled.value) return
+        val pairs = songs.asSequence()
+            .filter { song ->
+                song.isTelegramTrack &&
+                    (song.artist.equals("Telegram Music", ignoreCase = true) || song.albumArtUriString.isNullOrBlank())
+            }
+            .mapNotNull { song ->
+                TelegramStreamLocator.parse(song.contentUriString)?.let { it.chatId to it.messageId }
+            }
+            .distinct()
+            .toList()
+        if (pairs.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { appleCatalogRepository.enrichTelegramMessagesOnDemand(pairs) }
+        }
+    }
 
     fun toggleGenreViewMode() {
         viewModelScope.launch {

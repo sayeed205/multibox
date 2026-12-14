@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.hitarashi.multibox.data.telegram.TelegramBackfillScope
 import com.hitarashi.multibox.shared.ui.components.TelegramBackfillStatusBanner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -185,24 +186,25 @@ fun ReadingsHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(22.dp)
                 ) {
                     if (uiState.allSeries.isEmpty()) {
-                        item(key = "telegram_backfill_banner_empty") {
-                            TelegramBackfillStatusBanner(
-                                modifier = Modifier
-                                    .statusBarsPadding()
-                                    .padding(top = 72.dp, start = 16.dp, end = 16.dp)
-                            )
-                        }
                         item(key = "empty_readings") {
-                            ReadingsOnboardingCard(
-                                hasChannels = uiState.hasReadingChannels,
-                                isSyncing = uiState.isSyncing,
-                                onSync = { viewModel.syncCatalog() },
-                                onOpenSources = { showSourcesSheet = true },
-                                onOpenAccounts = onOpenAccounts,
+                            Column(
                                 modifier = Modifier
-                                    .padding(top = 12.dp)
-                                    .padding(horizontal = 16.dp)
-                            )
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(top = 80.dp, start = 16.dp, end = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TelegramBackfillStatusBanner(
+                                    scope = TelegramBackfillScope.READINGS
+                                )
+                                ReadingsOnboardingCard(
+                                    hasChannels = uiState.hasReadingChannels,
+                                    isSyncing = uiState.isSyncing,
+                                    onSync = { viewModel.syncCatalog() },
+                                    onOpenSources = { showSourcesSheet = true },
+                                    onOpenAccounts = onOpenAccounts
+                                )
+                            }
                         }
                     } else {
                         item(key = "hero_pager") {
@@ -224,6 +226,7 @@ fun ReadingsHomeScreen(
 
                         item(key = "telegram_backfill_banner") {
                             TelegramBackfillStatusBanner(
+                                scope = TelegramBackfillScope.READINGS,
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -267,6 +270,21 @@ fun ReadingsHomeScreen(
 
                         if (uiState.latestSeries.isNotEmpty()) {
                             item(key = "latest_rail") {
+                                LaunchedEffect(heroItems, uiState.latestSeries, uiState.typeSections) {
+                                    val keys = buildList {
+                                        addAll(heroItems)
+                                        addAll(uiState.latestSeries.take(15))
+                                        uiState.typeSections.take(3).forEach { sec ->
+                                            addAll(sec.items.take(8))
+                                        }
+                                    }
+                                        .filter { it.entity.metadataFetchedAt == 0L || it.entity.coverUrl.isNullOrBlank() }
+                                        .map { it.entity.seriesKey }
+                                        .distinct()
+                                    if (keys.isNotEmpty()) {
+                                        viewModel.enrichSeriesOnDemand(keys)
+                                    }
+                                }
                                 ReadingsPosterRail(
                                     title = "Recently Added",
                                     items = uiState.latestSeries.take(15),
