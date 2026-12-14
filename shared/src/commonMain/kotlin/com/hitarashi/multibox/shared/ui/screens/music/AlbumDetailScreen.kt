@@ -44,10 +44,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeExtendedFloatingActionButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -101,6 +98,7 @@ import com.hitarashi.multibox.shared.ui.components.ClassicalWorkSectionHeader
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.shared.ui.components.DetailHeroArtistChip
 import com.hitarashi.multibox.shared.ui.components.DetailHeroFloatingLayer
+import com.hitarashi.multibox.shared.ui.components.DetailHeroHeaderOverlap
 import com.hitarashi.multibox.shared.ui.components.DetailHeroPinnedActionsHeight
 import com.hitarashi.multibox.shared.ui.components.DetailSongsSummary
 import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
@@ -110,13 +108,16 @@ import com.hitarashi.multibox.shared.ui.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.shared.ui.components.PlaylistBottomSheet
 import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSongOptionsSheet
 import com.hitarashi.multibox.shared.ui.components.SmartImage
+import com.hitarashi.multibox.shared.ui.components.detailHeaderOverlayBrush
 import com.hitarashi.multibox.shared.ui.components.formatMovementTitle
 import com.hitarashi.multibox.shared.ui.components.rememberDetailHeroDock
 import com.hitarashi.multibox.shared.ui.components.rememberSongCollectionMenuActions
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
+import com.hitarashi.multibox.shared.ui.components.resolveDetailHeroHeaderMaxHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
+import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
 import com.hitarashi.multibox.shared.ui.screens.search.components.GenreTypography
 import com.hitarashi.multibox.shared.ui.shapes.RoundedStarShape
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
@@ -163,6 +164,7 @@ fun AlbumDetailScreen(
     val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val swipeToQueue = rememberSwipeToQueue(playerViewModel)
+    val bridge = rememberPlatformAppBridge()
     val allArtists by playerViewModel.artists.collectAsStateWithLifecycle()
     var showAlbumPlaylistSheet by remember { mutableStateOf(false) }
 
@@ -192,7 +194,9 @@ fun AlbumDetailScreen(
         }
     }
     val density = LocalDensity.current
-    val containerWidthPx = LocalWindowInfo.current.containerSize.width
+    val containerSize = LocalWindowInfo.current.containerSize
+    val containerWidthPx = containerSize.width
+    val containerHeightDp = with(density) { containerSize.height.toDp() }
     val coroutineScope = rememberCoroutineScope()
 
     MaterialTheme(
@@ -307,29 +311,35 @@ fun AlbumDetailScreen(
                 val hasDownloadableAlbumTracks = remember(songs) {
                     songs.any { it.isTelegramTrack && !it.isOfflineDownloaded }
                 }
+                val totalTelegramTracks = remember(allSongs) {
+                    allSongs.count { it.isTelegramTrack }
+                }
+                val appleShareUrl = remember(appleAlbum, albumId) {
+                    appleAlbum?.url?.takeIf { it.isNotBlank() }
+                        ?: appleAlbum?.albumId?.takeIf { it.isNotBlank() }?.let { id ->
+                            val storefront = appleAlbum.storefront.ifBlank { "us" }
+                            "https://music.apple.com/$storefront/album/$id"
+                        }
+                        ?: albumId.takeIf { it.startsWith(AppleCatalogRepository.APPLE_ROUTE_PREFIX) }
+                            ?.removePrefix(AppleCatalogRepository.APPLE_ROUTE_PREFIX)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { "https://music.apple.com/album/$it" }
+                }
                 val albumMenuActions = rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
-                    downloadActionLabel = if (hasDownloadableAlbumTracks) "Download album" else null,
-                    onDownloadAll = if (hasDownloadableAlbumTracks) {
-                        { viewModel.downloadAllOwned() }
-                    } else {
-                        null
-                    }
+                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
                 )
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val minTopBarHeight = 64.dp + statusBarHeight
-                val maxTopBarHeight = 300.dp
+                val maxTopBarHeight = resolveDetailHeroHeaderMaxHeight(containerHeightDp, minTopBarHeight)
 
                 val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
                 val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
                 val headerImageRequestSize = remember(containerWidthPx, maxTopBarHeightPx) {
-                    Size(
-                        width = containerWidthPx.coerceAtLeast(1),
-                        height = maxTopBarHeightPx.roundToInt().coerceAtLeast(1)
-                    )
+                    val artworkSidePx = maxOf(containerWidthPx, maxTopBarHeightPx.roundToInt()).coerceAtLeast(1)
+                    Size(width = artworkSidePx, height = artworkSidePx)
                 }
 
                 val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
@@ -344,7 +354,7 @@ fun AlbumDetailScreen(
                     }
                 }
 
-                val heroOverlapPx = with(density) { HeroHeaderOverlap.toPx() }
+                val heroOverlapPx = with(density) { DetailHeroHeaderOverlap.toPx() }
                 val listTopPadding = minTopBarHeight + 8.dp
                 val listTopPaddingPx = with(density) { listTopPadding.toPx() }
                 val listOffsetPx: () -> Int = {
@@ -481,7 +491,7 @@ fun AlbumDetailScreen(
                             val total = lazyListState.layoutInfo.totalItemsCount
                             val fixedPrefix = 1 +
                                 (if (appleAlbum != null && (appleAlbum.audioTraits.isNotEmpty() || appleAlbum.isMasteredForItunes || !appleAlbum.contentRating.isNullOrBlank())) 1 else 0) +
-                                (if (uiState.isPreviewOnly || songs.any { it.isTelegramTrack }) 1 else 0) +
+                                (if (uiState.isPreviewOnly) 1 else 0) +
                                 (if (!appleAlbum?.editorialNotesStandard.isNullOrBlank() || !appleAlbum?.editorialNotesShort.isNullOrBlank()) 1 else 0) +
                                 (if (offlineModeEnabled && hiddenOfflineCount > 0) 1 else 0) +
                                 (if (officialRows.isNotEmpty()) 1 else 0)
@@ -539,12 +549,9 @@ fun AlbumDetailScreen(
                                 )
                             }
                         }
-                        if (uiState.isPreviewOnly || songs.any { it.isTelegramTrack }) {
-                            item(key = "album_offline_banner_or_actions", contentType = "album_offline_actions") {
-                                AlbumOfflineAndPreviewCard(
-                                    uiState = uiState,
-                                    onDownloadAll = { viewModel.downloadAllOwned() },
-                                    onRemoveAll = { viewModel.removeAllAlbumDownloads() },
+                        if (uiState.isPreviewOnly) {
+                            item(key = "album_preview_notice", contentType = "album_preview_notice") {
+                                AlbumPreviewOnlyBanner(
                                     modifier = Modifier.padding(bottom = 8.dp)
                                 )
                             }
@@ -715,7 +722,20 @@ fun AlbumDetailScreen(
                             subtitleAlpha = heroDock.barSubtitleAlpha,
                             containerAlpha = maxOf(barContainerAlpha, heroDock.barContainerAlpha),
                             headerHeight = currentTopBarHeightDp,
-                            onBackPressed = onBack
+                            onBackPressed = onBack,
+                            totalTelegramTracks = totalTelegramTracks,
+                            downloadedCount = uiState.downloadedCount,
+                            downloadingCount = uiState.downloadingCount,
+                            hasDownloadableAlbumTracks = hasDownloadableAlbumTracks,
+                            onDownloadAlbum = { viewModel.downloadAllOwned() },
+                            onRemoveDownloads = { viewModel.removeAllAlbumDownloads() },
+                            appleShareUrl = appleShareUrl,
+                            onShareAlbum = { url ->
+                                bridge.shareText(
+                                    title = "${album.title} - ${album.artist}",
+                                    text = url
+                                )
+                            }
                         )
                     } else {
                         CollapsingAlbumTopBar(
@@ -802,14 +822,7 @@ private fun AlbumHeaderBackdrop(
     val surfaceColor = MaterialTheme.colorScheme.surface
     val expandedContentAlpha = 1f - (collapseFraction * 2f).coerceIn(0f, 1f)
     val headerOverlayBrush = remember(surfaceColor, expandedContentAlpha) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                surfaceColor.copy(alpha = 0.22f * expandedContentAlpha),
-                surfaceColor.copy(alpha = 0.82f * expandedContentAlpha),
-                surfaceColor
-            )
-        )
+        detailHeaderOverlayBrush(surfaceColor, expandedContentAlpha)
     }
     if (expandedContentAlpha <= 0.01f) return
     Box(
@@ -836,8 +849,6 @@ private fun AlbumHeaderBackdrop(
     }
 }
 
-private val HeroHeaderOverlap = 120.dp
-
 @Composable
 private fun SharedAlbumTopBarProbe(
     album: Album,
@@ -848,6 +859,14 @@ private fun SharedAlbumTopBarProbe(
     containerAlpha: Float,
     headerHeight: Dp,
     onBackPressed: () -> Unit,
+    totalTelegramTracks: Int,
+    downloadedCount: Int,
+    downloadingCount: Int,
+    hasDownloadableAlbumTracks: Boolean,
+    onDownloadAlbum: () -> Unit,
+    onRemoveDownloads: () -> Unit,
+    appleShareUrl: String?,
+    onShareAlbum: (String) -> Unit,
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val statusBarColor =
@@ -857,6 +876,7 @@ private fun SharedAlbumTopBarProbe(
     val statusBarBrush = remember(statusBarColor) {
         Brush.verticalGradient(colors = listOf(statusBarColor, Color.Transparent))
     }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -871,7 +891,7 @@ private fun SharedAlbumTopBarProbe(
                 .align(Alignment.TopCenter)
         )
 
-        val titleEndPadding = 24.dp
+        val titleEndPadding = 68.dp
         CollapsibleCommonTopBar(
             title = album.title,
             subtitle = "${album.artist} • ${formatSongCount(songsCount)}",
@@ -897,7 +917,85 @@ private fun SharedAlbumTopBarProbe(
             contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = titleAlpha),
             subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = subtitleAlpha),
             fadeSubtitleOnCollapse = false,
-            marqueeCollapsedTitle = true
+            marqueeCollapsedTitle = true,
+            actions = {
+                if (totalTelegramTracks > 0 || appleShareUrl != null) {
+                    Box(modifier = Modifier.padding(end = 12.dp)) {
+                        FilledIconButton(
+                            onClick = { menuExpanded = true },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            SymbolIcon(
+                                symbol = MaterialSymbols.MoreVert,
+                                contentDescription = "More album actions"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            if (totalTelegramTracks > 0) {
+                                val downloadLabel = when {
+                                    downloadingCount > 0 -> "Downloading $downloadingCount..."
+                                    hasDownloadableAlbumTracks -> "Download album"
+                                    else -> "Downloaded offline"
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(downloadLabel) },
+                                    leadingIcon = {
+                                        SymbolIcon(
+                                            symbol = if (!hasDownloadableAlbumTracks && downloadingCount == 0) {
+                                                MaterialSymbols.DownloadDone
+                                            } else {
+                                                MaterialSymbols.Download
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    enabled = hasDownloadableAlbumTracks && downloadingCount == 0,
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDownloadAlbum()
+                                    }
+                                )
+                                if (downloadedCount > 0) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove downloaded files") },
+                                        leadingIcon = {
+                                            SymbolIcon(
+                                                symbol = MaterialSymbols.DeleteOutline,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onRemoveDownloads()
+                                        }
+                                    )
+                                }
+                            }
+                            if (appleShareUrl != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Share album") },
+                                    leadingIcon = {
+                                        SymbolIcon(
+                                            symbol = MaterialSymbols.Share,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onShareAlbum(appleShareUrl)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         )
     }
 }
@@ -1116,164 +1214,37 @@ private fun AlbumAudioTraitBadgesRow(
 }
 
 @Composable
-private fun AlbumOfflineAndPreviewCard(
-    uiState: AlbumDetailUiState,
-    onDownloadAll: () -> Unit,
-    onRemoveAll: () -> Unit,
+private fun AlbumPreviewOnlyBanner(
     modifier: Modifier = Modifier
 ) {
-    if (uiState.isPreviewOnly) {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SymbolIcon(
-                    symbol = MaterialSymbols.CloudOff,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Apple Music Preview",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = "Tracks from this album are not in your library yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    val totalTelegram = uiState.songs.count { it.isTelegramTrack }
-    if (totalTelegram == 0) return
-
-    val isDownloading = uiState.downloadingCount > 0
-    val allDownloaded = uiState.downloadedCount >= totalTelegram
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = MaterialTheme.colorScheme.secondaryContainer
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SymbolIcon(
-                    symbol = if (allDownloaded) MaterialSymbols.DownloadDone else MaterialSymbols.Download,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+            SymbolIcon(
+                symbol = MaterialSymbols.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Apple Music Preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            isDownloading -> "Downloading ${uiState.downloadingCount} track${if (uiState.downloadingCount == 1) "" else "s"}"
-                            allDownloaded -> "Available offline"
-                            uiState.downloadedCount > 0 -> "${uiState.downloadedCount} of $totalTelegram downloaded"
-                            else -> "Offline downloads"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val remaining = (totalTelegram - uiState.downloadedCount).coerceAtLeast(0)
-                    Text(
-                        text = when {
-                            allDownloaded -> "All $totalTelegram owned tracks saved locally"
-                            isDownloading -> "Saving to offline cache"
-                            else -> "$remaining owned track${if (remaining == 1) "" else "s"} ready to save offline"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Box {
-                    SplitButtonLayout(
-                        leadingButton = {
-                            SplitButtonDefaults.TonalLeadingButton(
-                                onClick = { if (!allDownloaded) onDownloadAll() },
-                                enabled = !allDownloaded && !isDownloading
-                            ) {
-                                SymbolIcon(
-                                    symbol = if (allDownloaded) MaterialSymbols.DownloadDone else MaterialSymbols.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        allDownloaded -> "Downloaded"
-                                        isDownloading -> "Queued"
-                                        else -> "Download"
-                                    },
-                                    maxLines = 1
-                                )
-                            }
-                        },
-                        trailingButton = {
-                            SplitButtonDefaults.TonalTrailingButton(
-                                checked = menuExpanded,
-                                onCheckedChange = { menuExpanded = it }
-                            ) {
-                                SymbolIcon(
-                                    symbol = MaterialSymbols.KeyboardArrowDown,
-                                    contentDescription = "Offline download options"
-                                )
-                            }
-                        }
-                    )
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        if (!allDownloaded) {
-                            DropdownMenuItem(
-                                text = { Text("Download remaining tracks") },
-                                leadingIcon = { SymbolIcon(MaterialSymbols.Download, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDownloadAll()
-                                }
-                            )
-                        }
-                        if (uiState.downloadedCount > 0) {
-                            DropdownMenuItem(
-                                text = { Text("Remove downloaded files") },
-                                leadingIcon = { SymbolIcon(MaterialSymbols.DeleteOutline, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onRemoveAll()
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            if (isDownloading) {
-                LinearWavyProgressIndicator(
-                    progress = { uiState.aggregateDownloadProgress },
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Tracks from this album are not in your library yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                 )
             }
         }
@@ -1295,33 +1266,25 @@ private fun ExpandableEditorialNotesCard(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "About This Album",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                SymbolIcon(
-                    symbol = if (expanded) MaterialSymbols.ExpandLess else MaterialSymbols.ExpandMore,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            SymbolIcon(
+                symbol = if (expanded) MaterialSymbols.ExpandLess else MaterialSymbols.ExpandMore,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

@@ -15,7 +15,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -40,12 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,19 +48,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeExtendedFloatingActionButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,19 +72,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextGeometricTransform
@@ -111,27 +97,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import coil3.size.Size
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
-import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistDetail
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicArtistSummary
+import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistSummary
 import com.hitarashi.multibox.core.model.applemusic.AppleMusicTrackMetadata
 import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.model.Artist
 import com.hitarashi.multibox.data.model.Song
-import com.hitarashi.multibox.shared.presentation.viewmodel.ArtistAlbumSection
-import com.hitarashi.multibox.shared.presentation.viewmodel.ArtistDetailUiState
 import com.hitarashi.multibox.shared.presentation.viewmodel.ArtistDetailViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.presentation.viewmodel.collapseKey
-import com.hitarashi.multibox.shared.presentation.viewmodel.isAlbumSectionExpanded
-import com.hitarashi.multibox.shared.presentation.viewmodel.isAnyAlbumSectionExpanded
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.shared.ui.components.DetailHeroFloatingLayer
+import com.hitarashi.multibox.shared.ui.components.DetailHeroHeaderOverlap
 import com.hitarashi.multibox.shared.ui.components.DetailHeroMenuAction
 import com.hitarashi.multibox.shared.ui.components.DetailHeroPinnedActionsHeight
-import com.hitarashi.multibox.shared.ui.components.DetailSongSelectionControls
-import com.hitarashi.multibox.shared.ui.components.DetailSongSelectionControlsHeight
-import com.hitarashi.multibox.shared.ui.components.DetailSongsSummary
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
 import com.hitarashi.multibox.shared.ui.components.ExpressiveDropdownMenu
 import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
@@ -141,20 +120,17 @@ import com.hitarashi.multibox.shared.ui.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.shared.ui.components.PlaylistBottomSheet
 import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSongOptionsSheet
 import com.hitarashi.multibox.shared.ui.components.SmartImage
-import com.hitarashi.multibox.shared.ui.components.SmartImageCompactListTargetSize
-import com.hitarashi.multibox.shared.ui.components.albumTitleMarquee
+import com.hitarashi.multibox.shared.ui.components.detailHeaderOverlayBrush
 import com.hitarashi.multibox.shared.ui.components.rememberDetailHeroDock
 import com.hitarashi.multibox.shared.ui.components.rememberOpenFilePickerLauncher
 import com.hitarashi.multibox.shared.ui.components.rememberSongCollectionMenuActions
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
+import com.hitarashi.multibox.shared.ui.components.resolveDetailHeroHeaderMaxHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
-import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
-import com.hitarashi.multibox.shared.ui.selection.DetailSongSelection
-import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
+import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
 import com.hitarashi.multibox.shared.ui.shapes.RoundedStarShape
-import com.hitarashi.multibox.shared.ui.shapes.SegmentedItemShapeDefaults
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
@@ -166,29 +142,19 @@ import com.hitarashi.multibox.shared.ui.util.formatDuration
 import com.hitarashi.multibox.shared.ui.util.formatSongCount
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import multibox.shared.generated.resources.Res
-import multibox.shared.generated.resources.artist_page_collapse_all_albums
-import multibox.shared.generated.resources.artist_page_expand_all_albums
 import multibox.shared.generated.resources.auth_cd_back
 import multibox.shared.generated.resources.cd_shuffle_play_album
 import multibox.shared.generated.resources.detail_hero_album_count_many
 import multibox.shared.generated.resources.detail_hero_album_count_one
 import multibox.shared.generated.resources.library_retry
-import multibox.shared.generated.resources.presentation_batch_d_cd_collapse_title
-import multibox.shared.generated.resources.presentation_batch_d_cd_expand_title
-import multibox.shared.generated.resources.presentation_batch_d_cd_open_album_title
-import multibox.shared.generated.resources.presentation_batch_d_cd_play_title
-import multibox.shared.generated.resources.presentation_batch_d_edit_artist_image_cd
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 private const val UseSharedArtistTopBarProbe = true
-private val ArtistHeroHeaderOverlap = 120.dp
 
 @Composable
 fun ArtistDetailScreen(
@@ -202,45 +168,26 @@ fun ArtistDetailScreen(
     playlistViewModel: PlaylistViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val albumExpansionOverrides = viewModel.albumExpansionOverrides.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val selection = remember(artistId) { DetailSongSelection<String>() }
-    val isSelectionMode = selection.isActive
-    val haptic = LocalHapticFeedback.current
-    val onBackResolved: () -> Unit = {
-        if (selection.isActive) selection.clear() else onBack()
-    }
-    PlatformBackHandler(enabled = isSelectionMode) {
-        selection.clear()
-    }
-
-    var isTransitionFinished by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(300)
-        isTransitionFinished = true
-    }
 
     val lazyListState = rememberLazyListState()
-    val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val swipeToQueue = rememberSwipeToQueue(playerViewModel)
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPadding = MiniPlayerHeight + systemNavBarInset + 8.dp
-    val selectionBottomPadding = if (stablePlayerState.currentSong != null) {
-        listBottomPadding
-    } else {
-        systemNavBarInset + 8.dp
-    }
     val useNavigationRail = currentWindowAdaptiveInfoV2().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-    var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var showArtistPlaylistSheet by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val containerWidthPx = LocalWindowInfo.current.containerSize.width
+    val containerSize = LocalWindowInfo.current.containerSize
+    val containerWidthPx = containerSize.width
+    val containerHeightDp = with(density) { containerSize.height.toDp() }
     val coroutineScope = rememberCoroutineScope()
+    val bridge = rememberPlatformAppBridge()
+    val uriHandler = LocalUriHandler.current
     val isDarkTheme = LocalMultiboxDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
 
@@ -264,15 +211,13 @@ fun ArtistDetailScreen(
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val minTopBarHeight = 64.dp + statusBarHeight
-    val maxTopBarHeight = 300.dp
+    val maxTopBarHeight = resolveDetailHeroHeaderMaxHeight(containerHeightDp, minTopBarHeight)
 
     val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
     val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
     val headerImageRequestSize = remember(containerWidthPx, maxTopBarHeightPx) {
-        Size(
-            width = containerWidthPx.coerceAtLeast(1),
-            height = maxTopBarHeightPx.roundToInt().coerceAtLeast(1)
-        )
+        val artworkSidePx = maxOf(containerWidthPx, maxTopBarHeightPx.roundToInt()).coerceAtLeast(1)
+        Size(width = artworkSidePx, height = artworkSidePx)
     }
 
     val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
@@ -383,21 +328,9 @@ fun ArtistDetailScreen(
                             if (offlineModeEnabled) allSongs.filter { it.isPlayableOffline } else allSongs
                         }
                         val hiddenOfflineCount = (allSongs.size - songs.size).coerceAtLeast(0)
-                        val artistDurationMs = remember(songs) { songs.sumOf { it.duration } }
                         val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
-                        val rawAlbumSections = uiState.albumSections
-                        val albumSections = remember(rawAlbumSections, offlineModeEnabled) {
-                            if (!offlineModeEnabled) {
-                                rawAlbumSections
-                            } else {
-                                rawAlbumSections.mapNotNull { section ->
-                                    val offlineSectionSongs = section.songs.filter { it.isPlayableOffline }
-                                    if (offlineSectionSongs.isEmpty()) null else section.copy(songs = offlineSectionSongs)
-                                }
-                            }
-                        }
-                        val heroOverlapPx = with(density) { ArtistHeroHeaderOverlap.toPx() }
+                        val heroOverlapPx = with(density) { DetailHeroHeaderOverlap.toPx() }
                         val listTopPadding = minTopBarHeight + 8.dp
                         val listTopPaddingPx = with(density) { listTopPadding.toPx() }
                         val listOffsetPx: () -> Int = {
@@ -419,19 +352,10 @@ fun ArtistDetailScreen(
                             hasBarSubtitle = true,
                             collapsedTitleEndPadding = 88.dp
                         )
-                        val hasDownloadableArtistTracks = remember(songs) {
-                            songs.any { it.isTelegramTrack && !it.isOfflineDownloaded }
-                        }
                         val artistMenuActions = rememberSongCollectionMenuActions(
                             onAddToPlaylist = { showArtistPlaylistSheet = true },
                             onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                            onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
-                            downloadActionLabel = if (hasDownloadableArtistTracks) "Download artist" else null,
-                            onDownloadAll = if (hasDownloadableArtistTracks) {
-                                { playerViewModel.downloadSongsForOffline(songs) }
-                            } else {
-                                null
-                            }
+                            onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
                         )
                         val songIdsInScope = remember(songs) { songs.mapTo(HashSet()) { it.id } }
                         val currentSongId = stablePlayerState.currentSong?.id
@@ -461,10 +385,11 @@ fun ArtistDetailScreen(
                                 else (lazyListState.firstVisibleItemScrollOffset / barScrimFadePx).coerceIn(0f, 1f)
                             }
                         }
-                        val visibleSections = remember(albumSections) { albumSections.filter { it.songs.isNotEmpty() } }
-                        val visibleSectionKeys = remember(visibleSections) { visibleSections.map { it.collapseKey() } }
-                        val albumCount = visibleSections.size
                         val appleDetail = uiState.appleArtistDetail
+                        val albumCount = remember(uiState.albumSections, appleDetail) {
+                            val localCount = uiState.albumSections.count { it.songs.isNotEmpty() }
+                            if (localCount > 0) localCount else appleDetail?.fullAlbums?.size ?: 0
+                        }
                         val albumCountLabel = if (albumCount == 1) {
                             stringResource(Res.string.detail_hero_album_count_one)
                         } else {
@@ -481,48 +406,6 @@ fun ArtistDetailScreen(
                                 albumCountLabel.takeIf { albumCount > 0 } ?: if (appleDetail != null) "Apple Music Preview" else null
                             ).joinToString(" · ").ifBlank { null }
                         }
-                        val albumsCollapsedByDefault = uiState.albumsCollapsedByDefault
-                        val isSectionExpanded: (String) -> Boolean = remember(
-                            albumExpansionOverrides, albumsCollapsedByDefault, albumCount
-                        ) {
-                            { sectionKey ->
-                                isAlbumSectionExpanded(
-                                    key = sectionKey,
-                                    overrides = albumExpansionOverrides.value,
-                                    collapsedByDefault = albumsCollapsedByDefault,
-                                    sectionCount = albumCount
-                                )
-                            }
-                        }
-                        val displayedSongs = remember(isTransitionFinished) {
-                            { section: ArtistAlbumSection ->
-                                if (isTransitionFinished) section.songs else section.songs.take(5)
-                            }
-                        }
-                        val visibleSongs = remember(visibleSections, visibleSectionKeys, isSectionExpanded, displayedSongs) {
-                            derivedStateOf {
-                                buildMap {
-                                    visibleSections.forEachIndexed { index, section ->
-                                        if (isSectionExpanded(visibleSectionKeys[index])) {
-                                            displayedSongs(section).forEach { song -> put(song.id, song) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        val anySectionExpanded = remember(
-                            albumExpansionOverrides,
-                            visibleSectionKeys,
-                            albumsCollapsedByDefault
-                        ) {
-                            derivedStateOf {
-                                isAnyAlbumSectionExpanded(
-                                    sectionKeys = visibleSectionKeys,
-                                    overrides = albumExpansionOverrides.value,
-                                    collapsedByDefault = albumsCollapsedByDefault
-                                )
-                            }
-                        }
 
                         val isScrollbarEnabled = LocalShowScrollbar.current
                         val showScrollBar by remember(isScrollbarEnabled) {
@@ -532,10 +415,6 @@ fun ArtistDetailScreen(
                                     (lazyListState.canScrollForward || lazyListState.canScrollBackward)
                             }
                         }
-                        val scrollbarInset by animateDpAsState(
-                            targetValue = if (showScrollBar) 8.dp else 0.dp,
-                            label = "artistScrollbarInset"
-                        )
 
                         if (UseSharedArtistTopBarProbe) {
                             ArtistHeaderBackdrop(
@@ -556,8 +435,7 @@ fun ArtistDetailScreen(
                                 top = listTopPadding,
                                 start = 16.dp,
                                 end = 16.dp,
-                                bottom = listBottomPadding +
-                                    if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp
+                                bottom = listBottomPadding
                             )
                         ) {
                             item(key = "artist_hero", contentType = "artist_hero") {
@@ -573,12 +451,9 @@ fun ArtistDetailScreen(
                                     dock = heroDock
                                 )
                             }
-                            if (uiState.isPreviewOnly || songs.any { it.isTelegramTrack }) {
-                                item(key = "artist_offline_or_preview", contentType = "artist_offline") {
-                                    ArtistOfflineAndPreviewCard(
-                                        uiState = uiState,
-                                        onDownloadAll = { viewModel.downloadAllOwned() },
-                                        onRemoveAll = { viewModel.removeAllArtistDownloads() },
+                            if (uiState.isPreviewOnly) {
+                                item(key = "artist_preview_banner", contentType = "artist_preview") {
+                                    ArtistPreviewBanner(
                                         modifier = Modifier.padding(bottom = 12.dp)
                                     )
                                 }
@@ -589,7 +464,6 @@ fun ArtistDetailScreen(
                             if (!artistBioText.isNullOrBlank()) {
                                 item(key = "artist_bio", contentType = "artist_bio") {
                                     ArtistBioCard(
-                                        artistName = artist.name,
                                         text = artistBioText,
                                         modifier = Modifier.padding(bottom = 12.dp)
                                     )
@@ -611,15 +485,51 @@ fun ArtistDetailScreen(
                                     )
                                 }
                             }
+                            if (offlineModeEnabled && hiddenOfflineCount > 0) {
+                                item(key = "offline_mode_filter_banner") {
+                                    OfflineModeFilterBanner(
+                                        hiddenCount = hiddenOfflineCount,
+                                        visibleCount = songs.size,
+                                        onDisableOfflineMode = { playerViewModel.setOfflineModeEnabled(false) },
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
+                                }
+                            }
                             val topSongs = appleDetail?.topSongs.orEmpty().take(5)
                             if (topSongs.isNotEmpty()) {
                                 item(key = "artist_top_songs", contentType = "artist_top_songs") {
+                                    val ownedSongsById = remember(allSongs) { allSongs.associateBy { it.id.toLongOrNull() } }
+                                    val playableTopSongs = remember(topSongs, ownedSongsById, uiState.ownedTrackToSongId) {
+                                        topSongs.mapNotNull { track ->
+                                            uiState.ownedTrackToSongId[track.trackId]?.let { ownedSongsById[it] }
+                                        }
+                                    }
+                                    val topSongsSourceName = "${artist.name} · Top Songs"
                                     ArtistAppleTopSongsSection(
                                         topSongs = topSongs,
-                                        ownedSongsById = allSongs.associateBy { it.id.toLongOrNull() },
+                                        ownedSongsById = ownedSongsById,
                                         ownedTrackToSongId = uiState.ownedTrackToSongId,
+                                        currentSongId = stablePlayerState.currentSong?.id,
+                                        isPlaying = stablePlayerState.isPlaying,
                                         onPlayOwnedSong = { song ->
-                                            playerViewModel.showAndPlaySong(song, songs.ifEmpty { listOf(song) })
+                                            playerViewModel.showAndPlaySong(
+                                                song = song,
+                                                queue = playableTopSongs.ifEmpty { songs.ifEmpty { listOf(song) } },
+                                                sourceName = topSongsSourceName
+                                            )
+                                        },
+                                        onSwipeToQueue = swipeToQueue,
+                                        onMoreOptionsOwnedSong = { song ->
+                                            playerViewModel.selectSongForInfo(song)
+                                            showSongInfoBottomSheet = true
+                                        },
+                                        onShareTrack = { track ->
+                                            val shareUrl = track.url?.takeIf { it.isNotBlank() }
+                                                ?: "https://music.apple.com/${track.storefront}/song/${track.trackId}"
+                                            bridge.shareText(
+                                                title = "${track.title} - ${track.artistName}",
+                                                text = shareUrl
+                                            )
                                         },
                                         onOpenUnownedAlbum = { track ->
                                             val targetAlbumId = track.albumCatalogId
@@ -636,166 +546,65 @@ fun ArtistDetailScreen(
                                     )
                                 }
                             }
-                            if (visibleSections.isNotEmpty()) {
-                                item(key = "artist_library_header", contentType = "section_header") {
-                                    Text(
-                                        text = "In Your Library",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)
-                                    )
-                                }
+                            val openAppleAlbum: (AppleMusicAlbumSummary) -> Unit = { summary ->
+                                onOpenAlbum(
+                                    "${AppleCatalogRepository.APPLE_ROUTE_PREFIX}${summary.albumId}",
+                                    null
+                                )
                             }
-                            if (offlineModeEnabled && hiddenOfflineCount > 0) {
-                                item(key = "offline_mode_filter_banner") {
-                                    OfflineModeFilterBanner(
-                                        hiddenCount = hiddenOfflineCount,
-                                        visibleCount = songs.size,
-                                        onDisableOfflineMode = { playerViewModel.setOfflineModeEnabled(false) },
-                                        modifier = Modifier.padding(bottom = 10.dp)
-                                    )
-                                }
-                            }
-                            if (songs.isNotEmpty()) {
-                                item(key = "artist_songs_summary", contentType = "detail_songs_summary") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 8.dp, bottom = 12.dp)
-                                            .padding(end = scrollbarInset),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        DetailSongsSummary(
-                                            songCount = songs.size,
-                                            durationMs = artistDurationMs,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (albumCount > 1) {
-                                            val anyExpanded = anySectionExpanded.value
-                                            ArtistAlbumsExpandAllButton(
-                                                anyExpanded = anyExpanded,
-                                                onClick = { viewModel.setAllAlbumSectionsExpanded(!anyExpanded) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            visibleSections.forEachIndexed { index, section ->
-                                val sectionKey = visibleSectionKeys[index]
-                                val isFirstSection = index == 0
-                                val isLastSection = index == visibleSections.lastIndex
-                                val isExpanded = isSectionExpanded(sectionKey)
-                                val sectionSongs = displayedSongs(section)
-
-                                item(
-                                    key = "${sectionKey}_header",
-                                    contentType = "artist_section_header"
-                                ) {
-                                    CollapsibleAlbumSectionHeader(
-                                        modifier = Modifier.padding(end = scrollbarInset),
-                                        section = section,
-                                        isExpanded = isExpanded,
-                                        isFirstSection = isFirstSection,
-                                        isLastSection = isLastSection,
-                                        onToggleExpanded = {
-                                            viewModel.setAlbumSectionExpanded(sectionKey, !isExpanded)
-                                        },
-                                        onOpenAlbum = {
-                                            if (section.albumId != 0L && section.albumId != -1L) {
-                                                onOpenAlbum(section.albumId.toString(), null)
-                                            }
-                                        },
-                                        onPlayAlbum = {
-                                            section.songs.firstOrNull()?.let { firstSong ->
-                                                playerViewModel.showAndPlaySong(firstSong, section.songs, section.title)
-                                            }
-                                        }
-                                    )
-                                }
-
-                                if (isExpanded) {
-                                    item(
-                                        key = "${sectionKey}_song_group_spacer",
-                                        contentType = "artist_section_spacer"
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = tween(durationMillis = 160),
-                                                    fadeOutSpec = tween(durationMillis = 120),
-                                                    placementSpec = tween(durationMillis = 180)
-                                                )
-                                                .padding(end = scrollbarInset)
-                                                .fillMaxWidth()
-                                                .height(10.dp)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f))
-                                        )
-                                    }
-
-                                    itemsIndexed(
-                                        items = sectionSongs,
-                                        key = { songIndex, song -> "${sectionKey}_song_${song.id}_$songIndex" },
-                                        contentType = { _, _ -> "artist_section_song" }
-                                    ) { songIndex, song ->
-                                        ArtistAlbumSectionSongItem(
-                                            modifier = Modifier
-                                                .animateItem(
-                                                    fadeInSpec = tween(durationMillis = 180),
-                                                    fadeOutSpec = tween(durationMillis = 120),
-                                                    placementSpec = tween(durationMillis = 200)
-                                                )
-                                                .padding(end = scrollbarInset),
-                                            song = song,
-                                            songIndex = songIndex,
-                                            songCount = section.songs.size,
-                                            isLastSection = isLastSection,
-                                            isCurrentSong = stablePlayerState.currentSong?.id == song.id,
-                                            isPlaying = stablePlayerState.isPlaying,
-                                            isSelected = song.id in selection.keys,
-                                            isSelectionMode = isSelectionMode,
-                                            onSelectSong = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                selection.toggle(song.id)
-                                            },
-                                            onSongClick = {
-                                                playerViewModel.showAndPlaySong(song, section.songs, section.title)
-                                            },
-                                            onSwipeToQueue = swipeToQueue?.let { { it(song) } },
-                                            onMoreOptionsClick = {
-                                                playerViewModel.selectSongForInfo(song)
-                                                showSongInfoBottomSheet = true
-                                            }
+                            val albumSectionsFromApple = listOf(
+                                "artist_essential_albums" to ("Essential Albums" to appleDetail?.essentialAlbums.orEmpty()),
+                                "artist_full_albums" to ("Albums" to appleDetail?.fullAlbums.orEmpty()),
+                                "artist_singles_eps" to ("Singles & EPs" to appleDetail?.singlesAndEps.orEmpty())
+                            )
+                            albumSectionsFromApple.forEach { (sectionKey, titleAndItems) ->
+                                val (sectionTitle, sectionAlbums) = titleAndItems
+                                if (sectionAlbums.isNotEmpty()) {
+                                    item(key = sectionKey, contentType = "artist_album_carousel") {
+                                        ArtistAlbumCarouselSection(
+                                            title = sectionTitle,
+                                            albums = sectionAlbums,
+                                            ownedAlbumIds = uiState.ownedAlbumIds,
+                                            onAlbumClick = openAppleAlbum,
+                                            modifier = Modifier.padding(bottom = 20.dp)
                                         )
                                     }
                                 }
-
-                                item(
-                                    key = "${sectionKey}_footer",
-                                    contentType = "artist_section_footer"
-                                ) {
-                                    Spacer(modifier = Modifier.height(if (isLastSection) 20.dp else 4.dp))
-                                }
                             }
 
-                            if (appleDetail != null && (
-                                    appleDetail.fullAlbums.isNotEmpty() ||
-                                        appleDetail.singlesAndEps.isNotEmpty() ||
-                                        appleDetail.liveAlbums.isNotEmpty() ||
-                                        appleDetail.compilations.isNotEmpty()
-                                    )
-                            ) {
-                                item(key = "artist_apple_discography", contentType = "artist_apple_discography") {
-                                    ArtistAppleDiscographySection(
-                                        appleDetail = appleDetail,
-                                        ownedAlbumIds = uiState.ownedAlbumIds,
-                                        onAlbumClick = { album ->
-                                            onOpenAlbum(
-                                                "${AppleCatalogRepository.APPLE_ROUTE_PREFIX}${album.albumId}",
-                                                null
-                                            )
+                            val artistPlaylists = appleDetail?.playlists.orEmpty()
+                            if (artistPlaylists.isNotEmpty()) {
+                                item(key = "artist_playlists", contentType = "artist_playlist_carousel") {
+                                    ArtistPlaylistsCarouselSection(
+                                        title = "Playlists",
+                                        playlists = artistPlaylists,
+                                        onPlaylistClick = { playlist ->
+                                            val playlistUrl = playlist.url?.takeIf { it.isNotBlank() }
+                                                ?: "https://music.apple.com/${playlist.storefront}/playlist/${playlist.playlistId}"
+                                            runCatching { uriHandler.openUri(playlistUrl) }
                                         },
                                         modifier = Modifier.padding(bottom = 20.dp)
                                     )
+                                }
+                            }
+
+                            val secondaryAlbumSections = listOf(
+                                "artist_live_albums" to ("Live Albums" to appleDetail?.liveAlbums.orEmpty()),
+                                "artist_compilations" to ("Compilations" to appleDetail?.compilations.orEmpty()),
+                                "artist_appears_on" to ("Appears On" to appleDetail?.appearsOnAlbums.orEmpty())
+                            )
+                            secondaryAlbumSections.forEach { (sectionKey, titleAndItems) ->
+                                val (sectionTitle, sectionAlbums) = titleAndItems
+                                if (sectionAlbums.isNotEmpty()) {
+                                    item(key = sectionKey, contentType = "artist_album_carousel") {
+                                        ArtistAlbumCarouselSection(
+                                            title = sectionTitle,
+                                            albums = sectionAlbums,
+                                            ownedAlbumIds = uiState.ownedAlbumIds,
+                                            onAlbumClick = openAppleAlbum,
+                                            modifier = Modifier.padding(bottom = 20.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -820,10 +629,20 @@ fun ArtistDetailScreen(
                                     .align(Alignment.CenterEnd)
                                     .padding(
                                         top = minTopBarHeight + DetailHeroPinnedActionsHeight + 4.dp,
-                                        bottom = listBottomPadding +
-                                            if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp
+                                        bottom = listBottomPadding
                                     )
                             )
+                        }
+
+                        val onShareArtistAction: () -> Unit = remember(artist.name, appleDetail, bridge) {
+                            {
+                                val shareUrl = appleDetail?.artist?.url?.takeIf { it.isNotBlank() }
+                                    ?: appleDetail?.artist?.let { meta ->
+                                        "https://music.apple.com/${meta.storefront}/artist/${meta.artistId}"
+                                    }
+                                    ?: artist.name
+                                bridge.shareText(title = artist.name, text = shareUrl)
+                            }
                         }
 
                         if (UseSharedArtistTopBarProbe) {
@@ -836,7 +655,8 @@ fun ArtistDetailScreen(
                                 containerAlpha = maxOf(barContainerAlpha, heroDock.barContainerAlpha),
                                 headerHeight = currentTopBarHeightDp,
                                 hasCustomImage = !artist.customImageUri.isNullOrBlank(),
-                                onBackPressed = onBackResolved,
+                                onBackPressed = onBack,
+                                onShareArtist = onShareArtistAction,
                                 onChangeImage = { imagePickerLauncher() },
                                 onClearCustomImage = { viewModel.clearCustomImage() }
                             )
@@ -849,12 +669,13 @@ fun ArtistDetailScreen(
                                 collapseFraction = collapseFraction,
                                 headerHeight = currentTopBarHeightDp,
                                 headerImageRequestSize = headerImageRequestSize,
-                                onBackPressed = onBackResolved,
+                                onBackPressed = onBack,
                                 onPlayClick = {
                                     if (songs.isNotEmpty()) {
                                         playerViewModel.playSongsShuffled(songs, artist.name, startAtZero = true)
                                     }
                                 },
+                                onShareArtist = onShareArtistAction,
                                 onChangeImage = { imagePickerLauncher() },
                                 onClearCustomImage = { viewModel.clearCustomImage() }
                             )
@@ -870,17 +691,6 @@ fun ArtistDetailScreen(
                             playState = heroPlayState,
                             enabled = songs.isNotEmpty(),
                             metaLine = heroMetaLine
-                        )
-                        DetailSongSelectionControls(
-                            selection = selection,
-                            visibleSongs = { visibleSongs.value },
-                            favoriteSongIds = favoriteIds,
-                            playerViewModel = playerViewModel,
-                            playlistViewModel = playlistViewModel,
-                            bottomBarHeight = bottomBarHeightDp,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = selectionBottomPadding)
                         )
                     }
                 }
@@ -930,234 +740,6 @@ fun ArtistDetailScreen(
     }
 }
 
-private val SectionOuterCorner = 24.dp
-private val SectionInnerCorner = 8.dp
-
-@Composable
-private fun ArtistAlbumsExpandAllButton(
-    anyExpanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val height = ButtonDefaults.ExtraSmallContainerHeight
-    TextButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = height),
-        contentPadding = ButtonDefaults.contentPaddingFor(height, hasStartIcon = true)
-    ) {
-        SymbolIcon(
-            symbol = if (anyExpanded) MaterialSymbols.UnfoldLess else MaterialSymbols.UnfoldMore,
-            contentDescription = null,
-            size = ButtonDefaults.iconSizeFor(height)
-        )
-        Spacer(modifier = Modifier.width(ButtonDefaults.iconSpacingFor(height)))
-        Text(
-            text = stringResource(
-                if (anyExpanded) Res.string.artist_page_collapse_all_albums else Res.string.artist_page_expand_all_albums
-            ),
-            style = ButtonDefaults.textStyleFor(height),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun CollapsibleAlbumSectionHeader(
-    section: ArtistAlbumSection,
-    isExpanded: Boolean,
-    isFirstSection: Boolean,
-    isLastSection: Boolean,
-    onToggleExpanded: () -> Unit,
-    onOpenAlbum: () -> Unit,
-    modifier: Modifier = Modifier,
-    onPlayAlbum: () -> Unit
-) {
-    val expandIconRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 260),
-        label = "ArtistAlbumExpandRotation"
-    )
-    val songCountText = formatSongCount(section.songs.size)
-    val subtitle = remember(section.year, section.genre, songCountText) {
-        listOfNotNull(
-            section.year?.takeIf { it > 0 }?.toString(),
-            songCountText,
-            section.genre
-        ).joinToString(" • ")
-    }
-
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f)
-    val top = if (isFirstSection) SectionOuterCorner else SectionInnerCorner
-    val bottom = when {
-        isExpanded -> 0.dp
-        isLastSection -> SectionOuterCorner
-        else -> SectionInnerCorner
-    }
-    val shape = remember(top, bottom) {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTR = top, smoothnessAsPercentTR = 60,
-            cornerRadiusTL = top, smoothnessAsPercentTL = 60,
-            cornerRadiusBR = bottom, smoothnessAsPercentBR = 60,
-            cornerRadiusBL = bottom, smoothnessAsPercentBL = 60
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(containerColor, shape)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .clickable(onClick = onToggleExpanded)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val canOpenAlbum = section.albumId != 0L && section.albumId != -1L
-            val openAlbumLabel = stringResource(
-                Res.string.presentation_batch_d_cd_open_album_title,
-                section.title
-            )
-            SmartImage(
-                model = section.albumArtUriString,
-                contentDescription = if (canOpenAlbum) openAlbumLabel else section.title,
-                targetSize = SmartImageCompactListTargetSize,
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .then(
-                        if (canOpenAlbum) {
-                            Modifier.clickable(
-                                role = Role.Button,
-                                onClickLabel = openAlbumLabel,
-                                onClick = onOpenAlbum
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = section.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.albumTitleMarquee(),
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            FilledTonalIconButton(
-                onClick = onPlayAlbum,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            ) {
-                SymbolIcon(
-                    symbol = MaterialSymbols.PlayArrow,
-                    contentDescription = stringResource(Res.string.presentation_batch_d_cd_play_title, section.title)
-                )
-            }
-            SymbolIcon(
-                symbol = MaterialSymbols.ExpandMore,
-                contentDescription = if (isExpanded) {
-                    stringResource(Res.string.presentation_batch_d_cd_collapse_title, section.title)
-                } else {
-                    stringResource(Res.string.presentation_batch_d_cd_expand_title, section.title)
-                },
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer {
-                    rotationZ = expandIconRotation
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArtistAlbumSectionSongItem(
-    modifier: Modifier = Modifier,
-    song: Song,
-    songIndex: Int,
-    songCount: Int,
-    isLastSection: Boolean,
-    isCurrentSong: Boolean,
-    isPlaying: Boolean,
-    isSelected: Boolean,
-    isSelectionMode: Boolean,
-    onSelectSong: () -> Unit,
-    onSongClick: () -> Unit,
-    onSwipeToQueue: (() -> Unit)?,
-    onMoreOptionsClick: () -> Unit
-) {
-    val isLastSong = songIndex == songCount - 1
-
-    val songItemShape = getSegmentedItemShape(
-        index = songIndex,
-        count = songCount,
-        outerRadius = SegmentedItemShapeDefaults.CardOuterCornerRadius
-    )
-
-    val containerShape = remember(isLastSong, isLastSection) {
-        if (isLastSong) {
-            val bottom = if (isLastSection) SectionOuterCorner else SectionInnerCorner
-            AbsoluteSmoothCornerShape(
-                cornerRadiusTR = 0.dp, smoothnessAsPercentTR = 0,
-                cornerRadiusTL = 0.dp, smoothnessAsPercentTL = 0,
-                cornerRadiusBR = bottom, smoothnessAsPercentBR = 60,
-                cornerRadiusBL = bottom, smoothnessAsPercentBL = 60
-            )
-        } else {
-            RectangleShape
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f), containerShape)
-            .padding(horizontal = 8.dp)
-    ) {
-        Column {
-            if (songIndex > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
-            }
-
-            EnhancedSongListItem(
-                modifier = Modifier.fillMaxWidth(),
-                song = song,
-                isCurrentSong = isCurrentSong,
-                isPlaying = isPlaying,
-                isSelected = isSelected,
-                isSelectionMode = isSelectionMode,
-                onLongPress = onSelectSong,
-                showAlbumArt = false,
-                customShape = songItemShape,
-                onSwipeToQueue = onSwipeToQueue,
-                onMoreOptionsClick = { onMoreOptionsClick() },
-                onClick = onSongClick
-            )
-
-            if (isLastSong) {
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-    }
-}
-
 @Composable
 private fun ArtistHeaderBackdrop(
     artistName: String,
@@ -1170,14 +752,7 @@ private fun ArtistHeaderBackdrop(
     val expandedContentAlpha = 1f - (collapseFraction * 2f).coerceIn(0f, 1f)
     val displayUrl = effectiveImageUrl?.takeIf { it.isNotBlank() }
     val headerOverlayBrush = remember(surfaceColor, expandedContentAlpha) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                surfaceColor.copy(alpha = 0.24f * expandedContentAlpha),
-                surfaceColor.copy(alpha = 0.84f * expandedContentAlpha),
-                surfaceColor
-            )
-        )
+        detailHeaderOverlayBrush(surfaceColor, expandedContentAlpha)
     }
     if (expandedContentAlpha <= 0.01f) return
     Box(
@@ -1222,10 +797,11 @@ private fun SharedArtistTopBarProbe(
     headerHeight: Dp,
     hasCustomImage: Boolean,
     onBackPressed: () -> Unit,
+    onShareArtist: () -> Unit,
     onChangeImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ) {
-    var showImageMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val statusBarColor =
         if (LocalMultiboxDarkTheme.current) Color.Black.copy(alpha = 0.6f)
@@ -1278,22 +854,24 @@ private fun SharedArtistTopBarProbe(
                     modifier = Modifier.padding(end = 12.dp, top = 4.dp)
                 ) {
                     FilledIconButton(
-                        onClick = { showImageMenu = true },
+                        onClick = { showMoreMenu = true },
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     ) {
                         SymbolIcon(
-                            symbol = MaterialSymbols.Edit,
-                            contentDescription = stringResource(Res.string.presentation_batch_d_edit_artist_image_cd)
+                            symbol = MaterialSymbols.MoreVert,
+                            contentDescription = "More artist actions"
                         )
                     }
 
                     ExpressiveDropdownMenu(
-                        expanded = showImageMenu,
-                        onDismissRequest = { showImageMenu = false },
-                        actions = artistImageMenuActions(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        actions = artistMoreMenuActions(
                             hasCustomImage = hasCustomImage,
+                            onShareArtist = onShareArtist,
                             onChangeImage = onChangeImage,
                             onClearCustomImage = onClearCustomImage
                         )
@@ -1315,6 +893,7 @@ private fun CustomCollapsingTopBar(
     headerImageRequestSize: Size,
     onBackPressed: () -> Unit,
     onPlayClick: () -> Unit,
+    onShareArtist: () -> Unit,
     onChangeImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ) {
@@ -1405,7 +984,7 @@ private fun CustomCollapsingTopBar(
                 }
 
                 if (collapseFraction < 0.5f) {
-                    var showImageMenu by remember { mutableStateOf(false) }
+                    var showMoreMenu by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -1413,20 +992,21 @@ private fun CustomCollapsingTopBar(
                             .graphicsLayer { alpha = 1f - (collapseFraction * 4).coerceAtMost(1f) }
                     ) {
                         SmallFloatingActionButton(
-                            onClick = { showImageMenu = true },
+                            onClick = { showMoreMenu = true },
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             SymbolIcon(
-                                symbol = MaterialSymbols.Edit,
-                                contentDescription = stringResource(Res.string.presentation_batch_d_edit_artist_image_cd)
+                                symbol = MaterialSymbols.MoreVert,
+                                contentDescription = "More artist actions"
                             )
                         }
                         ExpressiveDropdownMenu(
-                            expanded = showImageMenu,
-                            onDismissRequest = { showImageMenu = false },
-                            actions = artistImageMenuActions(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            actions = artistMoreMenuActions(
                                 hasCustomImage = hasCustomImage,
+                                onShareArtist = onShareArtist,
                                 onChangeImage = onChangeImage,
                                 onClearCustomImage = onClearCustomImage
                             )
@@ -1533,15 +1113,23 @@ private fun MusicIconPattern(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun artistImageMenuActions(
+private fun artistMoreMenuActions(
     hasCustomImage: Boolean,
+    onShareArtist: () -> Unit,
     onChangeImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ): ImmutableList<DetailHeroMenuAction> {
     val changeLabel = "Change artist image"
     val removeLabel = "Remove custom image"
-    return remember(hasCustomImage, onChangeImage, onClearCustomImage, changeLabel, removeLabel) {
+    return remember(hasCustomImage, onShareArtist, onChangeImage, onClearCustomImage, changeLabel, removeLabel) {
         buildList {
+            add(
+                DetailHeroMenuAction(
+                    label = "Share artist",
+                    symbol = MaterialSymbols.Share,
+                    onClick = onShareArtist
+                )
+            )
             add(
                 DetailHeroMenuAction(
                     label = changeLabel,
@@ -1563,163 +1151,37 @@ private fun artistImageMenuActions(
 }
 
 @Composable
-private fun ArtistOfflineAndPreviewCard(
-    uiState: ArtistDetailUiState,
-    onDownloadAll: () -> Unit,
-    onRemoveAll: () -> Unit,
+private fun ArtistPreviewBanner(
     modifier: Modifier = Modifier
 ) {
-    if (uiState.isPreviewOnly) {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SymbolIcon(
-                    symbol = MaterialSymbols.CloudOff,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Apple Music Artist Preview",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = "Browse discography and top songs. Owned tracks will become playable once synced.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    val totalTelegram = uiState.songs.count { it.isTelegramTrack }
-    if (totalTelegram == 0) return
-    val isDownloading = uiState.downloadingCount > 0
-    val allDownloaded = uiState.downloadedCount >= totalTelegram
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = MaterialTheme.colorScheme.secondaryContainer
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SymbolIcon(
-                    symbol = if (allDownloaded) MaterialSymbols.DownloadDone else MaterialSymbols.Download,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+            SymbolIcon(
+                symbol = MaterialSymbols.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Apple Music Artist Preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            isDownloading -> "Downloading ${uiState.downloadingCount} track${if (uiState.downloadingCount == 1) "" else "s"}"
-                            allDownloaded -> "All owned songs offline"
-                            uiState.downloadedCount > 0 -> "${uiState.downloadedCount} of $totalTelegram owned tracks offline"
-                            else -> "Offline artist downloads"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val remaining = (totalTelegram - uiState.downloadedCount).coerceAtLeast(0)
-                    Text(
-                        text = when {
-                            allDownloaded -> "Saved to Download/Multibox/Music"
-                            isDownloading -> "Saving owned tracks offline"
-                            else -> "$remaining owned track${if (remaining == 1) "" else "s"} ready"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Box {
-                    SplitButtonLayout(
-                        leadingButton = {
-                            SplitButtonDefaults.TonalLeadingButton(
-                                onClick = { if (!allDownloaded) onDownloadAll() },
-                                enabled = !allDownloaded && !isDownloading
-                            ) {
-                                SymbolIcon(
-                                    symbol = if (allDownloaded) MaterialSymbols.DownloadDone else MaterialSymbols.Download,
-                                    contentDescription = null,
-                                    size = 18.dp
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        allDownloaded -> "Downloaded"
-                                        isDownloading -> "Queued"
-                                        else -> "Download"
-                                    },
-                                    maxLines = 1
-                                )
-                            }
-                        },
-                        trailingButton = {
-                            SplitButtonDefaults.TonalTrailingButton(
-                                checked = menuExpanded,
-                                onCheckedChange = { menuExpanded = it }
-                            ) {
-                                SymbolIcon(
-                                    symbol = MaterialSymbols.KeyboardArrowDown,
-                                    contentDescription = "Offline download options"
-                                )
-                            }
-                        }
-                    )
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        if (!allDownloaded) {
-                            DropdownMenuItem(
-                                text = { Text("Download all owned") },
-                                leadingIcon = { SymbolIcon(MaterialSymbols.Download, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDownloadAll()
-                                }
-                            )
-                        }
-                        if (uiState.downloadedCount > 0) {
-                            DropdownMenuItem(
-                                text = { Text("Remove downloaded files") },
-                                leadingIcon = { SymbolIcon(MaterialSymbols.DeleteOutline, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onRemoveAll()
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            if (isDownloading) {
-                LinearWavyProgressIndicator(
-                    progress = { uiState.aggregateDownloadProgress },
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Browse discography and top songs. Owned tracks will become playable once synced.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                 )
             }
         }
@@ -1728,7 +1190,6 @@ private fun ArtistOfflineAndPreviewCard(
 
 @Composable
 private fun ArtistBioCard(
-    artistName: String,
     text: String,
     modifier: Modifier = Modifier
 ) {
@@ -1742,33 +1203,25 @@ private fun ArtistBioCard(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "About $artistName",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                SymbolIcon(
-                    symbol = if (expanded) MaterialSymbols.ExpandLess else MaterialSymbols.ExpandMore,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            SymbolIcon(
+                symbol = if (expanded) MaterialSymbols.ExpandLess else MaterialSymbols.ExpandMore,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -1868,114 +1321,128 @@ private fun ArtistAppleTopSongsSection(
     topSongs: List<AppleMusicTrackMetadata>,
     ownedSongsById: Map<Long?, Song>,
     ownedTrackToSongId: Map<String, Long>,
+    currentSongId: String?,
+    isPlaying: Boolean,
     onPlayOwnedSong: (Song) -> Unit,
+    onSwipeToQueue: ((Song) -> Unit)?,
+    onMoreOptionsOwnedSong: (Song) -> Unit,
+    onShareTrack: (AppleMusicTrackMetadata) -> Unit,
     onOpenUnownedAlbum: (AppleMusicTrackMetadata) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = "Top Songs on Apple Music",
+            text = "Top Songs",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
         )
         topSongs.forEachIndexed { index, track ->
             val ownedSong = ownedTrackToSongId[track.trackId]?.let { ownedSongsById[it] }
             val shape = getSegmentedItemShape(index, topSongs.size)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .clickable {
-                        if (ownedSong != null) onPlayOwnedSong(ownedSong) else onOpenUnownedAlbum(track)
-                    },
-                shape = shape,
-                color = if (ownedSong != null) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                }
-            ) {
-                Row(
+            if (ownedSong != null) {
+                EnhancedSongListItem(
+                    song = ownedSong,
+                    customShape = shape,
+                    isCurrentSong = currentSongId == ownedSong.id,
+                    isPlaying = isPlaying && currentSongId == ownedSong.id,
+                    onClick = { onPlayOwnedSong(ownedSong) },
+                    onSwipeToQueue = onSwipeToQueue?.let { { it(ownedSong) } },
+                    onMoreOptionsClick = onMoreOptionsOwnedSong
+                )
+            } else {
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .clip(shape)
+                        .clickable { onOpenUnownedAlbum(track) },
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest
                 ) {
-                    SmartImage(
-                        model = track.artworkUrl(300),
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
+                    Row(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (ownedSong != null) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        SmartImage(
+                            model = track.artworkUrl(300),
+                            contentDescription = track.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(10.dp))
                         )
-                        val sub = listOfNotNull(
-                            track.albumName.takeIf { it.isNotBlank() },
-                            track.durationMs.takeIf { it > 0L }?.let { formatDuration(it) }
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
-                                text = sub,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = track.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val sub = listOfNotNull(
+                                track.albumName.takeIf { it.isNotBlank() },
+                                track.durationMs.takeIf { it > 0L }?.let { formatDuration(it) }
+                            ).joinToString(" · ")
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (ownedSong != null) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            SymbolIcon(
-                                symbol = if (ownedSong != null) MaterialSymbols.PlayArrow else MaterialSymbols.Album,
-                                contentDescription = null,
-                                tint = if (ownedSong != null) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                size = 14.dp
-                            )
-                            Text(
-                                text = if (ownedSong != null) "Play" else "View album",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (ownedSong != null) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                        var unownedMenuExpanded by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { unownedMenuExpanded = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                SymbolIcon(
+                                    symbol = MaterialSymbols.MoreVert,
+                                    contentDescription = "More options for ${track.title}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    size = 20.dp
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = unownedMenuExpanded,
+                                onDismissRequest = { unownedMenuExpanded = false }
+                            ) {
+                                if (!track.albumCatalogId.isNullOrBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Go to album") },
+                                        leadingIcon = {
+                                            SymbolIcon(MaterialSymbols.Album, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            unownedMenuExpanded = false
+                                            onOpenUnownedAlbum(track)
+                                        }
+                                    )
                                 }
-                            )
+                                DropdownMenuItem(
+                                    text = { Text("Share") },
+                                    leadingIcon = {
+                                        SymbolIcon(MaterialSymbols.Share, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        unownedMenuExpanded = false
+                                        onShareTrack(track)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1984,153 +1451,158 @@ private fun ArtistAppleTopSongsSection(
     }
 }
 
-private enum class DiscographyCategory(val label: String) {
-    ALBUMS("Albums"),
-    SINGLES("Singles & EPs"),
-    OTHER("Live & Compilations")
-}
-
 @Composable
-private fun ArtistAppleDiscographySection(
-    appleDetail: AppleMusicArtistDetail,
+private fun ArtistAlbumCarouselSection(
+    title: String,
+    albums: List<AppleMusicAlbumSummary>,
     ownedAlbumIds: Set<String>,
     onAlbumClick: (AppleMusicAlbumSummary) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val buckets = remember(appleDetail) {
-        buildList {
-            if (appleDetail.fullAlbums.isNotEmpty()) {
-                add(DiscographyCategory.ALBUMS to appleDetail.fullAlbums)
-            }
-            if (appleDetail.singlesAndEps.isNotEmpty()) {
-                add(DiscographyCategory.SINGLES to appleDetail.singlesAndEps)
-            }
-            val other = (appleDetail.liveAlbums + appleDetail.compilations).distinctBy { it.albumId }
-            if (other.isNotEmpty()) {
-                add(DiscographyCategory.OTHER to other)
-            }
-        }
-    }
-    if (buckets.isEmpty()) return
-
-    var selectedCategory by remember(appleDetail.artist.artistId) {
-        mutableStateOf(buckets.first().first)
-    }
-    val currentAlbums = remember(buckets, selectedCategory) {
-        buckets.firstOrNull { it.first == selectedCategory }?.second ?: buckets.first().second
-    }
+    if (albums.isEmpty()) return
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Apple Music Discography",
+            text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 8.dp)
         )
-        if (buckets.size > 1) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-            ) {
-                buckets.forEachIndexed { index, (cat, _) ->
-                    val checked = selectedCategory == cat
-                    val interactionSource = remember { MutableInteractionSource() }
-                    ToggleButton(
-                        checked = checked,
-                        onCheckedChange = { selectedCategory = cat },
-                        interactionSource = interactionSource,
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            buckets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(cat.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 4.dp)
         ) {
             items(
-                items = currentAlbums,
-                key = { it.albumId }
+                items = albums,
+                key = { "${title}_${it.albumId}" }
             ) { album ->
                 val isOwned = album.albumId in ownedAlbumIds
-                Surface(
+                ArtistCatalogMediaCard(
+                    artworkUrl = album.artworkUrl(500),
+                    title = album.title,
+                    subtitle = album.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: album.artistName,
+                    badgeText = if (isOwned) "In Library" else "Preview",
+                    badgeHighlighted = isOwned,
+                    onClick = { onAlbumClick(album) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistPlaylistsCarouselSection(
+    title: String,
+    playlists: List<AppleMusicPlaylistSummary>,
+    onPlaylistClick: (AppleMusicPlaylistSummary) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (playlists.isEmpty()) return
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)
+        ) {
+            items(
+                items = playlists,
+                key = { it.playlistId }
+            ) { playlist ->
+                ArtistCatalogMediaCard(
+                    artworkUrl = playlist.artworkUrl(500),
+                    title = playlist.name,
+                    subtitle = playlist.curatorName ?: "Apple Music",
+                    badgeText = null,
+                    badgeHighlighted = false,
+                    onClick = { onPlaylistClick(playlist) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistCatalogMediaCard(
+    artworkUrl: String?,
+    title: String,
+    subtitle: String,
+    badgeText: String?,
+    badgeHighlighted: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .width(148.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box {
+                SmartImage(
+                    model = artworkUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .width(148.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onAlbumClick(album) },
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (badgeHighlighted) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
                     ) {
-                        Box {
-                            SmartImage(
-                                model = album.artworkUrl(500),
-                                contentDescription = album.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isOwned) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                            ) {
-                                Text(
-                                    text = if (isOwned) "In Library" else "Preview",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isOwned) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
                         Text(
-                            text = album.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = album.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: "Apple Music",
+                            text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            color = if (badgeHighlighted) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

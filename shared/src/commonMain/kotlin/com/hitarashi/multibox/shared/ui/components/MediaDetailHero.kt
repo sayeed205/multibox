@@ -62,9 +62,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -77,13 +74,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
+import com.hitarashi.multibox.shared.ui.components.player.MorphingPlayPauseIcon
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
@@ -613,30 +609,41 @@ private fun HeroActionGroup(
                         .weight(2f)
                         .animateWidth(playInteraction)
                 ) {
-                    AnimatedContent(
-                        targetState = playState,
-                        contentAlignment = Alignment.Center,
-                        transitionSpec = {
-                            ((fadeIn(motionScheme.fastEffectsSpec()) +
-                                scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.7f)) togetherWith
-                                (fadeOut(motionScheme.fastEffectsSpec()) +
-                                    scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.7f)))
-                                .using(SizeTransform(clip = false))
-                        },
-                        label = "heroPlayContent"
-                    ) { state ->
-                        val isPause = state == HeroPlayState.Playing
-                        HeroPlayLabel(
-                            symbol = if (isPause) MaterialSymbols.Pause else MaterialSymbols.PlayArrow,
-                            glyphInsets = if (isPause) PauseGlyphInsets else PlayGlyphInsets,
-                            text = stringResource(
-                                when (state) {
-                                    HeroPlayState.Idle -> Res.string.detail_hero_play
-                                    HeroPlayState.Playing -> Res.string.detail_hero_pause
-                                    HeroPlayState.Paused -> Res.string.detail_hero_resume
-                                }
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MorphingPlayPauseIcon(
+                            isPlaying = isActive,
+                            tint = content,
+                            size = 22.dp
                         )
+                        AnimatedContent(
+                            targetState = playState,
+                            contentAlignment = Alignment.Center,
+                            transitionSpec = {
+                                ((fadeIn(motionScheme.fastEffectsSpec()) +
+                                    scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.85f)) togetherWith
+                                    (fadeOut(motionScheme.fastEffectsSpec()) +
+                                        scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.85f)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "heroPlayLabel"
+                        ) { state ->
+                            Text(
+                                text = stringResource(
+                                    when (state) {
+                                        HeroPlayState.Idle -> Res.string.detail_hero_play
+                                        HeroPlayState.Playing -> Res.string.detail_hero_pause
+                                        HeroPlayState.Paused -> Res.string.detail_hero_resume
+                                    }
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             },
@@ -681,65 +688,6 @@ private fun HeroActionGroup(
             },
             menuContent = {}
         )
-    }
-}
-
-private class GlyphInsets(val start: Float, val end: Float)
-private val PlayGlyphInsets = GlyphInsets(start = 4f, end = 3f)
-private val PauseGlyphInsets = GlyphInsets(start = 3f, end = 3f)
-private const val IconViewport = 24f
-private const val CapHeightRatio = 0.7f
-
-@Composable
-private fun HeroPlayLabel(
-    symbol: MaterialSymbol,
-    glyphInsets: GlyphInsets,
-    text: String,
-    iconSize: Dp = 24.dp,
-    gap: Dp = 8.dp,
-) {
-    val style = MaterialTheme.typography.titleMedium
-    Layout(
-        content = {
-            SymbolIcon(symbol, contentDescription = null, modifier = Modifier.size(iconSize))
-            Text(
-                text = text,
-                style = style,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    ) { measurables, constraints ->
-        val iconPlaceable = measurables[0].measure(Constraints())
-        val iconSizePx = iconPlaceable.width.toFloat()
-        val insetStart = (iconSizePx * glyphInsets.start / IconViewport).roundToInt()
-        val insetEnd = (iconSizePx * glyphInsets.end / IconViewport).roundToInt()
-        val gapPx = gap.roundToPx()
-        val visibleIconWidth = (iconPlaceable.width - insetStart - insetEnd).coerceAtLeast(1)
-
-        val textPlaceable = measurables[1].measure(
-            constraints.copy(
-                minWidth = 0,
-                minHeight = 0,
-                maxWidth = (constraints.maxWidth - visibleIconWidth - gapPx).coerceAtLeast(0)
-            )
-        )
-        val baseline = textPlaceable[FirstBaseline].takeIf { it != AlignmentLine.Unspecified }
-            ?: textPlaceable.height
-        val capCenter = baseline - (style.fontSize.toPx() * CapHeightRatio / 2f).roundToInt()
-
-        val halfHeight = maxOf(
-            iconPlaceable.height / 2,
-            capCenter,
-            textPlaceable.height - capCenter
-        )
-        val width = visibleIconWidth + gapPx + textPlaceable.width
-        val height = halfHeight * 2
-        layout(width, height) {
-            iconPlaceable.placeRelative(-insetStart, halfHeight - iconPlaceable.height / 2)
-            textPlaceable.placeRelative(visibleIconWidth + gapPx, halfHeight - capCenter)
-        }
     }
 }
 
@@ -840,3 +788,23 @@ fun rememberSongCollectionMenuActions(
         }.let { kotlinx.collections.immutable.persistentListOf(*it.toTypedArray()) }
     }
 }
+
+internal val DetailHeroHeaderOverlap = 136.dp
+
+internal fun resolveDetailHeroHeaderMaxHeight(
+    containerHeightDp: Dp,
+    minTopBarHeight: Dp
+): Dp = (containerHeightDp * 0.52f)
+    .coerceIn(340.dp, 460.dp)
+    .coerceAtLeast(minTopBarHeight + 160.dp)
+
+internal fun detailHeaderOverlayBrush(
+    surfaceColor: Color,
+    expandedContentAlpha: Float
+): Brush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.42f to Color.Transparent,
+    0.68f to surfaceColor.copy(alpha = 0.28f * expandedContentAlpha),
+    0.88f to surfaceColor.copy(alpha = 0.84f * expandedContentAlpha),
+    1.0f to surfaceColor
+)

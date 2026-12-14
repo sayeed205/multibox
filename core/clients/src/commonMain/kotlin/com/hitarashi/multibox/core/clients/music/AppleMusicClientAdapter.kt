@@ -450,7 +450,7 @@ class AppleMusicClientAdapter internal constructor(
             val url = buildUrl(
                 "https://amp-api.music.apple.com/v1/catalog/$storefront/artists/$normalizedId",
                 "extend" to "artistBio,editorialNotes",
-                "views" to "latest-release,top-songs,full-albums,singles,live-albums,compilation-albums,similar-artists"
+                "views" to "latest-release,top-songs,featured-albums,full-albums,singles,playlists,featured-playlists,live-albums,compilation-albums,appears-on-albums,similar-artists"
             )
             val detail = runCatching {
                 executeAuthorizedGet(url, storefront) { body ->
@@ -751,14 +751,27 @@ class AppleMusicClientAdapter internal constructor(
                 }
             }
 
+            fun parsePlaylistView(viewKey: String): List<AppleMusicPlaylistSummary> {
+                val arr = (views?.get(viewKey) as? JsonObject)?.get("data") as? JsonArray ?: return emptyList()
+                return arr.mapNotNull {
+                    (it as? JsonObject)?.let { obj ->
+                        parsePlaylistObject(obj, storefront, resources = resources)
+                    }
+                }
+            }
+
             return AppleMusicArtistDetail(
                 artist = artist,
                 latestRelease = parseAlbumView("latest-release").firstOrNull(),
                 topSongs = parseSongView("top-songs"),
+                essentialAlbums = parseAlbumView("featured-albums"),
                 fullAlbums = parseAlbumView("full-albums"),
                 singlesAndEps = parseAlbumView("singles"),
+                playlists = (parsePlaylistView("featured-playlists") + parsePlaylistView("playlists"))
+                    .distinctBy { it.playlistId },
                 liveAlbums = parseAlbumView("live-albums"),
                 compilations = parseAlbumView("compilation-albums"),
+                appearsOnAlbums = parseAlbumView("appears-on-albums"),
                 similarArtists = parseArtistView("similar-artists")
             )
         }

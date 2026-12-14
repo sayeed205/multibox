@@ -313,7 +313,10 @@ class MusicClientsTest {
                 "views": {
                   "latest-release": {"data": [{"id": "99", "type": "albums", "attributes": {"name": "Latest", "artistName": "Artist One"}}]},
                   "top-songs": {"data": [{"id": "1327367320", "type": "songs", "attributes": {"name": "Track One", "url": "https://music.apple.com/in/album/sample/1327367285?i=1327367320"}}]},
+                  "featured-albums": {"data": [{"id": "901", "type": "albums", "attributes": {"name": "Essential Collection", "artistName": "Artist One"}}]},
                   "full-albums": {"data": [{"id": "1327367285", "type": "albums", "attributes": {"name": "Sample Album", "artistName": "Artist One"}}]},
+                  "featured-playlists": {"data": [{"id": "pl.101", "type": "playlists", "attributes": {"name": "Artist One Essentials", "curatorName": "Apple Music"}}]},
+                  "appears-on-albums": {"data": [{"id": "902", "type": "albums", "attributes": {"name": "Soundtrack Hits", "artistName": "Various Artists"}}]},
                   "similar-artists": {"data": [{"id": "20", "type": "artists", "attributes": {"name": "Artist Two"}}]}
                 }
               }]
@@ -351,6 +354,9 @@ class MusicClientsTest {
         val artistDetail = adapter.fetchArtistDetail("10")!!
         assertThat(artistDetail.artist.bio).isEqualTo("Born in Chennai.\nComposer.")
         assertThat(artistDetail.latestRelease?.albumId).isEqualTo("99")
+        assertThat(artistDetail.essentialAlbums.single().albumId).isEqualTo("901")
+        assertThat(artistDetail.playlists.single().playlistId).isEqualTo("pl.101")
+        assertThat(artistDetail.appearsOnAlbums.single().albumId).isEqualTo("902")
         assertThat(artistDetail.similarArtists.single().artistId).isEqualTo("20")
     }
 

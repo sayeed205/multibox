@@ -460,10 +460,13 @@ data class AppleMusicArtistDetail(
     val artist: AppleMusicArtistSummary,
     val latestRelease: AppleMusicAlbumSummary? = null,
     val topSongs: List<AppleMusicTrackMetadata> = emptyList(),
+    val essentialAlbums: List<AppleMusicAlbumSummary> = emptyList(),
     val fullAlbums: List<AppleMusicAlbumSummary> = emptyList(),
     val singlesAndEps: List<AppleMusicAlbumSummary> = emptyList(),
+    val playlists: List<AppleMusicPlaylistSummary> = emptyList(),
     val liveAlbums: List<AppleMusicAlbumSummary> = emptyList(),
     val compilations: List<AppleMusicAlbumSummary> = emptyList(),
+    val appearsOnAlbums: List<AppleMusicAlbumSummary> = emptyList(),
     val similarArtists: List<AppleMusicArtistSummary> = emptyList()
 )
 
