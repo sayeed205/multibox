@@ -421,7 +421,7 @@ class SharedPlayerViewModel(
         .map { it.currentSong?.id?.toLongOrNull() }
         .distinctUntilChanged()
         .flatMapLatest { songId ->
-            if (songId == null || songId <= 0L) {
+            if (songId == null || songId == 0L) {
                 flowOf(persistentListOf())
             } else {
                 musicRepository.getArtistsForSong(songId).map { it.toImmutableList() }
@@ -523,6 +523,21 @@ class SharedPlayerViewModel(
         observeSearchState()
         observeSyncState()
         observeLyricsUpdates()
+        viewModelScope.launch {
+            _stablePlayerState
+                .map { state -> state.currentSong?.let { it.id to it.contentUriString } }
+                .distinctUntilChanged()
+                .collect { entry ->
+                    val (rawId, uri) = entry ?: return@collect
+                    val songId = rawId.toLongOrNull()?.takeIf { it < 0L } ?: return@collect
+                    val ref = TelegramStreamLocator.parse(uri) ?: return@collect
+                    appleCatalogRepository.ensureSongArtistsHydrated(
+                        songId = songId,
+                        chatId = ref.chatId,
+                        messageId = ref.messageId
+                    )
+                }
+        }
         dailyMixStateHolder.loadPersistedDailyMix()
         dailyMixStateHolder.checkAndUpdateIfNeeded(musicRepository.getFavoriteSongIdsFlow())
     }

@@ -166,6 +166,9 @@ interface AppleCatalogDao {
     @Query("SELECT * FROM apple_artists WHERE projection_artist_id = :projectionArtistId LIMIT 1")
     suspend fun getAppleArtistByProjectionId(projectionArtistId: Long): AppleArtistEntity?
 
+    @Query("SELECT * FROM apple_artists WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun findAppleArtistByExactName(name: String): AppleArtistEntity?
+
     @Query("SELECT * FROM apple_artists WHERE artist_id IN (:artistIds)")
     suspend fun getAppleArtistsByIds(artistIds: List<String>): List<AppleArtistEntity>
 

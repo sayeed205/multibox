@@ -820,4 +820,123 @@ class AppleCatalogRepositoryTest {
         coVerify(exactly = 0) { scraper.fetchSongsByIds(any()) }
         coVerify(exactly = 1) { dao.upsertVariants(match { it.single().appleTrackId == "444" }) }
     }
+
+    @Test
+    fun `ensureSongArtistsHydrated resolves unlinked collaborator via Apple Music catalog`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val arRahman = AppleMusicArtistSummary(artistId = "3249567", name = "A.R. Rahman")
+        val arAmeen = AppleMusicArtistSummary(artistId = "777777", name = "A.R. Ameen")
+        val initialTrack = AppleTrackEntity(
+            trackId = "2002",
+            title = "Maula Wa Sallim",
+            artistName = "A.R. Rahman & A.R. Ameen",
+            albumName = "OK Kanmani",
+            artistCatalogIdsJson = """["3249567"]"""
+        )
+        val arRahmanEntity = com.hitarashi.multibox.data.database.AppleArtistEntity(
+            artistId = "3249567",
+            projectionArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "3249567"),
+            name = "A.R. Rahman"
+        )
+        val arAmeenEntity = com.hitarashi.multibox.data.database.AppleArtistEntity(
+            artistId = "777777",
+            projectionArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "777777"),
+            name = "A.R. Ameen"
+        )
+        val songId = AppleCatalogRepository.stableNegativeId("tg_song", "2002")
+        val variant = TelegramTrackVariantEntity(
+            appleTrackId = "2002",
+            codec = "alac",
+            telegramChatId = -1001L,
+            telegramMessageId = 22L,
+            fileId = 2,
+            uniqueFileId = "u2",
+            fileName = "maula.m4a",
+            durationSec = 240
+        )
+
+        coEvery { dao.findTrackByTelegramMessage(-1001L, 22L) } returns initialTrack
+        coEvery { dao.getAppleArtistsByIds(listOf("3249567")) } returns listOf(arRahmanEntity)
+        coEvery { dao.getAppleArtistsByIds(listOf("3249567", "777777")) } returns listOf(arRahmanEntity, arAmeenEntity)
+        coEvery { musicDao.getSongByIdOnce(songId) } returns null
+        coEvery { musicDao.getArtistsForSongList(songId) } returns emptyList()
+        coEvery { scraper.fetchSongsByIds(listOf("2002")) } returns mapOf(
+            "2002" to AppleMusicTrackMetadata(
+                trackId = "2002",
+                title = "Maula Wa Sallim",
+                artistName = "A.R. Rahman & A.R. Ameen",
+                albumName = "OK Kanmani",
+                artistCatalogIds = listOf("3249567"),
+                artists = listOf(arRahman)
+            )
+        )
+        coEvery { dao.findAppleArtistByExactName("A.R. Ameen") } returns null
+        coEvery { scraper.searchCatalog("A.R. Ameen", limit = 5) } returns AppleMusicCatalogSearchResults(
+            artists = listOf(arAmeen)
+        )
+        coEvery { dao.getVariantsForTrackIds(listOf("2002")) } returns listOf(variant)
+        coEvery { dao.getTracksByIds(listOf("2002")) } returns listOf(
+            initialTrack.copy(artistCatalogIdsJson = """["3249567","777777"]""")
+        )
+
+        repository().ensureSongArtistsHydrated(songId = songId, chatId = -1001L, messageId = 22L)
+
+        coVerify(exactly = 1) {
+            dao.upsertTracks(match { it.single().artistCatalogIdsJson == """["3249567","777777"]""" })
+        }
+        coVerify(atLeast = 1) {
+            musicDao.incrementalSyncMusicData(
+                match { songs -> songs.single().artistsJson?.contains("A.R. Ameen") == true },
+                any(),
+                match { artists -> artists.size == 2 },
+                match { refs -> refs.size == 2 },
+                any()
+            )
+        }
+    }
+
+    @Test
+    fun `ensureSongArtistsHydrated preserves single band names containing ampersand`() = runTest {
+        every { codecSupport.supportsDolbyEac3() } returns false
+        val songId = AppleCatalogRepository.stableNegativeId("tg_song", "3003")
+        val track = AppleTrackEntity(
+            trackId = "3003",
+            title = "The Sound of Silence",
+            artistName = "Simon & Garfunkel",
+            albumName = "Sounds of Silence",
+            artistCatalogIdsJson = """["497111"]"""
+        )
+        val bandArtistEntity = com.hitarashi.multibox.data.database.AppleArtistEntity(
+            artistId = "497111",
+            projectionArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "497111"),
+            name = "Simon & Garfunkel"
+        )
+        val projArtistId = AppleCatalogRepository.stableNegativeId("tg_artist", "497111")
+
+        coEvery { dao.findTrackByTelegramMessage(-1001L, 33L) } returns track
+        coEvery { dao.getAppleArtistsByIds(listOf("497111")) } returns listOf(bandArtistEntity)
+        coEvery { musicDao.getSongByIdOnce(songId) } returns SongEntity(
+            id = songId,
+            title = "The Sound of Silence",
+            artistName = "Simon & Garfunkel",
+            artistId = projArtistId,
+            artistsJson = """[{"id":$projArtistId,"name":"Simon & Garfunkel","isPrimary":true}]""",
+            albumName = "Sounds of Silence",
+            albumId = -1L,
+            contentUriString = "tg://chat/-1001/msg/33?file=1",
+            albumArtUriString = null,
+            duration = 180_000L,
+            genre = null,
+            filePath = "",
+            parentDirectoryPath = ""
+        )
+        coEvery { musicDao.getArtistsForSongList(songId) } returns listOf(
+            ArtistEntity(id = projArtistId, name = "Simon & Garfunkel", trackCount = 1)
+        )
+
+        repository().ensureSongArtistsHydrated(songId = songId, chatId = -1001L, messageId = 33L)
+
+        coVerify(exactly = 0) { scraper.fetchSongsByIds(any()) }
+        coVerify(exactly = 0) { scraper.searchCatalog(any(), any()) }
+    }
 }

@@ -54,16 +54,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.applemusic.TelegramDownloadState
+import com.hitarashi.multibox.data.model.Artist
 import com.hitarashi.multibox.data.model.Playlist
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.model.isSmartPlaylist
 import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistViewModel
+import com.hitarashi.multibox.shared.ui.components.player.PlayerArtistPickerBottomSheet
+import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberBatchAnimatedColorScheme
+import kotlinx.collections.immutable.toImmutableList
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
+import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxAmoledTheme
+import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
+import com.hitarashi.multibox.shared.ui.theme.withAmoledSurfaces
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
 import multibox.shared.generated.resources.Res
@@ -120,12 +127,29 @@ fun RecentlyPlayedSongOptionsSheet(
     val downloadProgressPct = (activeDownloadState as? TelegramDownloadState.Downloading)
         ?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
 
+    val fallbackColorScheme = MaterialTheme.colorScheme
+    val isDarkTheme = LocalMultiboxDarkTheme.current
+    val isAmoledTheme = LocalMultiboxAmoledTheme.current
+    val albumColorSchemePair by remember(sheetSong.albumArtUriString, playerViewModel) {
+        playerViewModel.observeAlbumColorScheme(sheetSong.albumArtUriString)
+    }.collectAsStateWithLifecycle()
+    val targetColorScheme = remember(albumColorSchemePair, isDarkTheme, isAmoledTheme, fallbackColorScheme) {
+        val resolved = albumColorSchemePair?.let { if (isDarkTheme) it.dark else it.light } ?: fallbackColorScheme
+        if (isAmoledTheme) resolved.withAmoledSurfaces() else resolved
+    }
+    val sheetColorScheme = rememberBatchAnimatedColorScheme(targetColorScheme)
+
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    MaterialTheme(
+        colorScheme = sheetColorScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes
     ) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -270,14 +294,45 @@ fun RecentlyPlayedSongOptionsSheet(
                             if (hasPrecedingNavItem) {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                             }
+                            val pickerArtists = remember(sheetSong.id, sheetSong.artists) {
+                                sheetSong.artists
+                                    .asSequence()
+                                    .filter { it.id != 0L && it.id != -1L && it.name.isNotBlank() }
+                                    .distinctBy { it.id }
+                                    .map { Artist(id = it.id, name = it.name, songCount = 0) }
+                                    .toList()
+                                    .toImmutableList()
+                            }
+                            var showSongArtistPicker by remember(sheetSong.id) { mutableStateOf(false) }
                             SongOptionRow(
                                 symbol = MaterialSymbols.Person,
                                 label = "Go to ${stringResource(Res.string.presentation_batch_g_genre_sort_artist)}: ${sheetSong.displayArtist}",
                                 onClick = {
-                                    onNavigateToArtist(sheetSong.artistId.toString())
-                                    onDismiss()
+                                    if (pickerArtists.size > 1) {
+                                        showSongArtistPicker = true
+                                    } else {
+                                        onNavigateToArtist(sheetSong.artistId.toString())
+                                        onDismiss()
+                                    }
                                 }
                             )
+                            if (showSongArtistPicker && pickerArtists.isNotEmpty()) {
+                                val pickerState = rememberBottomSheetState(
+                                    initialValue = SheetValue.Hidden,
+                                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+                                )
+                                PlayerArtistPickerBottomSheet(
+                                    song = sheetSong,
+                                    artists = pickerArtists,
+                                    sheetState = pickerState,
+                                    onDismiss = { showSongArtistPicker = false },
+                                    onArtistClick = { artist ->
+                                        showSongArtistPicker = false
+                                        onNavigateToArtist(artist.id.toString())
+                                        onDismiss()
+                                    }
+                                )
+                            }
                             hasPrecedingNavItem = true
                         }
                         sheetSong.genre?.takeIf { it.isNotBlank() }?.let { genre ->
@@ -346,21 +401,22 @@ fun RecentlyPlayedSongOptionsSheet(
         }
     }
 
-    if (showPlaylistPicker) {
-        PlaylistSelectionSheet(
-            playlists = playlistUiState.playlists.filterNot { it.isSmartPlaylist },
-            songId = sheetSong.id,
-            onDismiss = { showPlaylistPicker = false },
-            onSave = { selectedIds ->
-                playlistViewModel.addOrRemoveSongFromPlaylists(
-                    songId = sheetSong.id,
-                    playlistIds = selectedIds,
-                    currentPlaylistId = null
-                )
-                showPlaylistPicker = false
-                onDismiss()
-            }
-        )
+        if (showPlaylistPicker) {
+            PlaylistSelectionSheet(
+                playlists = playlistUiState.playlists.filterNot { it.isSmartPlaylist },
+                songId = sheetSong.id,
+                onDismiss = { showPlaylistPicker = false },
+                onSave = { selectedIds ->
+                    playlistViewModel.addOrRemoveSongFromPlaylists(
+                        songId = sheetSong.id,
+                        playlistIds = selectedIds,
+                        currentPlaylistId = null
+                    )
+                    showPlaylistPicker = false
+                    onDismiss()
+                }
+            )
+        }
     }
 }
 

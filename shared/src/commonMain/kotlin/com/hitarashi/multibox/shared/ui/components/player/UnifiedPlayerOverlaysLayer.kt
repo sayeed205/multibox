@@ -185,7 +185,10 @@ internal fun UnifiedPlayerSongInfoLayer(
                 playerViewModel = playerViewModel,
                 onDismiss = onDismissSongInfo,
                 onNavigateToAlbum = onNavigateToAlbum,
-                onNavigateToArtist = { _ -> onNavigateToArtist(liveSong) },
+                onNavigateToArtist = { artistIdStr ->
+                    val targetArtistId = artistIdStr.toLongOrNull() ?: liveSong.artistId
+                    onNavigateToArtist(liveSong.copy(artistId = targetArtistId))
+                },
                 onNavigateToGenre = onNavigateToGenre,
                 onRemoveFromQueue = {
                     playerViewModel.removeSongFromQueue(liveSong.id)

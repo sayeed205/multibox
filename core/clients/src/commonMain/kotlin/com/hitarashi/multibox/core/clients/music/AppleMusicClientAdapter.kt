@@ -219,7 +219,14 @@ class AppleMusicClientAdapter internal constructor(
                 .orEmpty()
             if (candidates.isEmpty()) continue
             val best = selectBestSearchMatch(candidates, normalizedHints, targetDurationSec)
-            if (best != null) return@withContext best
+            if (best != null) {
+                if (best.artists.isEmpty() || best.artistCatalogIds.isEmpty()) {
+                    val hydrated = runCatching { fetchSongsByIds(listOf(best.trackId))[best.trackId] }
+                        .getOrNull()
+                    if (hydrated != null) return@withContext hydrated
+                }
+                return@withContext best
+            }
         }
         null
     }
@@ -236,6 +243,8 @@ class AppleMusicClientAdapter internal constructor(
                 "https://amp-api.music.apple.com/v1/catalog/$storefront/search",
                 "term" to cleanedQuery,
                 "types" to "songs,albums,artists",
+                "include[songs]" to "artists,albums",
+                "include[albums]" to "artists",
                 "limit" to effectiveLimit.toString()
             )
             val parsed = runCatching {
@@ -483,6 +492,7 @@ class AppleMusicClientAdapter internal constructor(
             "https://amp-api.music.apple.com/v1/catalog/$storefront/search",
             "term" to term,
             "types" to "songs",
+            "include[songs]" to "artists,albums",
             "limit" to SEARCH_RESULTS_LIMIT.toString()
         )
         return executeAuthorizedGet(url, storefront) { body ->

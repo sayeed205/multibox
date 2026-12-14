@@ -37,14 +37,19 @@ import com.hitarashi.multibox.data.database.SongEntity
 import com.hitarashi.multibox.data.database.SourceType
 import com.hitarashi.multibox.data.database.TelegramTrackVariantEntity
 import com.hitarashi.multibox.data.database.decodeStringListJson
+import com.hitarashi.multibox.data.database.serializeArtistRefs
 import com.hitarashi.multibox.data.database.toDomainModel
 import com.hitarashi.multibox.data.database.toEntity
+import com.hitarashi.multibox.data.database.toSong
+import com.hitarashi.multibox.data.model.ArtistRef
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.telegram.TelegramPageScanOutcome
 import com.hitarashi.multibox.utils.BoundedLruCache
+import com.hitarashi.multibox.utils.DEFAULT_WORD_DELIMITERS
 import com.hitarashi.multibox.utils.MultiboxDirectories
 import com.hitarashi.multibox.utils.PlatformLock
 import com.hitarashi.multibox.utils.platformIoDispatcher
+import com.hitarashi.multibox.utils.splitArtistsByDelimiters
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.coroutines.CompletableDeferred
@@ -148,6 +153,7 @@ class AppleCatalogRepository internal constructor(
     private val syncMutex = Mutex()
     private val memoryCacheLock = PlatformLock()
     private val backfillAttemptedIds = HashSet<String>()
+    private val artistHydrationAttemptedTrackIds = HashSet<String>()
     private val onDemandMutex = Mutex()
     private val inFlightOnDemandTrackIds = HashSet<String>()
     private val onDemandCooldownUntilMs = HashMap<String, Long>()
@@ -1326,6 +1332,139 @@ class AppleCatalogRepository internal constructor(
     }
 
     /**
+     * Ensures canonical individual artists from Apple Music are hydrated and projected into Room
+     * for the given projected Telegram [songId], resolving unlinked collaborators safely when an
+     * Apple track credits multiple artists (e.g. "Artist A & Artist B") without splitting band names.
+     */
+    suspend fun ensureSongArtistsHydrated(
+        songId: Long,
+        chatId: Long,
+        messageId: Long
+    ) = withContext(platformIoDispatcher) {
+        if (songId >= 0L) return@withContext
+        coalesceRequest("hydrate_song_artists:$songId") {
+            val trackEntity = runCatching {
+                appleCatalogDao.findTrackByTelegramMessage(chatId, messageId)
+            }.getOrNull() ?: return@coalesceRequest null
+
+            var domainMeta = trackEntity.toDomainModel()
+            val cachedArtistsById = if (domainMeta.artistCatalogIds.isEmpty()) {
+                emptyMap()
+            } else {
+                runCatching { appleCatalogDao.getAppleArtistsByIds(domainMeta.artistCatalogIds) }
+                    .getOrDefault(emptyList())
+                    .associate { it.artistId to it.toDomainModel() }
+            }
+
+            val existingSong = runCatching { musicDao.getSongByIdOnce(songId) }.getOrNull()
+            val existingCrossRefCount = runCatching { musicDao.getArtistsForSongList(songId).size }.getOrDefault(0)
+            val existingSongJsonCount = runCatching {
+                existingSong?.toSong()?.artists?.size ?: 0
+            }.getOrDefault(0)
+
+            val delimiters = runCatching { userPreferencesRepository.artistDelimitersFlow.first() }
+                .getOrDefault(UserPreferencesRepository.DEFAULT_ARTIST_DELIMITERS)
+            val splitNames = domainMeta.artistName
+                .splitArtistsByDelimiters(delimiters, DEFAULT_WORD_DELIMITERS)
+            val singleLinkedNameMatchesWhole = cachedArtistsById.values.singleOrNull()
+                ?.name
+                ?.equals(domainMeta.artistName, ignoreCase = true) == true
+            val missingArtistIds = domainMeta.artistCatalogIds.any { it !in cachedArtistsById }
+            val needsRemoteHydration =
+                domainMeta.artistCatalogIds.isEmpty() ||
+                    missingArtistIds ||
+                    (domainMeta.artistCatalogIds.size <= 1 &&
+                        splitNames.size > 1 &&
+                        !singleLinkedNameMatchesWhole)
+
+            val canAttemptRemote = needsRemoteHydration && memoryCacheLock.withLock {
+                artistHydrationAttemptedTrackIds.add(domainMeta.trackId)
+            }
+
+            var updatedMeta = false
+            if (canAttemptRemote) {
+                val refreshed = runCatching {
+                    appleMusicScraper.fetchSongsByIds(listOf(domainMeta.trackId))[domainMeta.trackId]
+                }.getOrNull()
+                if (refreshed != null) {
+                    domainMeta = refreshed
+                    updatedMeta = true
+                }
+                val collaboratorMeta = resolveCollaboratorArtistsIfNeeded(domainMeta, splitNames)
+                if (collaboratorMeta != null) {
+                    domainMeta = collaboratorMeta
+                    updatedMeta = true
+                }
+                if (updatedMeta) {
+                    persistEnrichedTracks(listOf(domainMeta))
+                }
+            }
+
+            val finalCachedCount = if (domainMeta.artistCatalogIds.isEmpty()) {
+                0
+            } else {
+                runCatching { appleCatalogDao.getAppleArtistsByIds(domainMeta.artistCatalogIds).size }
+                    .getOrDefault(0)
+            }
+            val expectedProjectedCount = finalCachedCount.coerceAtLeast(1)
+            if (updatedMeta ||
+                existingCrossRefCount != expectedProjectedCount ||
+                existingSongJsonCount != expectedProjectedCount
+            ) {
+                withContext(NonCancellable) {
+                    projectTracksToLibrary(setOf(domainMeta.trackId))
+                }
+            }
+            Unit
+        }
+    }
+
+    private suspend fun resolveCollaboratorArtistsIfNeeded(
+        meta: AppleMusicTrackMetadata,
+        splitNames: List<String>
+    ): AppleMusicTrackMetadata? {
+        val linkedSingleMatchesWhole = meta.artists.singleOrNull()
+            ?.name
+            ?.equals(meta.artistName, ignoreCase = true) == true
+        if (meta.artistCatalogIds.size > 1 || splitNames.size <= 1 || linkedSingleMatchesWhole) {
+            return null
+        }
+
+        val linkedByName = meta.artists.associateBy { it.name.lowercase() }.toMutableMap()
+        val resolvedList = ArrayList<AppleMusicArtistSummary>(splitNames.size)
+        for (candidateName in splitNames.take(4)) {
+            val match = linkedByName[candidateName.lowercase()]
+                ?: runCatching {
+                    appleCatalogDao.findAppleArtistByExactName(candidateName)?.toDomainModel()
+                }.getOrNull()
+                ?: runCatching {
+                    appleMusicScraper.searchCatalog(candidateName, limit = 5)
+                        .artists
+                        .firstOrNull { it.name.equals(candidateName, ignoreCase = true) }
+                }.getOrNull()
+            if (match != null) {
+                resolvedList += match
+                linkedByName[candidateName.lowercase()] = match
+            }
+        }
+        meta.artists.forEach { artist ->
+            if (resolvedList.none { it.artistId == artist.artistId }) {
+                resolvedList += artist
+            }
+        }
+        val distinctResolved = resolvedList.distinctBy { it.artistId }
+        if (distinctResolved.size <= meta.artists.size &&
+            distinctResolved.map { it.artistId } == meta.artistCatalogIds
+        ) {
+            return null
+        }
+        return meta.copy(
+            artists = distinctResolved,
+            artistCatalogIds = distinctResolved.map { it.artistId }
+        )
+    }
+
+    /**
      * Enriches Telegram music tracks for visible/upcoming UI items or opened detail screens,
      * persisting resolved metadata in Room and skipping items already cached or on cooldown.
      */
@@ -1667,11 +1806,20 @@ class AppleCatalogRepository internal constructor(
                 albumArtist = albumArtistCredit
             )
 
+            val artistRefsForSong = resolvedArtistEntries.mapIndexed { index, (projArtistId, entity) ->
+                ArtistRef(
+                    id = projArtistId,
+                    name = entity.name,
+                    isPrimary = (index == 0)
+                )
+            }
+
             songsToUpsert += SongEntity(
                 id = songId,
                 title = title,
                 artistName = rawArtistCredit,
                 artistId = primaryArtistId,
+                artistsJson = serializeArtistRefs(artistRefsForSong),
                 albumArtist = albumArtistCredit,
                 albumArtistId = albumPrimaryArtistId,
                 albumName = albumName,
