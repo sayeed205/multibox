@@ -45,7 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -81,7 +80,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -114,6 +115,7 @@ import com.hitarashi.multibox.shared.ui.components.formatOneDecimal
 import com.hitarashi.multibox.shared.ui.components.lyrics.FetchLyricsDialog
 import com.hitarashi.multibox.shared.ui.components.lyrics.LyricsImportSecurity
 import com.hitarashi.multibox.shared.ui.components.lyrics.LyricsSheet
+import com.hitarashi.multibox.shared.ui.components.player.scoped.LocalPlayerArtworkMorphState
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberSmoothProgress
 import com.hitarashi.multibox.shared.ui.components.readPickedFilePayload
 import com.hitarashi.multibox.shared.ui.components.rememberOpenFilePickerLauncher
@@ -126,6 +128,7 @@ import com.hitarashi.multibox.utils.LyricsImportFailureReason
 import com.hitarashi.multibox.utils.LyricsImportValidationResult
 import com.hitarashi.multibox.utils.ValidatedLyricsImport
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -223,6 +226,19 @@ fun FullPlayerContent(
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
     val currentSongArtists = fullPlayerSlice.currentSongArtists
+    val artistChoices = remember(currentSongArtists, song.artists) {
+        if (currentSongArtists.isNotEmpty()) {
+            currentSongArtists
+        } else {
+            song.artists
+                .asSequence()
+                .filter { it.id != 0L && it.id != -1L && it.name.isNotBlank() }
+                .distinctBy { it.id }
+                .map { Artist(id = it.id, name = it.name, songCount = 0) }
+                .toList()
+                .toImmutableList()
+        }
+    }
     val lyricsSyncOffset = fullPlayerSlice.lyricsSyncOffset
     val albumArtQuality = fullPlayerSlice.albumArtQuality
     val playbackAudioMetadata = fullPlayerSlice.audioMetadata
@@ -407,8 +423,8 @@ fun FullPlayerContent(
     }
 
     val onSongMetadataArtistClick = {
-        val resolvedArtistId = currentSongArtists.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: song.artistId
-        if (currentSongArtists.size > 1) {
+        val resolvedArtistId = artistChoices.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: song.artistId
+        if (artistChoices.size > 1) {
             showArtistPicker = true
         } else {
             playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId)
@@ -502,6 +518,8 @@ fun FullPlayerContent(
         Unit
     }
 
+    var fullRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
     val albumCoverSection: @Composable (Modifier) -> Unit = { sectionModifier ->
         FullPlayerAlbumCoverSection(
             song = song,
@@ -523,6 +541,7 @@ fun FullPlayerContent(
             onAlbumClick = { albumSong ->
                 playerViewModel.triggerAlbumNavigationFromPlayer(albumSong.albumId, albumSong.id)
             },
+            fullRootCoordsProvider = { fullRootCoords },
             modifier = sectionModifier
         )
     }
@@ -572,14 +591,15 @@ fun FullPlayerContent(
             isFavoriteProvider = isFavoriteProvider,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
-            onFavoriteToggle = onFavoriteToggle
+            onFavoriteToggle = onFavoriteToggle,
+            fullRootCoordsProvider = { fullRootCoords }
         )
     }
 
     val portraitSongMetadataSection: @Composable () -> Unit = {
         FullPlayerSongMetadataSection(
             song = song,
-            currentSongArtists = currentSongArtists,
+            currentSongArtists = artistChoices,
             loadingTweaks = loadingTweaks,
             isSheetDragGestureActive = isSheetDragGestureActive,
             expansionFractionProvider = expansionFractionProvider,
@@ -596,14 +616,15 @@ fun FullPlayerContent(
             onQueueClick = onSongMetadataQueueClick,
             onArtistClick = onSongMetadataArtistClick,
             isPlayingProvider = isPlayingProvider,
-            isLyricsActive = isFoldableTwoPane && foldableRightPane == FoldableRightPane.LYRICS
+            isLyricsActive = isFoldableTwoPane && foldableRightPane == FoldableRightPane.LYRICS,
+            fullRootCoordsProvider = { fullRootCoords }
         )
     }
 
     val landscapeSongMetadataSection: @Composable () -> Unit = {
         FullPlayerSongMetadataSection(
             song = song,
-            currentSongArtists = currentSongArtists,
+            currentSongArtists = artistChoices,
             loadingTweaks = loadingTweaks,
             isSheetDragGestureActive = isSheetDragGestureActive,
             expansionFractionProvider = expansionFractionProvider,
@@ -619,7 +640,8 @@ fun FullPlayerContent(
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
             onArtistClick = onSongMetadataArtistClick,
-            isPlayingProvider = isPlayingProvider
+            isPlayingProvider = isPlayingProvider,
+            fullRootCoordsProvider = { fullRootCoords }
         )
     }
 
@@ -814,6 +836,7 @@ fun FullPlayerContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onPlaced { coords -> fullRootCoords = coords }
                 .graphicsLayer { alpha = contentAlpha }
         ) {
             if (isFoldableTwoPane) {
@@ -984,11 +1007,14 @@ fun FullPlayerContent(
         )
     }
 
-    val artistPickerSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    if (showArtistPicker && currentSongArtists.isNotEmpty()) {
+    if (showArtistPicker && artistChoices.isNotEmpty()) {
+        val artistPickerSheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+        )
         PlayerArtistPickerBottomSheet(
             song = song,
-            artists = currentSongArtists,
+            artists = artistChoices,
             sheetState = artistPickerSheetState,
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
@@ -1025,8 +1051,11 @@ private fun FullPlayerAlbumCoverSection(
     requestedScrollIndex: Int?,
     onSongSelected: (Song, Int) -> Unit,
     onAlbumClick: (Song) -> Unit,
+    fullRootCoordsProvider: () -> LayoutCoordinates? = { null },
     modifier: Modifier = Modifier
 ) {
+    val morphState = LocalPlayerArtworkMorphState.current
+    val density = LocalDensity.current
     val shouldDelay = loadingTweaks.delayAll || loadingTweaks.delayAlbumCarousel
     val shouldApplyPausedScale = !isPlayingProvider() && !playWhenReadyProvider()
     val albumArtScale by animateFloatAsState(
@@ -1034,6 +1063,13 @@ private fun FullPlayerAlbumCoverSection(
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "AlbumArtScale"
     )
+    if (morphState != null) {
+        LaunchedEffect(albumArtScale, morphState) {
+            snapshotFlow { albumArtScale }.collect { scale ->
+                morphState.fullArtVisualScale = scale
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1057,19 +1093,32 @@ private fun FullPlayerAlbumCoverSection(
         } else {
             maxWidth
         }
+        val carouselHeightPx = with(density) { carouselHeight.toPx() }
+        val boundsModifier = Modifier
+            .width(carouselWidth)
+            .height(carouselHeight)
+            .onPlaced { boundsCoords ->
+                morphState?.updateFullArtBounds(
+                    rootCoords = fullRootCoordsProvider(),
+                    boundsCoords = boundsCoords,
+                    squareSidePx = carouselHeightPx
+                )
+            }
 
         DelayedContent(
             shouldDelay = shouldDelay,
-            showPlaceholders = loadingTweaks.showPlaceholders,
+            showPlaceholders = loadingTweaks.showPlaceholders && morphState == null,
             applyPlaceholderDelayOnClose = loadingTweaks.applyPlaceholdersOnClose,
             switchOnDragRelease = loadingTweaks.switchOnDragRelease,
             isSheetDragGestureActive = isSheetDragGestureActive,
-            sharedBoundsModifier = Modifier.width(carouselWidth).height(carouselHeight),
+            sharedBoundsModifier = boundsModifier,
             expansionFractionProvider = expansionFractionProvider,
             isExpandedOverride = currentSheetState == PlayerSheetState.EXPANDED,
             normalStartThreshold = 0.08f,
             delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
             delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
+            hideContentDuringMorph = morphState != null,
+            onCoverAlphaChanged = { alpha -> morphState?.fullCoverVisibleAlpha = alpha },
             placeholder = {
                 if (loadingTweaks.transparentPlaceholders) {
                     Box(
@@ -1140,13 +1189,15 @@ private fun FullPlayerControlsSection(
     isFavoriteProvider: () -> Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
-    onFavoriteToggle: () -> Unit
+    onFavoriteToggle: () -> Unit,
+    fullRootCoordsProvider: () -> LayoutCoordinates? = { null }
 ) {
     val stableControlAnimationSpec = remember {
         tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
     }
     val shouldDelay = loadingTweaks.delayAll || loadingTweaks.delayControls
     val theme = LocalMaterialTheme.current
+    val morphState = LocalPlayerArtworkMorphState.current
 
     DelayedContent(
         shouldDelay = shouldDelay,
@@ -1160,36 +1211,59 @@ private fun FullPlayerControlsSection(
         normalStartThreshold = 0.42f,
         delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
         delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
+        reportZeroUntilExpanded = morphState != null,
+        onCoverAlphaChanged = morphState?.let { ms ->
+            { alpha -> ms.fullControlsVisibleAlpha = alpha }
+        },
         placeholder = {
             if (loadingTweaks.transparentPlaceholders) {
                 Box(Modifier.fillMaxWidth().height(182.dp))
             } else {
-                ControlsPlaceholder(placeholderColor, placeholderOnColor)
+                ControlsPlaceholder(
+                    color = placeholderColor,
+                    onColor = placeholderOnColor,
+                    hideTransportPlaceholder = morphState != null,
+                    onTransportBoundsPlaced = { coords ->
+                        morphState?.updateFullControlsBounds(fullRootCoordsProvider(), coords)
+                    }
+                )
             }
         }
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AnimatedPlaybackControls(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                isPlayingProvider = isPlayingProvider,
-                isLoadingProvider = isLoadingProvider,
-                onPrevious = onPrevious,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                height = 80.dp,
-                pressAnimationSpec = stableControlAnimationSpec,
-                releaseDelay = 220L,
-                colorOtherButtons = transportSkipColors.container,
-                colorPlayPause = transportPlayPauseColors.container,
-                tintPlayPauseIcon = transportPlayPauseColors.content,
-                tintOtherIcons = transportSkipColors.content,
-                colorPreviousButton = transportSkipColors.container,
-                colorNextButton = transportSkipColors.container,
-                tintPreviousIcon = transportSkipColors.content,
-                tintNextIcon = transportSkipColors.content
-            )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .onPlaced { coords ->
+                        morphState?.updateFullControlsBounds(fullRootCoordsProvider(), coords)
+                    }
+                    .graphicsLayer {
+                        if (morphState != null) {
+                            alpha = if (expansionFractionProvider() < 0.995f) 0f else 1f
+                        }
+                    }
+            ) {
+                AnimatedPlaybackControls(
+                    isPlayingProvider = isPlayingProvider,
+                    isLoadingProvider = isLoadingProvider,
+                    onPrevious = onPrevious,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    height = 80.dp,
+                    pressAnimationSpec = stableControlAnimationSpec,
+                    releaseDelay = 220L,
+                    colorOtherButtons = transportSkipColors.container,
+                    colorPlayPause = transportPlayPauseColors.container,
+                    tintPlayPauseIcon = transportPlayPauseColors.content,
+                    tintOtherIcons = transportSkipColors.content,
+                    colorPreviousButton = transportSkipColors.container,
+                    colorNextButton = transportSkipColors.container,
+                    tintPreviousIcon = transportSkipColors.content,
+                    tintNextIcon = transportSkipColors.content
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -1350,9 +1424,11 @@ private fun FullPlayerSongMetadataSection(
     onQueueClick: () -> Unit,
     onArtistClick: () -> Unit,
     isPlayingProvider: () -> Boolean = { true },
-    isLyricsActive: Boolean = false
+    isLyricsActive: Boolean = false,
+    fullRootCoordsProvider: () -> LayoutCoordinates? = { null }
 ) {
     val shouldDelay = loadingTweaks.delayAll || loadingTweaks.delaySongMetadata
+    val morphState = LocalPlayerArtworkMorphState.current
 
     DelayedContent(
         shouldDelay = shouldDelay,
@@ -1366,6 +1442,10 @@ private fun FullPlayerSongMetadataSection(
         normalStartThreshold = 0.20f,
         delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
         delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
+        reportZeroUntilExpanded = morphState != null,
+        onCoverAlphaChanged = morphState?.let { ms ->
+            { alpha -> ms.fullMetaVisibleAlpha = alpha }
+        },
         placeholder = {
             if (loadingTweaks.transparentPlaceholders) {
                 Box(Modifier.fillMaxWidth().height(70.dp))
@@ -1374,7 +1454,11 @@ private fun FullPlayerSongMetadataSection(
                     expansionFractionProvider = expansionFractionProvider,
                     color = placeholderColor,
                     onColor = placeholderOnColor,
-                    showQueueButtons = isLandscape
+                    showQueueButtons = isLandscape,
+                    hideTextPlaceholder = morphState != null,
+                    onMetaColumnPlaced = { coords ->
+                        morphState?.updateFullMetaBounds(fullRootCoordsProvider(), coords)
+                    }
                 )
             }
         }
@@ -1395,7 +1479,8 @@ private fun FullPlayerSongMetadataSection(
             onClickQueue = onQueueClick,
             onClickArtist = onArtistClick,
             isPlayingProvider = isPlayingProvider,
-            isLyricsActive = isLyricsActive
+            isLyricsActive = isLyricsActive,
+            fullRootCoordsProvider = fullRootCoordsProvider
         )
     }
 }
@@ -1620,8 +1705,10 @@ private fun SongMetadataDisplaySection(
     onClickArtist: () -> Unit,
     modifier: Modifier = Modifier,
     isPlayingProvider: () -> Boolean = { true },
-    isLyricsActive: Boolean = false
+    isLyricsActive: Boolean = false,
+    fullRootCoordsProvider: () -> LayoutCoordinates? = { null }
 ) {
+    val morphState = LocalPlayerArtworkMorphState.current
     Row(
         modifier
             .fillMaxWidth()
@@ -1644,7 +1731,10 @@ private fun SongMetadataDisplaySection(
                 onClickArtist = onClickArtist,
                 modifier = Modifier
                     .weight(1f)
-                    .align(Alignment.CenterVertically),
+                    .align(Alignment.CenterVertically)
+                    .onPlaced { coords ->
+                        morphState?.updateFullMetaBounds(fullRootCoordsProvider(), coords)
+                    },
                 isPlayingProvider = isPlayingProvider
             )
         }
@@ -2076,6 +2166,9 @@ private fun DelayedContent(
     normalStartThreshold: Float,
     delayAppearThreshold: Float,
     delayCloseThreshold: Float,
+    hideContentDuringMorph: Boolean = false,
+    reportZeroUntilExpanded: Boolean = hideContentDuringMorph,
+    onCoverAlphaChanged: ((Float) -> Unit)? = null,
     placeholder: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -2187,13 +2280,34 @@ private fun DelayedContent(
         },
         label = "DelayedPlaceholderBlendAlpha"
     )
+    if (onCoverAlphaChanged != null) {
+        LaunchedEffect(
+            shouldDelay,
+            hideContentDuringMorph,
+            reportZeroUntilExpanded,
+            isDelayGateOpen,
+            expansionFractionProvider
+        ) {
+            snapshotFlow {
+                val f = expansionFractionProvider().coerceIn(0f, 1f)
+                when {
+                    reportZeroUntilExpanded && f < 0.995f -> 0f
+                    shouldDelay -> if (isDelayGateOpen) contentBlendAlpha * baseAlphaProvider() else 0f
+                    else -> baseAlphaProvider()
+                }
+            }.collect { alpha ->
+                onCoverAlphaChanged(alpha)
+            }
+        }
+    }
 
     if (shouldDelay) {
         Box(modifier = sharedBoundsModifier) {
             if (isDelayGateOpen) {
                 Box(
                     modifier = Modifier.graphicsLayer {
-                        alpha = contentBlendAlpha * baseAlphaProvider()
+                        val morphMask = if (hideContentDuringMorph && expansionFractionProvider() < 0.995f) 0f else 1f
+                        alpha = contentBlendAlpha * baseAlphaProvider() * morphMask
                     }
                 ) {
                     content()
@@ -2209,7 +2323,10 @@ private fun DelayedContent(
         }
     } else {
         Box(
-            modifier = sharedBoundsModifier.graphicsLayer { alpha = baseAlphaProvider() }
+            modifier = sharedBoundsModifier.graphicsLayer {
+                val morphMask = if (hideContentDuringMorph && expansionFractionProvider() < 0.995f) 0f else 1f
+                alpha = baseAlphaProvider() * morphMask
+            }
         ) {
             content()
         }
@@ -2253,6 +2370,7 @@ private fun PlayerSongInfo(
         letterSpacing = 0.sp,
         color = artistTextColor
     )
+    val morphState = LocalPlayerArtworkMorphState.current
 
     Column(
         horizontalAlignment = Alignment.Start,
@@ -2261,7 +2379,7 @@ private fun PlayerSongInfo(
             .fillMaxWidth()
             .graphicsLayer {
                 val fraction = expansionFractionProvider()
-                alpha = fraction
+                alpha = if (morphState != null && fraction < 0.995f) 0f else fraction
                 translationY = (1f - fraction) * 24f
             }
     ) {
@@ -2378,7 +2496,9 @@ private fun MetadataPlaceholder(
     expansionFractionProvider: () -> Float,
     color: Color,
     onColor: Color,
-    showQueueButtons: Boolean
+    showQueueButtons: Boolean,
+    hideTextPlaceholder: Boolean = false,
+    onMetaColumnPlaced: ((LayoutCoordinates) -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -2395,7 +2515,13 @@ private fun MetadataPlaceholder(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .align(Alignment.CenterVertically),
+                .align(Alignment.CenterVertically)
+                .onPlaced { coords -> onMetaColumnPlaced?.invoke(coords) }
+                .graphicsLayer {
+                    if (hideTextPlaceholder) {
+                        alpha = 0f
+                    }
+                },
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             PlaceholderBox(
@@ -2538,7 +2664,12 @@ private fun ProgressPlaceholder(
 }
 
 @Composable
-private fun ControlsPlaceholder(color: Color, onColor: Color) {
+private fun ControlsPlaceholder(
+    color: Color,
+    onColor: Color,
+    hideTransportPlaceholder: Boolean = false,
+    onTransportBoundsPlaced: ((LayoutCoordinates) -> Unit)? = null
+) {
     val rowCorners = 60.dp
 
     Column(
@@ -2550,9 +2681,16 @@ private fun ControlsPlaceholder(color: Color, onColor: Color) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .height(80.dp)
+                .onPlaced { coords -> onTransportBoundsPlaced?.invoke(coords) }
         ) {
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (hideTransportPlaceholder) {
+                            alpha = 0f
+                        }
+                    },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2623,23 +2761,4 @@ private fun ControlsPlaceholder(color: Color, onColor: Color) {
             }
         }
     }
-}
-
-private data class TransportButtonColors(
-    val container: Color,
-    val content: Color
-)
-
-private fun expressivePlayPauseButtonColors(colorScheme: ColorScheme): TransportButtonColors {
-    return TransportButtonColors(
-        container = colorScheme.tertiaryFixedDim,
-        content = colorScheme.onTertiaryFixed
-    )
-}
-
-private fun expressiveSkipButtonColors(colorScheme: ColorScheme): TransportButtonColors {
-    return TransportButtonColors(
-        container = colorScheme.secondaryFixedDim,
-        content = colorScheme.onSecondaryFixed
-    )
 }

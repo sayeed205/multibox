@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -54,11 +55,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.hitarashi.multibox.data.preferences.sanitizeNavBarCornerRadius
 import com.hitarashi.multibox.presentation.viewmodel.PlayerSheetState
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
+import com.hitarashi.multibox.shared.ui.components.player.scoped.LocalPlayerArtworkMorphState
 import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerAlbumNavigationEffect
 import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerArtistNavigationEffect
+import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerArtworkMorphOverlay
+import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerControlsMorphOverlay
+import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerMetaMorphOverlay
 import com.hitarashi.multibox.shared.ui.components.player.scoped.PlayerSheetPredictiveBackHandler
 import com.hitarashi.multibox.shared.ui.components.player.scoped.QueuePredictiveBackHandler
 import com.hitarashi.multibox.shared.ui.components.player.scoped.QueueSheetRuntimeEffects
@@ -72,6 +76,7 @@ import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberFullPla
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberFullPlayerVisualState
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberMiniPlayerDismissGestureHandler
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberMiniPlayerSkipGestureHandler
+import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberPlayerArtworkMorphState
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberPrewarmFullPlayer
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberQueueSheetState
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberSheetActionHandlers
@@ -147,7 +152,6 @@ fun UnifiedPlayerSheet(
     collapsedStateHorizontalPaddingStart: Dp = collapsedStateHorizontalPadding,
     collapsedStateHorizontalPaddingEnd: Dp = collapsedStateHorizontalPadding,
     hideMiniPlayer: Boolean = false,
-    isNavBarHidden: Boolean = false,
     containerWidth: Dp = Dp.Unspecified,
     playerContentExpansionFraction: Animatable<Float, AnimationVector1D> = remember { Animatable(0f) }
 ) {
@@ -209,8 +213,6 @@ fun UnifiedPlayerSheet(
     val prewarmFullPlayer = rememberPrewarmFullPlayer(infrequentPlayerState.currentSong != null)
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val navBarCornerRadius = sanitizeNavBarCornerRadius(playerConfig.navBarCornerRadius)
-    val navBarStyle = playerConfig.navBarStyle
     val carouselStyle = playerConfig.carouselStyle
     val fullPlayerLoadingTweaks = playerConfig.fullPlayerLoadingTweaks
     val tapBackgroundClosesPlayer = playerConfig.tapBackgroundClosesPlayer
@@ -392,18 +394,10 @@ fun UnifiedPlayerSheet(
         collapsedStateHorizontalPaddingStart = collapsedStateHorizontalPaddingStart,
         collapsedStateHorizontalPaddingEnd = collapsedStateHorizontalPaddingEnd,
         predictiveBackCollapseProgress = predictiveBackCollapseProgress,
-        predictiveBackSwipeEdge = predictiveBackSwipeEdge,
-        currentSheetContentState = currentSheetContentState,
         playerContentExpansionFraction = playerContentExpansionFraction,
         containerHeight = containerHeight,
         currentSheetTranslationY = currentSheetTranslationY,
-        sheetCollapsedTargetY = sheetCollapsedTargetY,
-        navBarStyle = navBarStyle,
-        navBarCornerRadiusDp = navBarCornerRadius.dp,
-        isNavBarHidden = isNavBarHidden,
-        isPlaying = infrequentPlayerState.isPlaying,
-        hasCurrentSong = infrequentPlayerState.currentSong != null,
-        swipeDismissProgress = swipeDismissProgress
+        sheetCollapsedTargetY = sheetCollapsedTargetY
     )
     val currentBottomPadding = sheetVisualState.currentBottomPadding
     val playerContentAreaHeightPxProvider = sheetVisualState.playerContentAreaHeightPxProvider
@@ -720,6 +714,8 @@ fun UnifiedPlayerSheet(
                                 testTag = playerSheetTestTag(currentSheetContentState)
                             }
                     ) {
+                    val artworkMorphState = rememberPlayerArtworkMorphState()
+                    CompositionLocalProvider(LocalPlayerArtworkMorphState provides artworkMorphState) {
                         Box(
                             modifier = Modifier.layout { measurable, constraints ->
                                 val targetContentHeightPx = containerHeight.roundToPx()
@@ -776,6 +772,44 @@ fun UnifiedPlayerSheet(
                                 onSongInfoClick = { song -> sheetActionHandlers.onSelectedSongForInfoChange(song) }
                             )
                         }
+                        PlayerArtworkMorphOverlay(
+                            song = infrequentPlayerState.currentSong,
+                            expansionFraction = playerContentExpansionFraction,
+                            morphState = artworkMorphState,
+                            containerWidthPx = with(density) { containerWidth.toPx() },
+                            containerHeightPx = screenHeightPx
+                        )
+                        val morphWidthPx = with(density) { containerWidth.toPx() }
+                        val morphControlsEnabled = !isOutputConnecting && !isPreparingPlayback
+                        val morphIsLoading =
+                            (!infrequentPlayerState.isPlaying && (infrequentPlayerState.isBuffering || isPreparingPlayback)) ||
+                                isOutputConnecting
+                        CompositionLocalProvider(
+                            LocalMaterialTheme provides miniPlayerScheme
+                        ) {
+                            PlayerMetaMorphOverlay(
+                                song = infrequentPlayerState.currentSong,
+                                isOutputConnecting = isOutputConnecting,
+                                isPreparingPlayback = isPreparingPlayback,
+                                expansionFraction = playerContentExpansionFraction,
+                                morphState = artworkMorphState,
+                                containerWidthPx = morphWidthPx,
+                                containerHeightPx = screenHeightPx
+                            )
+                            PlayerControlsMorphOverlay(
+                                expansionFraction = playerContentExpansionFraction,
+                                morphState = artworkMorphState,
+                                containerWidthPx = morphWidthPx,
+                                containerHeightPx = screenHeightPx,
+                                isPlayingProvider = { infrequentPlayerState.isPlaying },
+                                isLoadingProvider = { morphIsLoading },
+                                controlsEnabled = morphControlsEnabled,
+                                onPrevious = { playerViewModel.previousSong() },
+                                onPlayPause = { playerViewModel.playPause() },
+                                onNext = { playerViewModel.nextSong() }
+                            )
+                        }
+                    }
                     }
                 }
 

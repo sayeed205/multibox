@@ -3,7 +3,6 @@ package com.hitarashi.multibox.shared.ui.components.player
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
@@ -76,6 +77,7 @@ fun AnimatedPlaybackControls(
     tintNextIcon: Color = tintOtherIcons,
     playPauseIconSize: Dp = 36.dp,
     iconSize: Dp = 32.dp,
+    buttonGap: Dp = ButtonGap,
     previousEnabled: Boolean = true,
     nextEnabled: Boolean = true
 ) {
@@ -183,11 +185,12 @@ fun AnimatedPlaybackControls(
                 )
             }
 
-            val playCorner by animateDpAsState(
-                targetValue = if (isLoading || !playPauseVisualState) playPauseCornerPlaying else playPauseCornerPaused,
+            val playCornerFraction by animateFloatAsState(
+                targetValue = if (isLoading || !playPauseVisualState) 1f else 0f,
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "playCorner"
+                label = "playCornerFraction"
             )
+            val playCorner = lerp(playPauseCornerPaused, playPauseCornerPlaying, playCornerFraction)
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -258,7 +261,7 @@ fun AnimatedPlaybackControls(
         }
     ) { measurables, constraints ->
         val weights = floatArrayOf(prevWeight.value, playWeight.value, nextWeight.value)
-        val gap = ButtonGap.roundToPx()
+        val gap = buttonGap.roundToPx()
         val available = (constraints.maxWidth - gap * (measurables.size - 1)).coerceAtLeast(0)
         val totalWeight = weights.sum()
         var cumulativeWeight = 0f
@@ -281,3 +284,22 @@ fun AnimatedPlaybackControls(
 
 private val ButtonGap = 6.dp
 private const val PLAY_PAUSE_CONFIRM_TIMEOUT_MS = 1_000L
+
+internal data class TransportButtonColors(
+    val container: Color,
+    val content: Color
+)
+
+internal fun expressivePlayPauseButtonColors(colorScheme: ColorScheme): TransportButtonColors {
+    return TransportButtonColors(
+        container = colorScheme.tertiaryFixedDim,
+        content = colorScheme.onTertiaryFixed
+    )
+}
+
+internal fun expressiveSkipButtonColors(colorScheme: ColorScheme): TransportButtonColors {
+    return TransportButtonColors(
+        container = colorScheme.secondaryFixedDim,
+        content = colorScheme.onSecondaryFixed
+    )
+}

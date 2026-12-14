@@ -116,6 +116,9 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     val isMiniPlayerVisible by remember {
                         derivedStateOf { playerContentExpansionFraction.value < 0.01f }
                     }
+                    val miniExpansionFractionProvider = remember(playerContentExpansionFraction) {
+                        { playerContentExpansionFraction.value }
+                    }
                     MiniPlayerContentInternal(
                         song = currentSongNonNull,
                         isPlaying = infrequentPlayerState.isPlaying,
@@ -126,6 +129,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         onPrevious = { playerViewModel.previousSong() },
                         onNext = { playerViewModel.nextSong() },
                         canScroll = isMiniPlayerVisible && infrequentPlayerState.isPlaying,
+                        expansionFractionProvider = miniExpansionFractionProvider,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
