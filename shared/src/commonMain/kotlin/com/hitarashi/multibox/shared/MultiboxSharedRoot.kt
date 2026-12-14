@@ -103,6 +103,7 @@ import com.hitarashi.multibox.shared.ui.components.calculatePlayerSheetCollapsed
 import com.hitarashi.multibox.shared.ui.components.player.DacVolumeHud
 import com.hitarashi.multibox.shared.ui.components.player.MiniPlayerBottomSpacer
 import com.hitarashi.multibox.shared.ui.components.player.UnifiedPlayerSheet
+import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberDockedPlayerNavBarColorScheme
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarSurfaceHeight
 import com.hitarashi.multibox.shared.ui.components.sanitizeNavigationBarBottomInset
@@ -116,17 +117,14 @@ import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
 import com.hitarashi.multibox.presentation.recap.RecapScreen
 import com.hitarashi.multibox.shared.ui.screens.accounts.AccountsScreen
 import com.hitarashi.multibox.shared.ui.screens.music.AlbumDetailScreen
-import com.hitarashi.multibox.shared.ui.screens.music.AppleChartsScreen
-import com.hitarashi.multibox.shared.ui.screens.music.AppleCuratorDetailScreen
 import com.hitarashi.multibox.shared.ui.screens.music.AppleLinkFallbackScreen
-import com.hitarashi.multibox.shared.ui.screens.music.ApplePlaylistDetailScreen
-import com.hitarashi.multibox.shared.ui.screens.music.AppleStationDetailScreen
 import com.hitarashi.multibox.shared.ui.screens.music.ArtistDetailScreen
 import com.hitarashi.multibox.shared.ui.screens.music.DailyMixScreen
 import com.hitarashi.multibox.shared.ui.screens.music.GenreDetailScreen
 import com.hitarashi.multibox.shared.ui.screens.music.HomeScreen
 import com.hitarashi.multibox.shared.ui.screens.music.LibraryScreen
 import com.hitarashi.multibox.shared.ui.screens.music.PlaylistDetailScreen
+import com.hitarashi.multibox.shared.ui.screens.music.RecentlyAddedScreen
 import com.hitarashi.multibox.shared.ui.screens.music.RecentlyPlayedScreen
 import com.hitarashi.multibox.shared.ui.screens.readings.ReadingDetailScreen
 import com.hitarashi.multibox.shared.ui.screens.readings.ReadingReaderScreen
@@ -169,6 +167,9 @@ import com.hitarashi.multibox.shared.ui.screens.video.WatchHomeScreen
 import com.hitarashi.multibox.shared.ui.screens.video.WatchLibraryScreen
 import com.hitarashi.multibox.shared.ui.screens.video.WatchSearchScreen
 import com.hitarashi.multibox.shared.ui.shapes.NavBarShapeCache
+import com.hitarashi.multibox.shared.ui.theme.LocalMiniPlayerBottomClearance
+import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxAmoledTheme
+import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.MultiboxExpressiveTheme
@@ -471,16 +472,11 @@ private fun MultiboxMainContainer(
                         onOpenGenre = { navigate(MultiboxNavKey.GenreDetail(it)) },
                         onOpenDailyMix = { navigate(MultiboxNavKey.DailyMix) },
                         onOpenRecentlyPlayed = { navigate(MultiboxNavKey.RecentlyPlayed) },
+                        onOpenRecentlyAdded = { navigate(MultiboxNavKey.RecentlyAdded) },
                         onOpenLibrary = { switchRoot(MultiboxNavKey.Library) },
                         onOpenStats = { navigate(MultiboxNavKey.Stats) },
                         onOpenRecap = { navigate(MultiboxNavKey.Recap(it)) },
                         onOpenDjSpace = { navigate(MultiboxNavKey.DjSpace) },
-                        onOpenAppleCharts = { genreId, classical ->
-                            navigate(MultiboxNavKey.AppleCharts(genreId = genreId, classical = classical))
-                        },
-                        onOpenApplePlaylist = { playlistId, storefront ->
-                            navigate(MultiboxNavKey.ApplePlaylistDetail(playlistId = playlistId, storefront = storefront))
-                        },
                         onOpenSettings = { navigate(MultiboxNavKey.Settings) }
                     )
                 }
@@ -496,11 +492,8 @@ private fun MultiboxMainContainer(
                         onOpenArtist = { navigate(MultiboxNavKey.ArtistDetail(it)) },
                         onOpenPlaylist = { navigate(MultiboxNavKey.PlaylistDetail(it)) },
                         onOpenGenre = { navigate(MultiboxNavKey.GenreDetail(it)) },
-                        onOpenApplePlaylist = { playlistId, storefront ->
-                            navigate(MultiboxNavKey.ApplePlaylistDetail(playlistId = playlistId, storefront = storefront))
-                        },
-                        onOpenAppleCharts = { genreId, classical ->
-                            navigate(MultiboxNavKey.AppleCharts(genreId = genreId, classical = classical))
+                        onOpenAppleFallback = { url, reason ->
+                            navigate(MultiboxNavKey.AppleLinkFallback(url = url, reason = reason))
                         },
                         onOpenSettings = { navigate(MultiboxNavKey.Settings) }
                     )
@@ -589,51 +582,13 @@ private fun MultiboxMainContainer(
                         onOpenGenre = { navigate(MultiboxNavKey.GenreDetail(it)) }
                     )
                 }
-                entry<MultiboxNavKey.AppleCharts> { key ->
-                    AppleChartsScreen(
-                        genreId = key.genreId,
-                        classical = key.classical,
-                        storefront = key.storefront,
-                        playerViewModel = playerViewModel,
-                        onOpenAlbum = { albumId, highlightTrackId ->
-                            navigate(MultiboxNavKey.AlbumDetail(albumId, highlightTrackId))
-                        },
-                        onOpenPlaylist = { pid, sf ->
-                            navigate(MultiboxNavKey.ApplePlaylistDetail(playlistId = pid, storefront = sf))
-                        },
-                        onBack = ::popBack
-                    )
-                }
-                entry<MultiboxNavKey.ApplePlaylistDetail> { key ->
-                    ApplePlaylistDetailScreen(
-                        playlistId = key.playlistId,
-                        storefront = key.storefront,
+                entry<MultiboxNavKey.RecentlyAdded> {
+                    RecentlyAddedScreen(
                         playerViewModel = playerViewModel,
                         onBack = ::popBack,
-                        onOpenAlbum = { albumId, highlightTrackId ->
-                            navigate(MultiboxNavKey.AlbumDetail(albumId, highlightTrackId))
-                        },
-                        onOpenCurator = { curatorId, sf ->
-                            navigate(MultiboxNavKey.AppleCuratorDetail(curatorId = curatorId, storefront = sf))
-                        },
-                        onOpenLocalPlaylist = { navigate(MultiboxNavKey.PlaylistDetail(it)) }
-                    )
-                }
-                entry<MultiboxNavKey.AppleCuratorDetail> { key ->
-                    AppleCuratorDetailScreen(
-                        curatorId = key.curatorId,
-                        storefront = key.storefront,
-                        onBack = ::popBack,
-                        onOpenPlaylist = { pid, sf ->
-                            navigate(MultiboxNavKey.ApplePlaylistDetail(playlistId = pid, storefront = sf))
-                        }
-                    )
-                }
-                entry<MultiboxNavKey.AppleStationDetail> { key ->
-                    AppleStationDetailScreen(
-                        stationId = key.stationId,
-                        storefront = key.storefront,
-                        onBack = ::popBack
+                        onOpenAlbum = { navigate(MultiboxNavKey.AlbumDetail(it)) },
+                        onOpenArtist = { navigate(MultiboxNavKey.ArtistDetail(it)) },
+                        onOpenGenre = { navigate(MultiboxNavKey.GenreDetail(it)) }
                     )
                 }
                 entry<MultiboxNavKey.AppleLinkFallback> { key ->
@@ -664,7 +619,9 @@ private fun MultiboxMainContainer(
                 ) {
                     WatchSearchScreen(
                         paddingValuesParent = scaffoldPadding,
-                        onOpenTitleDetail = { navigate(MultiboxNavKey.VideoDetail(it)) }
+                        onOpenTitleDetail = { navigate(MultiboxNavKey.VideoDetail(it)) },
+                        searchFocusRequests = playerViewModel.searchNavDoubleTapEvents,
+                        consumePendingSearchFocus = playerViewModel::consumePendingSearchFocus
                     )
                 }
                 entry<MultiboxNavKey.WatchLibrary>(
@@ -770,7 +727,9 @@ private fun MultiboxMainContainer(
                         initialTag = key.tag,
                         onSwitchExperience = ::switchExperience,
                         onOpenSettings = { navigate(MultiboxNavKey.Settings) },
-                        onOpenSeriesDetail = { navigate(MultiboxNavKey.ReadingDetail(it)) }
+                        onOpenSeriesDetail = { navigate(MultiboxNavKey.ReadingDetail(it)) },
+                        searchFocusRequests = playerViewModel.searchNavDoubleTapEvents,
+                        consumePendingSearchFocus = playerViewModel::consumePendingSearchFocus
                     )
                 }
                 entry<MultiboxNavKey.ReadingsLibrary>(
@@ -1125,7 +1084,11 @@ private fun MultiboxMainContainer(
                         innerPadding.calculateBottomPadding() + miniPlayerClearance + 8.dp
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        navDisplayContent(innerPadding)
+                        CompositionLocalProvider(
+                            LocalMiniPlayerBottomClearance provides miniPlayerClearance
+                        ) {
+                            navDisplayContent(innerPadding)
+                        }
 
                         val dismissUndoBarSlice by remember(playerViewModel) {
                             playerViewModel.playerUiState
@@ -1235,12 +1198,25 @@ private fun MultiboxMainContainer(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                 ) {
-                    val currentSongId by remember(playerViewModel) {
+                    val showPlayerContentArea = showPlayerContentInitially && !shouldHideMiniPlayer
+                    val activePlayerSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+                    val themedAlbumArtUri by playerViewModel.currentThemedAlbumArtUri.collectAsStateWithLifecycle()
+                    val currentSongForNavTheme by remember(playerViewModel) {
                         playerViewModel.stablePlayerState
-                            .map { it.currentSong?.id }
+                            .map { it.currentSong?.let { song -> song.id to song.albumArtUriString } }
                             .distinctUntilChanged()
                     }.collectAsStateWithLifecycle(initialValue = null)
-                    val showPlayerContentArea = currentSongId != null
+                    val navBarColorScheme = rememberDockedPlayerNavBarColorScheme(
+                        isMiniPlayerVisible = showPlayerContentArea,
+                        activePlayerSchemePair = activePlayerSchemePair,
+                        isDarkTheme = LocalMultiboxDarkTheme.current,
+                        playerThemePreference = playerConfig.playerThemePreference,
+                        currentSongId = currentSongForNavTheme?.first,
+                        currentSongArtUri = currentSongForNavTheme?.second,
+                        themedAlbumArtUri = themedAlbumArtUri,
+                        systemColorScheme = MaterialTheme.colorScheme,
+                        isAmoledTheme = LocalMultiboxAmoledTheme.current
+                    )
                     val navBarElevation = 3.dp
 
                     val animatedNavBarCornerRadius = animateDpAsState(
@@ -1277,58 +1253,60 @@ private fun MultiboxMainContainer(
                             { playerViewModel.onSearchNavIconDoubleTapped() }
                         }
 
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(bottom = bottomBarPadding)
-                                .onSizeChanged { componentHeightPx = it.height }
-                                .graphicsLayer {
-                                    val expansionHide = if (showPlayerContentArea) {
-                                        playerContentExpansionFraction.value.coerceIn(0f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                    val routeHide = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
-                                    val hideFraction = maxOf(expansionHide, routeHide)
-                                    translationY = (componentHeightPx + shadowOverflowPx + bottomBarPaddingPx) * hideFraction
-                                    alpha = 1f
-                                }
-                                .height(navBarHeight)
-                                .padding(horizontal = horizontalPadding)
-                                .graphicsLayer {
-                                    val fraction = playerContentExpansionFraction.value
-                                    val topDp = when {
-                                        navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
-                                        navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)
-                                        showPlayerContentArea -> if (fraction < 0.2f) {
-                                            lerp(navBarCornerRadius.dp, 26.dp, (fraction / 0.2f).coerceIn(0f, 1f))
+                        MaterialTheme(colorScheme = navBarColorScheme) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(bottom = bottomBarPadding)
+                                    .onSizeChanged { componentHeightPx = it.height }
+                                    .graphicsLayer {
+                                        val expansionHide = if (showPlayerContentArea) {
+                                            playerContentExpansionFraction.value.coerceIn(0f, 1f)
                                         } else {
-                                            26.dp
+                                            0f
                                         }
-                                        else -> navBarCornerRadius.dp
+                                        val routeHide = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
+                                        val hideFraction = maxOf(expansionHide, routeHide)
+                                        translationY = (componentHeightPx + shadowOverflowPx + bottomBarPaddingPx) * hideFraction
+                                        alpha = 1f
                                     }
-                                    val bottomDp = when (navBarStyle) {
-                                        NavBarStyle.FULL_WIDTH -> 0.dp
-                                        else -> animatedNavBarCornerRadius.value
-                                    }
-                                    shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
-                                    clip = true
-                                    shadowElevation = navBarElevationPx
-                                },
-                            color = NavigationBarDefaults.containerColor
-                        ) {
-                            PlayerInternalNavigationBar(
-                                destinations = navDestinations,
-                                selectedDestinationId = selectedDestId,
-                                onSelectDestination = onSelectDestination,
-                                navBarStyle = navBarStyle,
-                                compactMode = navBarCompactMode,
-                                bottomBarPadding = bottomBarPadding,
-                                searchDestinationId = searchDestId,
-                                onSearchIconDoubleTap = onSearchIconDoubleTap,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                                    .height(navBarHeight)
+                                    .padding(horizontal = horizontalPadding)
+                                    .graphicsLayer {
+                                        val fraction = playerContentExpansionFraction.value
+                                        val topDp = when {
+                                            navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
+                                            navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)
+                                            showPlayerContentArea -> if (fraction < 0.2f) {
+                                                lerp(navBarCornerRadius.dp, 26.dp, (fraction / 0.2f).coerceIn(0f, 1f))
+                                            } else {
+                                                26.dp
+                                            }
+                                            else -> navBarCornerRadius.dp
+                                        }
+                                        val bottomDp = when (navBarStyle) {
+                                            NavBarStyle.FULL_WIDTH -> 0.dp
+                                            else -> animatedNavBarCornerRadius.value
+                                        }
+                                        shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
+                                        clip = true
+                                        shadowElevation = navBarElevationPx
+                                    },
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                PlayerInternalNavigationBar(
+                                    destinations = navDestinations,
+                                    selectedDestinationId = selectedDestId,
+                                    onSelectDestination = onSelectDestination,
+                                    navBarStyle = navBarStyle,
+                                    compactMode = navBarCompactMode,
+                                    bottomBarPadding = bottomBarPadding,
+                                    searchDestinationId = searchDestId,
+                                    onSearchIconDoubleTap = onSearchIconDoubleTap,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }

@@ -6,8 +6,6 @@
 
 package com.hitarashi.multibox.shared.ui.screens.music
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,7 +33,6 @@ import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -68,7 +68,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
-import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.CollagePattern
@@ -80,10 +79,6 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.encodePercentEncoded
 import com.hitarashi.multibox.shared.ui.components.AlbumArtCollage
 import com.hitarashi.multibox.shared.ui.components.DailyMixSection
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
-import com.hitarashi.multibox.shared.ui.components.HomeAppleAlbumsCarouselSection
-import com.hitarashi.multibox.shared.ui.components.HomeAppleDiscoveryLoadingStrip
-import com.hitarashi.multibox.shared.ui.components.HomeApplePlaylistsCarouselSection
-import com.hitarashi.multibox.shared.ui.components.HomeDiscoveryQuickLinksRow
 import com.hitarashi.multibox.shared.ui.components.HomeOfflineReadySection
 import com.hitarashi.multibox.shared.ui.components.HomeOptionsBottomSheet
 import com.hitarashi.multibox.shared.ui.components.HomeTopArtistsSection
@@ -152,12 +147,11 @@ fun HomeScreen(
     onOpenGenre: (String) -> Unit,
     onOpenDailyMix: () -> Unit,
     onOpenRecentlyPlayed: () -> Unit,
+    onOpenRecentlyAdded: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenRecap: (Int) -> Unit,
     onOpenDjSpace: () -> Unit,
-    onOpenAppleCharts: (genreId: String?, classical: Boolean) -> Unit,
-    onOpenApplePlaylist: (playlistId: String, storefront: String?) -> Unit,
     onOpenSettings: () -> Unit,
     homeDiscoveryViewModel: HomeDiscoveryViewModel = koinViewModel(),
     statsViewModel: StatsViewModel = koinViewModel(),
@@ -297,12 +291,6 @@ fun HomeScreen(
 
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val density = LocalDensity.current
-    val scrollThresholdPx = remember(density) { with(density) { 180.dp.toPx() } }
-    val isScrolledPastThreshold = remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > scrollThresholdPx
-        }
-    }
 
     var savedScrollIndex by rememberSaveable { mutableIntStateOf(0) }
     var savedScrollOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -360,63 +348,35 @@ fun HomeScreen(
         needsScrollRestore = false
     }
 
+    val topBarClearance = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            topBar = {
-                val topBarSolidAlpha by animateFloatAsState(
-                    targetValue = if (isScrolledPastThreshold.value) 1f else 0f,
-                    animationSpec = tween(durationMillis = 300),
-                    label = "music_topbar_alpha"
-                )
-                MultiboxSpaceTopBar(
-                    experience = AppExperience.MUSIC,
-                    onSwitchExperience = onSwitchExperience,
-                    onOpenSettings = onOpenSettings,
-                    scrimAlpha = 0f,
-                    solidBackgroundAlpha = topBarSolidAlpha
-                )
-            }
-        ) { innerPadding ->
-            ExpressivePullToRefreshBox(
-                isRefreshing = isMusicSyncing,
-                onRefresh = {
-                    homePlaceholderRefreshGeneration++
-                    homeDiscoveryViewModel.refreshLibrary()
-                    playerViewModel.forceUpdateDailyMix()
-                    homeDiscoveryViewModel.refreshAppleDiscovery(forceRefresh = true)
-                },
-                respectStatusBarInset = true,
-                modifier = Modifier.fillMaxSize()
+        ExpressivePullToRefreshBox(
+            isRefreshing = isMusicSyncing,
+            onRefresh = {
+                homePlaceholderRefreshGeneration++
+                homeDiscoveryViewModel.refreshLibrary()
+                playerViewModel.forceUpdateDailyMix()
+            },
+            respectStatusBarInset = true,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentPadding = PaddingValues(
+                    top = topBarClearance,
+                    bottom = paddingValuesParent.calculateBottomPadding() + 38.dp + bottomPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
-                    contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding(),
-                        bottom = paddingValuesParent.calculateBottomPadding() + 38.dp + bottomPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
                     item(key = "telegram_backfill_banner") {
                         TelegramBackfillStatusBanner(
                             scope = TelegramBackfillScope.MUSIC,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
-                    }
-                    if (!discoveryState.offlineModeEnabled) {
-                        item(
-                            key = "home_discovery_quick_links",
-                            contentType = "home_discovery_quick_links"
-                        ) {
-                            HomeDiscoveryQuickLinksRow(
-                                onOpenCharts = { onOpenAppleCharts(null, false) },
-                                onOpenClassical = { onOpenAppleCharts("5", true) },
-                                onOpenLibrary = onOpenLibrary
-                            )
-                        }
                     }
 
                     if (yourMixSongs.isEmpty()) {
@@ -627,17 +587,10 @@ fun HomeScreen(
                                             queueName = recentlyAddedQueueName
                                         )
                                     },
-                                    onPlayAllClick = {
-                                        homeMixPreviewSongs.firstOrNull()?.let { firstSong ->
-                                            playerViewModel.showAndPlaySong(
-                                                song = firstSong,
-                                                queue = homeMixPreviewSongs,
-                                                sourceName = recentlyAddedQueueName
-                                            )
-                                        }
-                                    },
+                                    onOpenAllClick = onOpenRecentlyAdded,
+                                    playerViewModel = playerViewModel,
                                     currentSongId = currentSong?.id,
-                                    contentPadding = PaddingValues(start = 16.dp, end = 24.dp)
+                                    contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                                 )
                             }
                         }
@@ -709,17 +662,10 @@ fun HomeScreen(
                                             queueName = recentlyAddedQueueName
                                         )
                                     },
-                                    onPlayAllClick = {
-                                        homeMixPreviewSongs.firstOrNull()?.let { firstSong ->
-                                            playerViewModel.showAndPlaySong(
-                                                song = firstSong,
-                                                queue = homeMixPreviewSongs,
-                                                sourceName = recentlyAddedQueueName
-                                            )
-                                        }
-                                    },
+                                    onOpenAllClick = onOpenRecentlyAdded,
+                                    playerViewModel = playerViewModel,
                                     currentSongId = currentSong?.id,
-                                    contentPadding = PaddingValues(start = 16.dp, end = 24.dp)
+                                    contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                                 )
                             }
                         }
@@ -776,67 +722,6 @@ fun HomeScreen(
                         }
                     }
 
-                    if (!discoveryState.offlineModeEnabled) {
-                        if (discoveryState.isLoadingAppleDiscovery && discoveryState.chartAlbums.isEmpty()) {
-                            item(
-                                key = "home_apple_discovery_loading",
-                                contentType = "home_apple_discovery_loading"
-                            ) {
-                                HomeAppleDiscoveryLoadingStrip()
-                            }
-                        }
-                        if (discoveryState.chartAlbums.isNotEmpty()) {
-                            item(
-                                key = "home_apple_chart_albums",
-                                contentType = "home_apple_chart_albums"
-                            ) {
-                                HomeAppleAlbumsCarouselSection(
-                                    title = "Apple Music Top Charts",
-                                    subtitle = "Trending albums right now",
-                                    albums = discoveryState.chartAlbums,
-                                    ownedAlbumIds = discoveryState.ownedAlbumIds,
-                                    onAlbumClick = { album ->
-                                        onOpenAlbum(AppleCatalogRepository.APPLE_ROUTE_PREFIX + album.albumId)
-                                    },
-                                    onShowAllClick = { onOpenAppleCharts(null, false) }
-                                )
-                            }
-                        }
-                        if (discoveryState.chartPlaylists.isNotEmpty()) {
-                            item(
-                                key = "home_apple_chart_playlists",
-                                contentType = "home_apple_chart_playlists"
-                            ) {
-                                HomeApplePlaylistsCarouselSection(
-                                    title = "Featured Apple Playlists",
-                                    subtitle = "Import any playlist into MultiBox",
-                                    playlists = discoveryState.chartPlaylists,
-                                    onPlaylistClick = { playlist ->
-                                        onOpenApplePlaylist(playlist.playlistId, playlist.storefront)
-                                    },
-                                    onShowAllClick = { onOpenAppleCharts(null, false) }
-                                )
-                            }
-                        }
-                        if (discoveryState.classicalAlbums.isNotEmpty()) {
-                            item(
-                                key = "home_classical_spotlight",
-                                contentType = "home_classical_spotlight"
-                            ) {
-                                HomeAppleAlbumsCarouselSection(
-                                    title = "Classical Spotlight",
-                                    subtitle = "Works, movements & recordings",
-                                    albums = discoveryState.classicalAlbums,
-                                    ownedAlbumIds = discoveryState.ownedAlbumIds,
-                                    onAlbumClick = { album ->
-                                        onOpenAlbum(AppleCatalogRepository.APPLE_ROUTE_PREFIX + album.albumId)
-                                    },
-                                    onShowAllClick = { onOpenAppleCharts("5", true) }
-                                )
-                            }
-                        }
-                    }
-
                     if (!useNavigationRail || dailyMixSongs.isEmpty()) {
                         item(
                             key = "listening_stats_preview",
@@ -850,7 +735,15 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+
+        MultiboxSpaceTopBar(
+            experience = AppExperience.MUSIC,
+            onSwitchExperience = onSwitchExperience,
+            onOpenSettings = onOpenSettings,
+            scrimAlpha = 0f,
+            solidBackgroundAlpha = 0f,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         if (bottomGradientHeight > 0.dp) {
             Box(

@@ -422,22 +422,12 @@ class MainActivity : ComponentActivity(), KoinComponent {
                                 is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Artist -> MultiboxNavKey.ArtistDetail(
                                     artistId = com.hitarashi.multibox.data.applemusic.AppleCatalogRepository.APPLE_ROUTE_PREFIX + target.artistId
                                 )
-                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Playlist -> MultiboxNavKey.ApplePlaylistDetail(
-                                    playlistId = target.playlistId,
-                                    storefront = target.storefront
-                                )
-                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Curator -> MultiboxNavKey.AppleCuratorDetail(
-                                    curatorId = target.curatorId,
-                                    storefront = target.storefront
-                                )
-                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Station -> MultiboxNavKey.AppleStationDetail(
-                                    stationId = target.stationId,
-                                    storefront = target.storefront
-                                )
-                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Charts -> MultiboxNavKey.AppleCharts(
-                                    genreId = target.genreId,
-                                    classical = target.isClassical,
-                                    storefront = target.storefront
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Playlist,
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Curator,
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Station,
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Charts -> MultiboxNavKey.AppleLinkFallback(
+                                    url = target.rawUrl,
+                                    reason = "Open this Apple Music link in your browser or search for an album, artist, or song."
                                 )
                                 is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Search -> {
                                     if (target.query.isNotBlank()) {

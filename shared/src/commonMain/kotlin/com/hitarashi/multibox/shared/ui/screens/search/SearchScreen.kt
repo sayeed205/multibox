@@ -206,8 +206,7 @@ fun SearchScreen(
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenGenre: (String) -> Unit,
-    onOpenApplePlaylist: (playlistId: String, storefront: String?) -> Unit,
-    onOpenAppleCharts: (genreId: String?, classical: Boolean) -> Unit,
+    onOpenAppleFallback: (url: String, reason: String) -> Unit,
     onOpenSettings: () -> Unit,
     playlistViewModel: PlaylistViewModel = koinViewModel()
 ) {
@@ -246,11 +245,17 @@ fun SearchScreen(
                 is AppleMusicLinkTarget.Artist -> {
                     onOpenArtist(AppleCatalogRepository.APPLE_ROUTE_PREFIX + target.artistId)
                 }
-                is AppleMusicLinkTarget.Playlist -> {
-                    onOpenApplePlaylist(target.playlistId, target.storefront)
-                }
+                is AppleMusicLinkTarget.Playlist,
+                is AppleMusicLinkTarget.Curator,
+                is AppleMusicLinkTarget.Station,
                 is AppleMusicLinkTarget.Charts -> {
-                    onOpenAppleCharts(target.genreId, target.isClassical)
+                    onOpenAppleFallback(
+                        target.rawUrl,
+                        "Open this Apple Music link in your browser or search for an album, artist, or song."
+                    )
+                }
+                is AppleMusicLinkTarget.Unsupported -> {
+                    onOpenAppleFallback(target.rawUrl, target.reason)
                 }
                 is AppleMusicLinkTarget.Search -> {
                     if (target.query.isNotBlank()) {
@@ -330,6 +335,17 @@ fun SearchScreen(
 
     LaunchedEffect(searchQuery) {
         playerViewModel.performSearch(searchQuery)
+    }
+    LaunchedEffect(Unit) {
+        if (playerViewModel.consumePendingSearchFocus()) {
+            searchInputFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+        playerViewModel.searchNavDoubleTapEvents.collect {
+            playerViewModel.consumePendingSearchFocus()
+            searchInputFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
     }
 
     val searchResults = searchUiState.searchResults

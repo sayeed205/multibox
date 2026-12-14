@@ -87,8 +87,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,7 +108,10 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingsHubViewModel
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 private enum class ReadingLibraryFilter(val label: String) {
@@ -396,6 +402,8 @@ fun ReadingsSearchScreen(
     onSwitchExperience: (AppExperience) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSeriesDetail: (seriesKey: String) -> Unit,
+    searchFocusRequests: Flow<Unit> = emptyFlow(),
+    consumePendingSearchFocus: () -> Boolean = { false },
     viewModel: ReadingsHubViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -408,6 +416,25 @@ fun ReadingsSearchScreen(
     val searchBarState = rememberContainedSearchBarState()
     val textFieldState = rememberTextFieldState(initialText = query)
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    suspend fun focusAndOpenSearch() {
+        searchBarState.animateToExpanded()
+        delay(60L)
+        runCatching { focusRequester.requestFocus() }
+        keyboardController?.show()
+    }
+
+    LaunchedEffect(Unit) {
+        if (consumePendingSearchFocus()) {
+            focusAndOpenSearch()
+        }
+        searchFocusRequests.collect {
+            consumePendingSearchFocus()
+            focusAndOpenSearch()
+        }
+    }
 
     LaunchedEffect(initialTag) {
         val tag = initialTag?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -464,6 +491,7 @@ fun ReadingsSearchScreen(
         SearchBarDefaults.InputField(
             textFieldState = textFieldState,
             searchBarState = searchBarState,
+            modifier = Modifier.focusRequester(focusRequester),
             colors = barColors.inputFieldColors,
             onSearch = { scope.launch { searchBarState.animateToCollapsed() } },
             placeholder = {

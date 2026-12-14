@@ -3,11 +3,6 @@ package com.hitarashi.multibox.shared.presentation.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.hitarashi.multibox.core.model.applemusic.AppleMusicAlbumSummary
-import com.hitarashi.multibox.core.model.applemusic.AppleMusicGenre
-import com.hitarashi.multibox.core.model.applemusic.AppleMusicPlaylistSummary
-import com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
-import com.hitarashi.multibox.data.applemusic.AppleHomeDiscoveryBundle
 import com.hitarashi.multibox.data.model.Album
 import com.hitarashi.multibox.data.model.Artist
 import com.hitarashi.multibox.data.model.Song
@@ -15,14 +10,11 @@ import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.worker.LibrarySyncGateway
-import com.hitarashi.multibox.utils.platformIoDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,37 +27,15 @@ data class HomeDiscoveryUiState(
     val offlineReadySongs: List<Song> = emptyList(),
     val topArtists: List<Artist> = emptyList(),
     val featuredAlbums: List<Album> = emptyList(),
-    val chartAlbums: List<AppleMusicAlbumSummary> = emptyList(),
-    val chartPlaylists: List<AppleMusicPlaylistSummary> = emptyList(),
-    val classicalAlbums: List<AppleMusicAlbumSummary> = emptyList(),
-    val genres: List<AppleMusicGenre> = emptyList(),
-    val ownedAlbumIds: Set<String> = emptySet(),
-    val isLoadingAppleDiscovery: Boolean = false,
     val collagePattern: CollagePattern = CollagePattern.default,
     val collageAutoRotate: Boolean = false
 )
 
 open class HomeDiscoveryViewModel(
-    private val appleCatalogRepository: AppleCatalogRepository,
     musicRepository: MusicRepository,
-    private val userPreferencesRepository: UserPreferencesRepository,
+    userPreferencesRepository: UserPreferencesRepository,
     private val librarySyncGateway: LibrarySyncGateway
 ) : ViewModel() {
-
-    private val appleBundleState = MutableStateFlow<AppleHomeDiscoveryBundle?>(null)
-    private val isLoadingAppleState = MutableStateFlow(false)
-
-    init {
-        viewModelScope.launch {
-            userPreferencesRepository.offlineModeEnabledFlow
-                .distinctUntilChanged()
-                .collect { offlineEnabled ->
-                    if (!offlineEnabled && appleBundleState.value == null) {
-                        refreshAppleDiscovery(forceRefresh = false)
-                    }
-                }
-        }
-    }
 
     val isSyncing: StateFlow<Boolean> = librarySyncGateway.isSyncing
         .stateIn(
@@ -86,9 +56,8 @@ open class HomeDiscoveryViewModel(
         homePrefsFlow,
         musicRepository.getOfflineReadyPreviewSongs(HOME_OFFLINE_PREVIEW_LIMIT),
         musicRepository.getArtists(),
-        musicRepository.getAlbums(),
-        combine(appleBundleState, isLoadingAppleState) { bundle, loading -> bundle to loading }
-    ) { (offlineEnabled, collagePattern, collageAutoRotate), offlineSongs, allArtists, allAlbums, (appleBundle, isLoadingApple) ->
+        musicRepository.getAlbums()
+    ) { (offlineEnabled, collagePattern, collageAutoRotate), offlineSongs, allArtists, allAlbums ->
         val offlineArtistIds = if (offlineEnabled) {
             offlineSongs.mapTo(HashSet()) { it.artistId }
         } else {
@@ -114,19 +83,11 @@ open class HomeDiscoveryViewModel(
             allAlbums.sortedByDescending { it.dateAdded }.take(12)
         }
 
-        val visibleApple = if (offlineEnabled) null else appleBundle
-
         HomeDiscoveryUiState(
             offlineModeEnabled = offlineEnabled,
             offlineReadySongs = offlineSongs,
             topArtists = topArtists,
             featuredAlbums = featuredAlbums,
-            chartAlbums = visibleApple?.charts?.albums.orEmpty().take(15),
-            chartPlaylists = visibleApple?.charts?.playlists.orEmpty().take(15),
-            classicalAlbums = visibleApple?.classicalCharts?.albums.orEmpty().take(15),
-            genres = visibleApple?.genres.orEmpty().take(12),
-            ownedAlbumIds = visibleApple?.ownedAlbumIds.orEmpty(),
-            isLoadingAppleDiscovery = !offlineEnabled && isLoadingApple,
             collagePattern = collagePattern,
             collageAutoRotate = collageAutoRotate
         )
@@ -143,20 +104,6 @@ open class HomeDiscoveryViewModel(
         viewModelScope.launch {
             if (isSyncing.value) return@launch
             librarySyncGateway.forceRefresh()
-        }
-    }
-
-    fun refreshAppleDiscovery(forceRefresh: Boolean = true) {
-        if (isLoadingAppleState.value) return
-        viewModelScope.launch(platformIoDispatcher) {
-            isLoadingAppleState.value = true
-            try {
-                appleBundleState.value = runCatching {
-                    appleCatalogRepository.getHomeAppleDiscovery(forceRefresh = forceRefresh)
-                }.getOrNull() ?: appleBundleState.value
-            } finally {
-                isLoadingAppleState.value = false
-            }
         }
     }
 }

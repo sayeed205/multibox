@@ -3,6 +3,10 @@ package com.hitarashi.multibox.shared
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.hitarashi.multibox.core.clients.MediaCreditsClient
 import com.hitarashi.multibox.core.clients.MediaMetadataClient
 import com.hitarashi.multibox.core.clients.ReadingMetadataClient
@@ -66,9 +70,18 @@ import com.hitarashi.multibox.data.backup.module.BackupModuleHandler
 import com.hitarashi.multibox.data.backup.restore.RestoreExecutor
 import com.hitarashi.multibox.data.backup.restore.RestorePlanner
 import com.hitarashi.multibox.data.backup.validation.ValidationPipeline
+import com.hitarashi.multibox.data.database.AlbumEntity
+import com.hitarashi.multibox.data.database.ArtistEntity
+import com.hitarashi.multibox.data.database.MediaEpisodeEntity
+import com.hitarashi.multibox.data.database.MediaTitleEntity
 import com.hitarashi.multibox.data.database.MultiboxDatabase
+import com.hitarashi.multibox.data.database.SongEntity
 import com.hitarashi.multibox.data.database.createInMemoryMultiboxDatabase
+import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.MixPreferences
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.stats.StatsTimeRange
+import com.hitarashi.multibox.shared.ui.util.mapRecentlyAddedSongs
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.listenbrainz.ScrobbleManager
 import com.hitarashi.multibox.data.musicbrainz.MusicBrainzRepository
@@ -93,10 +106,24 @@ import com.hitarashi.multibox.shared.di.SharedPlatformPaths
 import com.hitarashi.multibox.shared.di.sharedFoundationModules
 import java.io.File
 import java.nio.file.Files
+import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import okio.Path.Companion.toPath
 import org.koin.core.parameter.parametersOf
 import org.koin.core.qualifier.named
@@ -105,12 +132,14 @@ import org.koin.dsl.module
 
 class SharedPlaybackKoinTest {
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun allExtractedFeatureModulesResolveThroughSharedKoin() = runTest {
+    fun allExtractedFeatureModulesResolveThroughSharedKoin() = runBlocking {
         val tempRoot = Files.createTempDirectory("multibox-shared-phase5-").toFile()
         val filesDir = File(tempRoot, "files").apply { mkdirs() }
         val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
         val prefsFile = File(tempRoot, "test_prefs.preferences_pb")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
 
         val testDbModule = module {
             single<MultiboxDatabase> { createInMemoryMultiboxDatabase() }
@@ -148,8 +177,21 @@ class SharedPlaybackKoinTest {
                 )
             )
         }
+        val viewModelStore = ViewModelStore()
+        var vmCounter = 0
         try {
             val koin = app.koin
+            fun <T : ViewModel> managedVm(clazz: KClass<T>, vararg args: Any?): T {
+                val key = "all_${clazz.qualifiedName}_${vmCounter++}"
+                val provider = ViewModelProvider.create(
+                    viewModelStore,
+                    object : ViewModelProvider.Factory {
+                        override fun <V : ViewModel> create(modelClass: KClass<V>, extras: CreationExtras): V =
+                            koin.get(clazz = modelClass, parameters = { parametersOf(*args) })
+                    }
+                )
+                return provider[key, clazz]
+            }
 
             // Clients
             assertNotNull(koin.get<MediaMetadataClient>())
@@ -195,50 +237,50 @@ class SharedPlaybackKoinTest {
             assertNotNull(koin.get<VideoPlayerEngine>())
 
             // Shared ViewModels
-            assertNotNull(koin.get<AccountOverviewViewModel>())
-            assertNotNull(koin.get<AccountsViewModel>())
-            assertNotNull(koin.get<TelegramBackfillViewModel>())
-            assertNotNull(koin.get<TelegramCatalogViewModel>())
-            assertNotNull(koin.get<VideoHubViewModel>())
-            assertNotNull(koin.get<VideoDetailViewModel> { parametersOf("movie:1") })
-            assertNotNull(koin.get<PersonDetailViewModel> { parametersOf("person:1") })
-            assertNotNull(koin.get<ReadingsHubViewModel>())
-            assertNotNull(koin.get<ReadingDetailViewModel> { parametersOf("reading:1") })
-            assertNotNull(koin.get<ReadingReaderViewModel> { parametersOf("reading:1", "ch:1") })
-            assertNotNull(koin.get<HomeDiscoveryViewModel>())
-            assertNotNull(koin.get<AudioBookmarksViewModel>())
-            assertNotNull(koin.get<TransitionViewModel> { parametersOf("playlist:1") })
+            assertNotNull(managedVm(AccountOverviewViewModel::class))
+            assertNotNull(managedVm(AccountsViewModel::class))
+            assertNotNull(managedVm(TelegramBackfillViewModel::class))
+            assertNotNull(managedVm(TelegramCatalogViewModel::class))
+            assertNotNull(managedVm(VideoHubViewModel::class))
+            assertNotNull(managedVm(VideoDetailViewModel::class, "movie:1"))
+            assertNotNull(managedVm(PersonDetailViewModel::class, "person:1"))
+            assertNotNull(managedVm(ReadingsHubViewModel::class))
+            assertNotNull(managedVm(ReadingDetailViewModel::class, "reading:1"))
+            assertNotNull(managedVm(ReadingReaderViewModel::class, "reading:1", "ch:1"))
+            assertNotNull(managedVm(HomeDiscoveryViewModel::class))
+            assertNotNull(managedVm(AudioBookmarksViewModel::class))
+            assertNotNull(managedVm(TransitionViewModel::class, "playlist:1"))
             assertNotNull(koin.get<LibraryTabsStateHolder>())
-            assertNotNull(koin.get<UpdatesViewModel>())
-            assertNotNull(koin.get<DuplicateSongsViewModel>())
-            assertNotNull(koin.get<ArtistSettingsViewModel>())
-            assertNotNull(koin.get<MainViewModel>())
-            assertNotNull(koin.get<GenreDetailViewModel> { parametersOf("indie_rock") })
-            assertNotNull(koin.get<StatsViewModel>())
-            assertNotNull(koin.get<RecapEntryViewModel>())
-            assertNotNull(koin.get<RecapViewModel> { parametersOf(2026) })
+            assertNotNull(managedVm(UpdatesViewModel::class))
+            assertNotNull(managedVm(DuplicateSongsViewModel::class))
+            assertNotNull(managedVm(ArtistSettingsViewModel::class))
+            assertNotNull(managedVm(MainViewModel::class))
+            assertNotNull(managedVm(GenreDetailViewModel::class, "indie_rock"))
+            assertNotNull(managedVm(StatsViewModel::class))
+            assertNotNull(managedVm(RecapEntryViewModel::class))
+            assertNotNull(managedVm(RecapViewModel::class, 2026))
             assertNotNull(koin.get<SearchStateHolder>())
             assertNotNull(koin.get<DailyMixStateHolder>())
             assertNotNull(koin.get<SmartMixStateHolder>())
-            assertNotNull(koin.get<SmartMixViewModel>())
-            assertNotNull(koin.get<AlbumDetailViewModel> { parametersOf("1") })
-            assertNotNull(koin.get<ArtistDetailViewModel> { parametersOf("1") })
-            assertNotNull(koin.get<EqualizerViewModel>())
+            assertNotNull(managedVm(SmartMixViewModel::class))
+            assertNotNull(managedVm(AlbumDetailViewModel::class, "1"))
+            assertNotNull(managedVm(ArtistDetailViewModel::class, "1"))
+            assertNotNull(managedVm(EqualizerViewModel::class))
             assertNotNull(koin.get<QueueStateHolder>())
             assertNotNull(koin.get<PlaylistSelectionStateHolder>())
             assertNotNull(koin.get<MultiSelectionStateHolder>())
             assertNotNull(koin.get<LibraryStateHolder>())
-            assertNotNull(koin.get<LibraryViewModel>())
+            assertNotNull(managedVm(LibraryViewModel::class))
             assertNotNull(koin.get<LyricsStateHolder>())
             assertNotNull(koin.get<ListeningStatsTracker>())
             assertNotNull(koin.get<PlaylistDismissUndoStateHolder>())
-            assertNotNull(koin.get<AudioOutputViewModel>())
-            assertNotNull(koin.get<SetupViewModel>())
-            assertNotNull(koin.get<SettingsViewModel>())
-            assertNotNull(koin.get<PlaylistViewModel>())
-            assertNotNull(koin.get<VideoPlayerViewModel> { parametersOf("movie:1", "ep:1") })
-            assertNotNull(koin.get<MashupViewModel>())
-            assertNotNull(koin.get<SharedPlayerViewModel>())
+            assertNotNull(managedVm(AudioOutputViewModel::class))
+            assertNotNull(managedVm(SetupViewModel::class))
+            assertNotNull(managedVm(SettingsViewModel::class))
+            assertNotNull(managedVm(PlaylistViewModel::class))
+            assertNotNull(managedVm(VideoPlayerViewModel::class, "movie:1", "ep:1"))
+            assertNotNull(managedVm(MashupViewModel::class))
+            assertNotNull(managedVm(SharedPlayerViewModel::class))
 
             // Backup & Bookmarks
             assertNotNull(koin.get<AudioBookmarkRepository>())
@@ -251,9 +293,259 @@ class SharedPlaybackKoinTest {
             assertNotNull(koin.get<RestorePlanner>())
             assertNotNull(koin.get<RestoreExecutor>())
         } finally {
+            viewModelStore.clear()
             app.koin.get<MultiboxDatabase>().close()
             app.close()
+            Dispatchers.resetMain()
             tempRoot.deleteRecursively()
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun videoAndReaderViewModelsBindPositionalKoinParametersAccurately() = runBlocking {
+        val tempRoot = Files.createTempDirectory("multibox-koin-params-").toFile()
+        val filesDir = File(tempRoot, "files").apply { mkdirs() }
+        val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val app = koinApplication {
+            modules(
+                sharedFoundationModules(
+                    databaseModule = module { single<MultiboxDatabase> { createInMemoryMultiboxDatabase() } },
+                    preferencesModule = module {
+                        single<DataStore<Preferences>> {
+                            PreferenceDataStoreFactory.createWithPath(
+                                produceFile = { File(tempRoot, "prefs.preferences_pb").absolutePath.toPath() }
+                            )
+                        }
+                        single {
+                            MixPreferences(
+                                dataStore = PreferenceDataStoreFactory.createWithPath(
+                                    produceFile = { File(tempRoot, "mix.preferences_pb").absolutePath.toPath() }
+                                )
+                            )
+                        }
+                    },
+                    featureModule = module {
+                        single { SharedPlatformPaths(filesDir.absolutePath, cacheDir.absolutePath) }
+                        single { SharedNetworkStatus { false } }
+                    }
+                )
+            )
+        }
+        val viewModelStore = ViewModelStore()
+        var vmCounter = 0
+        try {
+            val koin = app.koin
+            fun <T : ViewModel> managedVm(clazz: KClass<T>, vararg args: Any?): T {
+                val key = "params_${clazz.qualifiedName}_${vmCounter++}"
+                val provider = ViewModelProvider.create(
+                    viewModelStore,
+                    object : ViewModelProvider.Factory {
+                        override fun <V : ViewModel> create(modelClass: KClass<V>, extras: CreationExtras): V =
+                            koin.get(clazz = modelClass, parameters = { parametersOf(*args) })
+                    }
+                )
+                return provider[key, clazz]
+            }
+            val dao = koin.get<MultiboxDatabase>().mediaCatalogDao()
+            dao.upsertTitles(
+                listOf(
+                    MediaTitleEntity(
+                        titleKey = "show:wb",
+                        mediaType = "anime",
+                        title = "Wind Breaker",
+                        metadataFetchedAt = 1_000L
+                    )
+                )
+            )
+            dao.upsertEpisodes(
+                listOf(
+                    MediaEpisodeEntity("show:wb|s1e1", "show:wb", seasonNumber = 1, episodeNumber = 1, episodeTitle = "Ep 1"),
+                    MediaEpisodeEntity("show:wb|s1e2", "show:wb", seasonNumber = 1, episodeNumber = 2, episodeTitle = "Ep 2"),
+                    MediaEpisodeEntity("show:wb|s2e1", "show:wb", seasonNumber = 2, episodeNumber = 1, episodeTitle = "S2 Ep 1"),
+                    MediaEpisodeEntity("show:wb|s2e2", "show:wb", seasonNumber = 2, episodeNumber = 2, episodeTitle = "S2 Ep 2")
+                )
+            )
+
+            // VideoEpisodeDetailScreen parameters: (titleKey, null, episodeKey, null)
+            val epVm = managedVm(VideoDetailViewModel::class, "show:wb", null, "show:wb|s2e2", null)
+            val epState = withTimeout(10_000L) { epVm.uiState.first { it.primaryEpisode != null } }
+            assertEquals(2, epState.selectedSeason)
+            assertEquals("show:wb|s2e2", epState.primaryEpisode?.episode?.episodeKey)
+
+            // VideoSeasonDetailScreen parameters for Season 2: (titleKey, 2, null, null)
+            val seasonVm = managedVm(VideoDetailViewModel::class, "show:wb", 2, null, null)
+            val seasonState = withTimeout(10_000L) { seasonVm.uiState.first { it.primaryEpisode != null } }
+            assertEquals(2, seasonState.selectedSeason)
+            assertEquals("show:wb|s2e1", seasonState.primaryEpisode?.episode?.episodeKey)
+
+            // Unavailable episode key must never fall back to S1E1 / nextUp.
+            val missingVm = managedVm(VideoDetailViewModel::class, "show:wb", null, "missing_s2_e3", null)
+            val missingState = withTimeout(10_000L) { missingVm.uiState.first { it.missingEpisode != null } }
+            assertEquals(2, missingState.missingEpisode?.seasonNumber)
+            assertEquals(3, missingState.missingEpisode?.episodeNumber)
+            assertNull(missingState.primaryEpisode)
+
+            // PersonDetailViewModel, VideoPlayerViewModel, ReadingReaderViewModel
+            val personVm = managedVm(PersonDetailViewModel::class, "tmdb:99", "Haruka Sakura", "https://img/p.jpg")
+            assertEquals("Haruka Sakura", personVm.uiState.value.displayName)
+            assertEquals("https://img/p.jpg", personVm.uiState.value.previewHeadshotUrl)
+
+            val playerVm = managedVm(VideoPlayerViewModel::class, "show:wb", "show:wb|s2e2")
+            assertEquals("show:wb|s2e2", playerVm.uiState.value.episodeKey)
+
+            assertNotNull(managedVm(ReadingReaderViewModel::class, "manga:wb", "ch:2:5"))
+        } finally {
+            viewModelStore.clear()
+            app.koin.get<MultiboxDatabase>().close()
+            app.close()
+            Dispatchers.resetMain()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun dailyMixStateHolderRestoresSameDayPersistedMixOnColdStart() = runBlocking {
+        val tempRoot = Files.createTempDirectory("multibox-dailymix-").toFile()
+        val filesDir = File(tempRoot, "files").apply { mkdirs() }
+        val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val app = koinApplication {
+            modules(
+                sharedFoundationModules(
+                    databaseModule = module { single<MultiboxDatabase> { createInMemoryMultiboxDatabase() } },
+                    preferencesModule = module {
+                        single<DataStore<Preferences>> {
+                            PreferenceDataStoreFactory.createWithPath(
+                                produceFile = { File(tempRoot, "prefs.preferences_pb").absolutePath.toPath() }
+                            )
+                        }
+                        single {
+                            MixPreferences(
+                                dataStore = PreferenceDataStoreFactory.createWithPath(
+                                    produceFile = { File(tempRoot, "mix.preferences_pb").absolutePath.toPath() }
+                                )
+                            )
+                        }
+                    },
+                    featureModule = module {
+                        single { SharedPlatformPaths(filesDir.absolutePath, cacheDir.absolutePath) }
+                        single { SharedNetworkStatus { false } }
+                    }
+                )
+            )
+        }
+        try {
+            val koin = app.koin
+            val db = koin.get<MultiboxDatabase>()
+            val musicDao = db.musicDao()
+            musicDao.insertArtists(listOf(ArtistEntity(id = 10L, name = "A.R. Rahman", trackCount = 2)))
+            musicDao.insertAlbums(
+                listOf(
+                    AlbumEntity(
+                        id = 20L,
+                        title = "Rockstar",
+                        artistName = "A.R. Rahman",
+                        artistId = 10L,
+                        albumArtUriString = null,
+                        songCount = 2,
+                        dateAdded = 1_700_000_000_000L,
+                        year = 2011
+                    )
+                )
+            )
+            musicDao.insertSongs(
+                listOf(
+                    SongEntity(
+                        id = 101L,
+                        title = "Kun Faya Kun",
+                        artistName = "A.R. Rahman",
+                        artistId = 10L,
+                        albumName = "Rockstar",
+                        albumId = 20L,
+                        contentUriString = "tg://1/101",
+                        albumArtUriString = null,
+                        duration = 470_000L,
+                        genre = "Sufi",
+                        filePath = "",
+                        parentDirectoryPath = ""
+                    ),
+                    SongEntity(
+                        id = 102L,
+                        title = "Nadaan Parindey",
+                        artistName = "A.R. Rahman",
+                        artistId = 10L,
+                        albumName = "Rockstar",
+                        albumId = 20L,
+                        contentUriString = "tg://1/102",
+                        albumArtUriString = null,
+                        duration = 385_000L,
+                        genre = "Rock",
+                        filePath = "",
+                        parentDirectoryPath = ""
+                    )
+                )
+            )
+
+            val prefs = koin.get<UserPreferencesRepository>()
+            val now = System.currentTimeMillis()
+            prefs.saveLastDailyMixUpdateTimestamp(now)
+            prefs.saveDailyMixSongIds(listOf("102", "101"))
+
+            val holderScope = CoroutineScope(coroutineContext + Job())
+            val holder = koin.get<DailyMixStateHolder>()
+            holder.initialize(holderScope)
+            holder.checkAndUpdateIfNeeded(kotlinx.coroutines.flow.flowOf(emptySet()))
+
+            val restored = withTimeout(5_000L) { holder.dailyMixSongs.first { it.isNotEmpty() } }
+            assertEquals(listOf("102", "101"), restored.map { it.id })
+            holder.onCleared(holderScope)
+            holderScope.cancel()
+        } finally {
+            app.koin.get<MultiboxDatabase>().close()
+            app.close()
+            Dispatchers.resetMain()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mapRecentlyAddedSongsNormalizesTimestampsSortsDescAndFiltersRange() {
+        val nowMillis = 1_734_177_600_000L // 2024-12-14T12:00:00Z
+        val todaySeconds = (nowMillis - 60_000L) / 1_000L
+        val weekMillis = nowMillis - 2 * 86_400_000L
+        val oldMillis = nowMillis - 400L * 86_400_000L
+
+        fun song(id: String, added: Long) = Song(
+            id = id,
+            title = "Song $id",
+            artist = "Artist",
+            artistId = 1L,
+            album = "Album",
+            albumId = 1L,
+            path = "",
+            contentUriString = "tg://1/$id",
+            albumArtUriString = null,
+            duration = 120_000L,
+            genre = null,
+            lyrics = null,
+            trackNumber = 1,
+            year = 2024,
+            dateAdded = added,
+            mimeType = "audio/mp4",
+            bitrate = 256_000,
+            sampleRate = 44_100
+        )
+
+        val songs = listOf(song("old", oldMillis), song("today", todaySeconds), song("week", weekMillis))
+
+        val allItems = mapRecentlyAddedSongs(songs, range = StatsTimeRange.ALL, nowMillis = nowMillis)
+        assertEquals(listOf("today", "week", "old"), allItems.map { it.song.id })
+        assertTrue(allItems.first().timestampMillis >= nowMillis - 3_600_000L)
+
+        val dayItems = mapRecentlyAddedSongs(songs, range = StatsTimeRange.DAY, nowMillis = nowMillis)
+        assertEquals(listOf("today"), dayItems.map { it.song.id })
     }
 }

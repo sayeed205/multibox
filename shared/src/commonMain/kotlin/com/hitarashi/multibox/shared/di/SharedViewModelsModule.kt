@@ -39,10 +39,6 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.SearchStateHolder
 import com.hitarashi.multibox.shared.presentation.viewmodel.SettingsViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SetupViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.ui.screens.music.AppleChartsViewModel
-import com.hitarashi.multibox.shared.ui.screens.music.AppleCuratorDetailViewModel
-import com.hitarashi.multibox.shared.ui.screens.music.ApplePlaylistDetailViewModel
-import com.hitarashi.multibox.shared.ui.screens.music.AppleStationDetailViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SmartMixStateHolder
 import com.hitarashi.multibox.shared.presentation.viewmodel.SmartMixViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.StatsViewModel
@@ -56,7 +52,11 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.VideoPlayerViewModel
 import kotlinx.coroutines.flow.flowOf
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.parameter.ParametersHolder
 import org.koin.dsl.module
+
+private inline fun <reified T> ParametersHolder.argOrNull(index: Int): T? =
+    values.getOrNull(index) as? T
 
 val sharedViewModelsModule: Module = module {
     viewModel {
@@ -114,10 +114,10 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val titleKey: String = params.get()
-        val fixedSeasonNumber: Int? = params.getOrNull()
-        val fixedEpisodeKey: String? = params.getOrNull()
-        val initialHighlightEpisodeKey: String? = params.getOrNull()
+        val titleKey: String = params.argOrNull(0) ?: ""
+        val fixedSeasonNumber: Int? = params.argOrNull(1)
+        val fixedEpisodeKey: String? = params.argOrNull(2)
+        val initialHighlightEpisodeKey: String? = params.argOrNull(3)
         VideoDetailViewModel(
             titleKey = titleKey,
             fixedSeasonNumber = fixedSeasonNumber,
@@ -131,9 +131,9 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val personKey: String = params.get()
-        val fallbackName: String = params.getOrNull() ?: "Person"
-        val fallbackHeadshotUrl: String? = params.getOrNull()
+        val personKey: String = params.argOrNull(0) ?: ""
+        val fallbackName: String = params.argOrNull(1) ?: "Person"
+        val fallbackHeadshotUrl: String? = params.argOrNull(2)
         PersonDetailViewModel(
             personKey = personKey,
             fallbackName = fallbackName,
@@ -155,7 +155,7 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val seriesKey: String = params.get()
+        val seriesKey: String = params.argOrNull(0) ?: ""
         ReadingDetailViewModel(
             seriesKey = seriesKey,
             readingsRepository = get()
@@ -163,8 +163,8 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val seriesKey: String = params.get()
-        val chapterKey: String = params.get()
+        val seriesKey: String = params.argOrNull(0) ?: ""
+        val chapterKey: String = params.argOrNull(1) ?: ""
         ReadingReaderViewModel(
             seriesKey = seriesKey,
             initialChapterKey = chapterKey,
@@ -175,7 +175,6 @@ val sharedViewModelsModule: Module = module {
 
     viewModel {
         HomeDiscoveryViewModel(
-            appleCatalogRepository = get(),
             musicRepository = get(),
             userPreferencesRepository = get(),
             librarySyncGateway = get()
@@ -190,7 +189,7 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val playlistId: String? = params.getOrNull()
+        val playlistId: String? = params.argOrNull(0)
         TransitionViewModel(
             transitionRepository = get(),
             playlistId = playlistId
@@ -229,7 +228,7 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val rawGenreId: String? = params.getOrNull()
+        val rawGenreId: String? = params.argOrNull(0)
         GenreDetailViewModel(
             musicRepository = get(),
             rawGenreId = rawGenreId,
@@ -255,7 +254,7 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val year: Int = params.getOrNull() ?: RecapViewModel.currentYear()
+        val year: Int = params.argOrNull(0) ?: RecapViewModel.currentYear()
         RecapViewModel(
             year = year,
             playbackStatsRepository = get(),
@@ -301,8 +300,8 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val albumId: String? = params.getOrNull()
-        val highlightTrackId: String? = params.getOrNull()
+        val albumId: String? = params.argOrNull(0)
+        val highlightTrackId: String? = params.argOrNull(1)
         AlbumDetailViewModel(
             musicRepository = get(),
             appleCatalogRepository = get(),
@@ -313,7 +312,7 @@ val sharedViewModelsModule: Module = module {
     }
 
     viewModel { params ->
-        val artistId: String? = params.getOrNull()
+        val artistId: String? = params.argOrNull(0)
         ArtistDetailViewModel(
             musicRepository = get(),
             artistImageRepository = get(),
@@ -430,7 +429,9 @@ val sharedViewModelsModule: Module = module {
         )
     }
 
-    viewModel { (titleKey: String, episodeKey: String) ->
+    viewModel { params ->
+        val titleKey: String = params.argOrNull(0) ?: ""
+        val episodeKey: String = params.argOrNull(1) ?: ""
         VideoPlayerViewModel(
             titleKeyRaw = titleKey,
             episodeKeyRaw = episodeKey,
@@ -470,41 +471,6 @@ val sharedViewModelsModule: Module = module {
             appleCatalogRepository = get(),
             colorSchemeProvider = get(),
             usbDacGateway = get()
-        )
-    }
-
-    viewModel { (playlistId: String, storefront: String?) ->
-        ApplePlaylistDetailViewModel(
-            appleCatalogRepository = get(),
-            musicRepository = get(),
-            telegramDownloadManager = get(),
-            playlistIdRaw = playlistId,
-            storefrontRaw = storefront
-        )
-    }
-
-    viewModel { (curatorId: String, storefront: String?) ->
-        AppleCuratorDetailViewModel(
-            appleCatalogRepository = get(),
-            curatorIdRaw = curatorId,
-            storefrontRaw = storefront
-        )
-    }
-
-    viewModel { (genreId: String?, classical: Boolean, storefront: String?) ->
-        AppleChartsViewModel(
-            appleCatalogRepository = get(),
-            genreIdRaw = genreId,
-            classical = classical,
-            storefrontRaw = storefront
-        )
-    }
-
-    viewModel { (stationId: String, storefront: String?) ->
-        AppleStationDetailViewModel(
-            appleCatalogRepository = get(),
-            stationIdRaw = stationId,
-            storefrontRaw = storefront
         )
     }
 }

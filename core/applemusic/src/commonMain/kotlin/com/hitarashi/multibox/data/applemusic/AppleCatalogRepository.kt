@@ -110,15 +110,6 @@ data class ApplePlaylistImportResult(
     val totalCount: Int
 )
 
-data class AppleHomeDiscoveryBundle(
-    val storefront: String,
-    val charts: AppleMusicChartsResult,
-    val classicalCharts: AppleMusicChartsResult,
-    val genres: List<AppleMusicGenre>,
-    val ownedTrackToSongId: Map<String, Long>,
-    val ownedAlbumIds: Set<String>
-)
-
 class AppleCatalogRepository internal constructor(
     private val telegramChannelFeedGateway: TelegramChannelFeedGateway,
     private val appleMusicScraper: AppleMusicCatalogClient,
@@ -166,11 +157,6 @@ class AppleCatalogRepository internal constructor(
     private val curatorDetailMemoryCache = BoundedLruCache<String, AppleMusicCuratorDetail>(DETAIL_MEMORY_CACHE_CAPACITY)
     private val inFlightRequestsMutex = Mutex()
     private val inFlightRequests = HashMap<String, CompletableDeferred<Any?>>()
-    private val homeDiscoveryMutex = Mutex()
-    @Volatile
-    private var homeDiscoveryCache: Pair<Long, AppleHomeDiscoveryBundle>? = null
-    @Volatile
-    private var genresCache: Pair<Long, List<AppleMusicGenre>>? = null
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> coalesceRequest(
@@ -393,68 +379,6 @@ class AppleCatalogRepository internal constructor(
     ): AppleMusicStationDetail? = withContext(platformIoDispatcher) {
         appleMusicScraper.fetchStationDetail(stationId, preferredStorefront)
     }
-
-    suspend fun getHomeAppleDiscovery(forceRefresh: Boolean = false): AppleHomeDiscoveryBundle? =
-        withContext(platformIoDispatcher) {
-            val baseBundle = homeDiscoveryMutex.withLock {
-                val nowMs = Clock.System.now().toEpochMilliseconds()
-                val cached = homeDiscoveryCache
-                if (!forceRefresh && cached != null && (nowMs - cached.first) < HOME_DISCOVERY_CACHE_MS) {
-                    cached.second
-                } else {
-                    val charts = runCatching { appleMusicScraper.fetchCharts(genreId = null, limit = 15) }
-                        .getOrNull()
-                        ?: return@withLock cached?.second
-                    val cachedGenres = genresCache?.takeIf { !forceRefresh && (nowMs - it.first) < GENRES_CACHE_MS }?.second
-                    val (classicalCharts, genres) = coroutineScope {
-                        val classicalDeferred = async {
-                            runCatching {
-                                appleMusicScraper.fetchCharts(
-                                    genreId = "5",
-                                    limit = 10,
-                                    preferredStorefront = charts.storefront
-                                )
-                            }.getOrDefault(AppleMusicChartsResult(storefront = charts.storefront, genreId = "5"))
-                        }
-                        val genresDeferred = async {
-                            cachedGenres ?: runCatching {
-                                appleMusicScraper.fetchGenres(charts.storefront)
-                            }.getOrDefault(emptyList()).also { loaded ->
-                                if (loaded.isNotEmpty()) genresCache = nowMs to loaded
-                            }
-                        }
-                        classicalDeferred.await() to genresDeferred.await()
-                    }
-                    AppleHomeDiscoveryBundle(
-                        storefront = charts.storefront,
-                        charts = charts,
-                        classicalCharts = classicalCharts,
-                        genres = genres,
-                        ownedTrackToSongId = emptyMap(),
-                        ownedAlbumIds = emptySet()
-                    ).also { fresh ->
-                        homeDiscoveryCache = nowMs to fresh
-                    }
-                }
-            } ?: return@withContext null
-
-            val matcher = buildOwnedLibraryMatcher()
-            val allChartsTracks = baseBundle.charts.songs + baseBundle.classicalCharts.songs
-            val ownedMap = LinkedHashMap<String, Long>()
-            allChartsTracks.forEach { t ->
-                matcher.matchTrack(t.trackId, t.isrc, t.title, t.artistName)?.let { ownedMap[t.trackId] = it }
-            }
-            val ownedAlbumIds = runCatching {
-                appleCatalogDao.getCachedTracksWithVariants()
-                    .filter { it.variants.isNotEmpty() }
-                    .mapNotNullTo(HashSet()) { it.track.albumCatalogId }
-            }.getOrDefault(emptySet())
-
-            baseBundle.copy(
-                ownedTrackToSongId = ownedMap,
-                ownedAlbumIds = ownedAlbumIds
-            )
-        }
 
     suspend fun matchAppleTracksToOwnedSongIds(
         tracks: Collection<AppleMusicTrackMetadata>
@@ -1809,8 +1733,6 @@ class AppleCatalogRepository internal constructor(
         const val APPLE_ROUTE_PREFIX = "apple:"
         const val APPLE_PLAYLIST_LOCAL_PREFIX = "apple_pl:"
         const val APPLE_PLAYLIST_SOURCE = "APPLE_MUSIC"
-        private const val HOME_DISCOVERY_CACHE_MS = 30L * 60L * 1000L
-        private const val GENRES_CACHE_MS = 24L * 60L * 60L * 1000L
         private const val DETAIL_MEMORY_CACHE_CAPACITY = 64
         private const val METADATA_FLUSH_BATCH_SIZE = 50
         private const val INITIAL_BACKGROUND_ENRICH_CAP = 350

@@ -27,6 +27,7 @@ sealed interface MultiboxNavKey : NavKey {
     @Serializable data class PlaylistDetail(val playlistId: String) : MultiboxNavKey
     @Serializable data object DailyMix : MultiboxNavKey
     @Serializable data object RecentlyPlayed : MultiboxNavKey
+    @Serializable data object RecentlyAdded : MultiboxNavKey
     @Serializable data object Stats : MultiboxNavKey
     @Serializable data class Recap(val year: Int) : MultiboxNavKey
     @Serializable data class Duplicates(val highlightKey: String? = null) : MultiboxNavKey
@@ -36,14 +37,6 @@ sealed interface MultiboxNavKey : NavKey {
     @Serializable data class AudioBookmarkFolder(val songId: String) : MultiboxNavKey
 
     // Apple Music Cloud Catalog
-    @Serializable data class ApplePlaylistDetail(val playlistId: String, val storefront: String? = null) : MultiboxNavKey
-    @Serializable data class AppleCuratorDetail(val curatorId: String, val storefront: String? = null) : MultiboxNavKey
-    @Serializable data class AppleStationDetail(val stationId: String, val storefront: String? = null) : MultiboxNavKey
-    @Serializable data class AppleCharts(
-        val genreId: String? = null,
-        val classical: Boolean = false,
-        val storefront: String? = null
-    ) : MultiboxNavKey
     @Serializable data class AppleLinkFallback(val url: String, val reason: String) : MultiboxNavKey
 
     // Video / Movies / Shows / Anime
@@ -125,6 +118,7 @@ val MultiboxNavSavedStateConfig = SavedStateConfiguration {
             subclass(MultiboxNavKey.PlaylistDetail::class)
             subclass(MultiboxNavKey.DailyMix::class)
             subclass(MultiboxNavKey.RecentlyPlayed::class)
+            subclass(MultiboxNavKey.RecentlyAdded::class)
             subclass(MultiboxNavKey.Stats::class)
             subclass(MultiboxNavKey.Recap::class)
             subclass(MultiboxNavKey.Duplicates::class)
@@ -132,10 +126,6 @@ val MultiboxNavSavedStateConfig = SavedStateConfiguration {
             subclass(MultiboxNavKey.EditTransition::class)
             subclass(MultiboxNavKey.AudioBookmarks::class)
             subclass(MultiboxNavKey.AudioBookmarkFolder::class)
-            subclass(MultiboxNavKey.ApplePlaylistDetail::class)
-            subclass(MultiboxNavKey.AppleCuratorDetail::class)
-            subclass(MultiboxNavKey.AppleStationDetail::class)
-            subclass(MultiboxNavKey.AppleCharts::class)
             subclass(MultiboxNavKey.AppleLinkFallback::class)
             subclass(MultiboxNavKey.WatchHome::class)
             subclass(MultiboxNavKey.WatchSearch::class)

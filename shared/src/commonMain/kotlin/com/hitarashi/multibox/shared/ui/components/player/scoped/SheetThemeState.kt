@@ -48,31 +48,31 @@ internal fun resolvePlayerSheetTargetScheme(
 }
 
 @Composable
-internal fun rememberSheetThemeState(
+internal fun rememberResolvedAlbumTargetScheme(
     activePlayerSchemePair: ColorSchemePair?,
     isDarkTheme: Boolean,
     playerThemePreference: String,
-    currentSong: Song?,
+    currentSongId: String?,
+    currentSongArtUri: String?,
     themedAlbumArtUri: String?,
-    preparingSongId: String?,
     systemColorScheme: ColorScheme,
     isAmoledTheme: Boolean = false
-): SheetThemeState {
+): ColorScheme {
     val isAlbumArtTheme = playerThemePreference == ThemePreference.ALBUM_ART
-    val hasAlbumArt = !currentSong?.albumArtUriString.isNullOrBlank()
+    val hasAlbumArt = !currentSongArtUri.isNullOrBlank()
 
     val activePlayerScheme = remember(activePlayerSchemePair, isDarkTheme) {
         activePlayerSchemePair?.let { if (isDarkTheme) it.dark else it.light }
     }
     val currentSongActiveScheme = remember(
         activePlayerScheme,
-        currentSong?.albumArtUriString,
+        currentSongArtUri,
         themedAlbumArtUri
     ) {
         if (
             activePlayerScheme != null &&
             hasAlbumArt &&
-            currentSong?.albumArtUriString == themedAlbumArtUri
+            currentSongArtUri == themedAlbumArtUri
         ) {
             activePlayerScheme
         } else {
@@ -82,25 +82,20 @@ internal fun rememberSheetThemeState(
 
     var lastAlbumScheme by remember { mutableStateOf<ColorScheme?>(null) }
     var lastAlbumSchemeSongId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentSong?.id) {
-        if (currentSong?.id != lastAlbumSchemeSongId) {
-            lastAlbumSchemeSongId = currentSong?.id
+    LaunchedEffect(currentSongId) {
+        if (currentSongId != lastAlbumSchemeSongId) {
+            lastAlbumSchemeSongId = currentSongId
         }
     }
-    LaunchedEffect(currentSongActiveScheme, currentSong?.id) {
-        val currentSongId = currentSong?.id
+    LaunchedEffect(currentSongActiveScheme, currentSongId) {
         if (currentSongId != null && currentSongActiveScheme != null) {
             lastAlbumScheme = currentSongActiveScheme
             lastAlbumSchemeSongId = currentSongId
         }
     }
 
-    val isPreparingPlayback = remember(preparingSongId, currentSong?.id) {
-        preparingSongId != null && preparingSongId == currentSong?.id
-    }
-
     val lastAlbumSchemeSnapshot = lastAlbumScheme
-    val rawAlbumColorScheme = remember(
+    return remember(
         isAlbumArtTheme,
         hasAlbumArt,
         currentSongActiveScheme,
@@ -117,6 +112,58 @@ internal fun rememberSheetThemeState(
             isAmoledTheme = isAmoledTheme
         )
     }
+}
+
+@Composable
+internal fun rememberDockedPlayerNavBarColorScheme(
+    isMiniPlayerVisible: Boolean,
+    activePlayerSchemePair: ColorSchemePair?,
+    isDarkTheme: Boolean,
+    playerThemePreference: String,
+    currentSongId: String?,
+    currentSongArtUri: String?,
+    themedAlbumArtUri: String?,
+    systemColorScheme: ColorScheme,
+    isAmoledTheme: Boolean = false
+): ColorScheme {
+    val activeArtworkTarget = rememberResolvedAlbumTargetScheme(
+        activePlayerSchemePair = activePlayerSchemePair,
+        isDarkTheme = isDarkTheme,
+        playerThemePreference = playerThemePreference,
+        currentSongId = currentSongId,
+        currentSongArtUri = currentSongArtUri,
+        themedAlbumArtUri = themedAlbumArtUri,
+        systemColorScheme = systemColorScheme,
+        isAmoledTheme = isAmoledTheme
+    )
+    val targetScheme = if (isMiniPlayerVisible) activeArtworkTarget else systemColorScheme
+    return rememberBatchAnimatedColorScheme(targetScheme)
+}
+
+@Composable
+internal fun rememberSheetThemeState(
+    activePlayerSchemePair: ColorSchemePair?,
+    isDarkTheme: Boolean,
+    playerThemePreference: String,
+    currentSong: Song?,
+    themedAlbumArtUri: String?,
+    preparingSongId: String?,
+    systemColorScheme: ColorScheme,
+    isAmoledTheme: Boolean = false
+): SheetThemeState {
+    val isPreparingPlayback = remember(preparingSongId, currentSong?.id) {
+        preparingSongId != null && preparingSongId == currentSong?.id
+    }
+    val rawAlbumColorScheme = rememberResolvedAlbumTargetScheme(
+        activePlayerSchemePair = activePlayerSchemePair,
+        isDarkTheme = isDarkTheme,
+        playerThemePreference = playerThemePreference,
+        currentSongId = currentSong?.id,
+        currentSongArtUri = currentSong?.albumArtUriString,
+        themedAlbumArtUri = themedAlbumArtUri,
+        systemColorScheme = systemColorScheme,
+        isAmoledTheme = isAmoledTheme
+    )
 
     val albumColorScheme = rememberBatchAnimatedColorScheme(rawAlbumColorScheme)
     val miniPlayerScheme = rememberBatchAnimatedColorScheme(rawAlbumColorScheme)
@@ -148,7 +195,7 @@ internal fun rememberSheetThemeState(
 }
 
 @Composable
-private fun rememberBatchAnimatedColorScheme(target: ColorScheme): ColorScheme {
+internal fun rememberBatchAnimatedColorScheme(target: ColorScheme): ColorScheme {
     val progress = remember { Animatable(1f) }
     var fromScheme by remember { mutableStateOf(target) }
     var toScheme by remember { mutableStateOf(target) }

@@ -130,8 +130,6 @@ private fun PlayerInternalNavigationItemsRow(
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val scope = rememberCoroutineScope()
-        var lastSearchTapMark by remember { mutableStateOf<TimeSource.Monotonic.ValueTimeMark?>(null) }
         destinations.forEach { item ->
             val isSelected = selectedDestinationId != null && selectedDestinationId == item.id
             val selectedColor = MaterialTheme.colorScheme.primary
@@ -164,43 +162,21 @@ private fun PlayerInternalNavigationItemsRow(
                     { Text(label) }
                 }
             }
-            val onClickLambda: () -> Unit = remember(item.id, searchDestinationId, scope) {
+            val onClickLambda: () -> Unit = remember(item.id, searchDestinationId) {
                 click@{
-                    if (!latestNavigationEnabled) {
-                        lastSearchTapMark = null
-                        return@click
-                    }
+                    if (!latestNavigationEnabled) return@click
 
                     val itemId = item.id
                     val isSearchTab = itemId == searchDestinationId
                     val isAlreadySelected = latestSelectedId == itemId
 
                     if (isSearchTab) {
-                        val now = TimeSource.Monotonic.markNow()
-                        val prev = lastSearchTapMark
-                        val isDoubleTap = prev != null && prev.elapsedNow().inWholeMilliseconds <= 350L
-                        lastSearchTapMark = now
-
                         if (!isAlreadySelected) {
                             latestOnSelectDestination(itemId)
                         }
-
-                        if (isDoubleTap) {
-                            lastSearchTapMark = null
-                            if (isAlreadySelected) {
-                                latestOnSearchIconDoubleTap()
-                            } else {
-                                scope.launch {
-                                    delay(160L)
-                                    latestOnSearchIconDoubleTap()
-                                }
-                            }
-                        }
+                        latestOnSearchIconDoubleTap()
                     } else if (!isAlreadySelected) {
-                        lastSearchTapMark = null
                         latestOnSelectDestination(itemId)
-                    } else {
-                        lastSearchTapMark = null
                     }
                 }
             }
