@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
-import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
@@ -15,6 +14,7 @@ import com.hitarashi.multibox.di.DispatcherProvider
 import com.hitarashi.multibox.presentation.recap.RecapSlide
 import com.hitarashi.multibox.presentation.recap.RecapUiModel
 import com.hitarashi.multibox.presentation.recap.RecapUiState
+import com.hitarashi.multibox.shared.presentation.viewmodel.RecapViewModel
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinTimeZone
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 
@@ -45,10 +46,8 @@ class RecapViewModelTest {
 
     /** Builds recaps with the real aggregation code; the "recorded" plays live in [events]. */
     private val recapBuilder = PlaybackStatsRepository(
-        mockk(relaxed = true) {
-            every { filesDir } returns createTempDirectory("recap-view-model-test-").toFile()
-            every { getString(R.string.presentation_batch_g_stats_week_label, *anyVararg()) } returns "Week"
-        }
+        statsRootDir = createTempDirectory("recap-view-model-test-").toFile().absolutePath,
+        weekLabelFormatter = { "Week" }
     )
 
     @Volatile
@@ -61,7 +60,7 @@ class RecapViewModelTest {
                 songs = secondArg(),
                 nowMillis = millis(now),
                 allEvents = events,
-                zoneId = zone
+                timeZone = zone.toKotlinTimeZone()
             )
         }
     }
@@ -206,7 +205,7 @@ class RecapViewModelTest {
     }
 
     private fun createViewModel(year: Int) = RecapViewModel(
-        savedStateHandle = SavedStateHandle(mapOf(RecapViewModel.YEAR_ARG to year)),
+        year = year,
         playbackStatsRepository = playbackStatsRepository,
         musicRepository = musicRepository,
         artistImageRepository = artistImageRepository,

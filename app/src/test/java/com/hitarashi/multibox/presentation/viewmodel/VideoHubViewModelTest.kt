@@ -121,7 +121,8 @@ class VideoHubViewModelTest {
             telegramAuthGateway,
             traktCoordinator,
             externalTrackerCoordinator,
-            prefs
+            prefs,
+            mockk(relaxed = true)
         )
         val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
 

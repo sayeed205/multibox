@@ -2,7 +2,6 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
-import com.hitarashi.multibox.data.media.SongMetadataEditor
 import com.hitarashi.multibox.data.model.Lyrics
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.network.lyrics.LrcLibResponse
@@ -10,6 +9,7 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.LyricsSearchResult
 import com.hitarashi.multibox.data.repository.LyricsSearchStreamEvent
 import com.hitarashi.multibox.data.repository.MusicRepository
+import com.hitarashi.multibox.shared.presentation.viewmodel.withPersistedLyrics
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -53,11 +53,9 @@ class LyricsStateHolderTest {
     fun fetchLyricsForSong_usesStoredLyricsWithoutRemoteFetch() = runTest {
         val musicRepository = mockk<MusicRepository>(relaxed = true)
         val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxed = true)
-        val songMetadataEditor = mockk<SongMetadataEditor>(relaxed = true)
         val holder = LyricsStateHolder(
             musicRepository = musicRepository,
-            userPreferencesRepository = userPreferencesRepository,
-            songMetadataEditor = songMetadataEditor
+            userPreferencesRepository = userPreferencesRepository
         )
         val callback = RecordingLyricsLoadCallback()
         val state = MutableStateFlow(StablePlayerState())
@@ -93,11 +91,9 @@ class LyricsStateHolderTest {
     fun fetchLyricsForSong_forcePickResults_streamsCandidatesAndSavesSelected() = runTest {
         val musicRepository = mockk<MusicRepository>(relaxed = true)
         val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxed = true)
-        val songMetadataEditor = mockk<SongMetadataEditor>(relaxed = true)
         val holder = LyricsStateHolder(
             musicRepository = musicRepository,
-            userPreferencesRepository = userPreferencesRepository,
-            songMetadataEditor = songMetadataEditor
+            userPreferencesRepository = userPreferencesRepository
         )
         val callback = RecordingLyricsLoadCallback()
         val state = MutableStateFlow(StablePlayerState())
@@ -141,7 +137,6 @@ class LyricsStateHolderTest {
         }
 
         coVerify(exactly = 1) { musicRepository.savePickedLyrics(song, searchResult) }
-        io.mockk.verify { songMetadataEditor wasNot io.mockk.Called }
     }
 
     private fun testSong(albumArtUriString: String?): Song {

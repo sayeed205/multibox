@@ -18,7 +18,6 @@ import androidx.media3.datasource.cache.SimpleCache
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.service.player.TdlibAudioDataSource
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +34,6 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.TreeSet
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Bounded Media3 LRU stream cache & next-track pre-buffer coordinator for streamed Telegram audio.
@@ -44,7 +41,6 @@ import javax.inject.Singleton
  * stable `(chatId, messageId)` keys so cached audio survives TDLib session restarts.
  */
 @OptIn(UnstableApi::class)
-@Singleton
 class TelegramStreamCacheManager internal constructor(
     private val context: Context,
     private val telegramGateway: TelegramFileStreamGateway,
@@ -52,9 +48,8 @@ class TelegramStreamCacheManager internal constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val prebufferDelayMs: Long = PREBUFFER_DELAY_MS
 ) {
-    @Inject
     constructor(
-        @ApplicationContext context: Context,
+        context: Context,
         telegramGateway: TelegramFileStreamGateway,
         userPreferencesRepository: UserPreferencesRepository
     ) : this(

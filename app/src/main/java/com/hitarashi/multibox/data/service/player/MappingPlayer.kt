@@ -76,14 +76,32 @@ class MappingPlayer(
             .build()
     }
 
+    private var cachedSourceTimeline: Timeline? = null
+    private var cachedMappedTimeline: Timeline? = null
+
     override fun getCurrentTimeline(): Timeline {
         val timeline = super.getCurrentTimeline()
         if (timeline.isEmpty) return timeline
-        return object : Timeline() {
+        cachedSourceTimeline?.let { source ->
+            val mapped = cachedMappedTimeline
+            if (source === timeline && mapped != null) {
+                return mapped
+            }
+        }
+        val mapped = object : Timeline() {
+            private val cachedWindowItems = arrayOfNulls<MediaItem>(timeline.windowCount)
+
             override fun getWindowCount(): Int = timeline.windowCount
             override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window {
                 val w = timeline.getWindow(windowIndex, window, defaultPositionProjectionUs)
-                w.mediaItem = mapMediaItem(w.mediaItem) ?: MediaItem.EMPTY
+                val mappedItem = if (windowIndex in cachedWindowItems.indices) {
+                    cachedWindowItems[windowIndex] ?: (mapMediaItem(w.mediaItem) ?: MediaItem.EMPTY).also {
+                        cachedWindowItems[windowIndex] = it
+                    }
+                } else {
+                    mapMediaItem(w.mediaItem) ?: MediaItem.EMPTY
+                }
+                w.mediaItem = mappedItem
                 return w
             }
             override fun getPeriodCount(): Int = timeline.periodCount
@@ -93,5 +111,8 @@ class MappingPlayer(
             override fun getIndexOfPeriod(periodUid: Any): Int = timeline.getIndexOfPeriod(periodUid)
             override fun getUidOfPeriod(periodIndex: Int): Any = timeline.getUidOfPeriod(periodIndex)
         }
+        cachedSourceTimeline = timeline
+        cachedMappedTimeline = mapped
+        return mapped
     }
 }

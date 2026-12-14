@@ -6,19 +6,15 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.hitarashi.multibox.R
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import timber.log.Timber
 
-@HiltWorker
-class TelegramCatalogBackfillWorker @AssistedInject constructor(
-    @Assisted appContext: Context,
-    @Assisted workerParams: WorkerParameters,
+class TelegramCatalogBackfillWorker(
+    appContext: Context,
+    workerParams: WorkerParameters,
     private val backfillCoordinator: TelegramCatalogBackfillCoordinator
 ) : CoroutineWorker(appContext, workerParams) {
 

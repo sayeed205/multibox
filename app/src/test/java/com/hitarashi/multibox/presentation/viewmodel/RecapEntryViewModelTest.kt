@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import kotlinx.datetime.toKotlinTimeZone
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -192,16 +193,28 @@ class RecapEntryViewModelTest {
         assertThat(viewModel.homeCard.value).isEqualTo(RecapEntry(year = 2026, isSoFar = false))
     }
 
+    private class TestRecapEntryViewModel(
+        var clock: Clock,
+        playbackStatsRepository: PlaybackStatsRepository,
+        userPreferencesRepository: UserPreferencesRepository,
+        dispatchers: DispatcherProvider
+    ) : RecapEntryViewModel(playbackStatsRepository, userPreferencesRepository, dispatchers) {
+        init {
+            nowProvider = {
+                clock.instant().toEpochMilli() to clock.zone.toKotlinTimeZone()
+            }
+        }
+    }
+
     private fun createViewModel(today: LocalDate) =
         createViewModel(clock = Clock.fixed(today.atTime(12, 0).atZone(zone).toInstant(), zone))
 
-    private fun createViewModel(clock: Clock) = RecapEntryViewModel(
+    private fun createViewModel(clock: Clock) = TestRecapEntryViewModel(
+        clock = clock,
         playbackStatsRepository = playbackStatsRepository,
         userPreferencesRepository = userPreferencesRepository,
         dispatchers = dispatchers
-    ).apply {
-        this.clock = clock
-    }
+    )
 
     /** A clock that starts at [start] and runs with the test's virtual time. */
     private fun TestScope.virtualClock(start: LocalDateTime): Clock {

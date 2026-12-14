@@ -8,8 +8,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedDeque
-import javax.inject.Inject
-import javax.inject.Singleton
 
 enum class LogCategory(val tag: String) {
     AUDIO("INFO/AUDIO"),
@@ -25,8 +23,7 @@ data class PlayerLogEntry(
     val message: String
 )
 
-@Singleton
-class PlayerLogBuffer @Inject constructor() {
+class PlayerLogBuffer constructor() {
     private val maxEntries = 200
     private val buffer = ConcurrentLinkedDeque<PlayerLogEntry>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)

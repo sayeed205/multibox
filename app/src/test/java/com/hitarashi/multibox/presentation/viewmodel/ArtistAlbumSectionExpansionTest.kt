@@ -1,6 +1,10 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
 import com.google.common.truth.Truth.assertThat
+import com.hitarashi.multibox.shared.presentation.viewmodel.ArtistAlbumSection
+import com.hitarashi.multibox.shared.presentation.viewmodel.collapseKey
+import com.hitarashi.multibox.shared.presentation.viewmodel.isAlbumSectionExpanded
+import com.hitarashi.multibox.shared.presentation.viewmodel.isAnyAlbumSectionExpanded
 import org.junit.jupiter.api.Test
 
 class ArtistAlbumSectionExpansionTest {

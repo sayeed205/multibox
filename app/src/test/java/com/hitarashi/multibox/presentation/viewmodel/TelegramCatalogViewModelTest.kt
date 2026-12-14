@@ -21,6 +21,7 @@ import com.hitarashi.multibox.data.applemusic.TelegramVariantKey
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.telegram.TelegramBotBinding
 import com.hitarashi.multibox.data.telegram.TelegramBotBindingStore
+import com.hitarashi.multibox.shared.presentation.viewmodel.CatalogCodecFilter
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

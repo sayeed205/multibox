@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
-import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.core.model.media.ReadingDirection
 import com.hitarashi.multibox.core.model.media.ReadingMediaType
@@ -11,6 +10,9 @@ import com.hitarashi.multibox.data.readings.ReadingChapterItem
 import com.hitarashi.multibox.data.readings.ReadingChapterListEntry
 import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
 import com.hitarashi.multibox.data.readings.ReadingsRepository
+import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingChapterFilter
+import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingDetailViewModel
+import com.hitarashi.multibox.shared.presentation.viewmodel.projectReadingDetailUiState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -179,7 +181,7 @@ class ReadingDetailViewModelTest {
         }
 
         val vm = ReadingDetailViewModel(
-            savedStateHandle = SavedStateHandle(mapOf("seriesKey" to seriesKey)),
+            seriesKey = seriesKey,
             readingsRepository = repo
         )
         val collectJob = launch(testDispatcher) { vm.uiState.collect() }

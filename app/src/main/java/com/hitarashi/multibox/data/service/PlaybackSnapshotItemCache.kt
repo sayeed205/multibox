@@ -6,14 +6,29 @@ package com.hitarashi.multibox.data.service
  * the player looper would add avoidable work to next/previous actions.
  */
 internal class PlaybackSnapshotItemCache<T> {
+    @Volatile
     private var cachedItems: List<T>? = null
+    private var generation: Int = 0
 
-    fun getOrBuild(builder: () -> List<T>): List<T> {
+    inline fun getOrBuild(builder: () -> List<T>): List<T> {
         cachedItems?.let { return it }
-        return builder().also { cachedItems = it }
+        val startGen = synchronized(this) {
+            cachedItems?.let { return it }
+            generation
+        }
+        val built = builder()
+        synchronized(this) {
+            if (generation == startGen) {
+                cachedItems = built
+            }
+        }
+        return built
     }
 
     fun invalidate() {
-        cachedItems = null
+        synchronized(this) {
+            generation++
+            cachedItems = null
+        }
     }
 }

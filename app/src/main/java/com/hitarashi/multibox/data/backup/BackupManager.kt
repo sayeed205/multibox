@@ -24,7 +24,6 @@ import com.hitarashi.multibox.data.backup.restore.RestoreExecutor
 import com.hitarashi.multibox.data.backup.restore.RestorePlanner
 import com.hitarashi.multibox.data.backup.validation.BackupFileValidator
 import com.hitarashi.multibox.data.backup.validation.ValidationPipeline
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -33,12 +32,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import javax.crypto.AEADBadTagException
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class BackupManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+class BackupManager constructor(
+    private val context: Context,
     private val backupWriter: BackupWriter,
     private val backupReader: BackupReader,
     private val restorePlanner: RestorePlanner,
@@ -108,7 +104,7 @@ class BackupManager @Inject constructor(
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
                 "Packaging backup", "Creating .pxpl archive.")
 
-            backupWriter.write(uri, manifest, modulePayloads, passphrase = passphrase).getOrThrow()
+            backupWriter.write(uri.toString(), manifest, modulePayloads, passphrase = passphrase).getOrThrow()
 
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
                 "Backup complete", "Your Multibox backup was created successfully.")
@@ -117,7 +113,7 @@ class BackupManager @Inject constructor(
 
     /** True when the file at [uri] is an encrypted .pxpl archive. */
     suspend fun isBackupEncrypted(uri: Uri): Boolean =
-        backupReader.detectFormat(uri).getOrNull() == BackupFormatDetector.Format.PXPL_V4_ENCRYPTED
+        backupReader.detectFormat(uri.toString()).getOrNull() == BackupFormatDetector.Format.PXPL_V4_ENCRYPTED
 
     /**
      * Inspects a backup file and returns a RestorePlan (without actually restoring).
@@ -133,7 +129,8 @@ class BackupManager @Inject constructor(
             val originalUri = uri
             @Suppress("NAME_SHADOWING")
             val uri = resolveReadableUri(uri, passphrase)
-            val fileValidation = validationPipeline.validateFile(uri)
+            val uriString = uri.toString()
+            val fileValidation = validationPipeline.validateFile(uriString)
             val warnings = mutableListOf<String>()
             if (fileValidation is BackupValidationResult.Invalid && fileValidation.fatalErrors.isNotEmpty()) {
                 throw IllegalArgumentException(fileValidation.fatalErrors.first().message)
@@ -142,7 +139,7 @@ class BackupManager @Inject constructor(
                 warnings.addAll(fileValidation.warnings.map { it.message })
             }
 
-            val plan = restorePlanner.buildRestorePlan(uri).getOrThrow()
+            val plan = restorePlanner.buildRestorePlan(uriString).getOrThrow()
 
             val manifestValidation = validationPipeline.validateManifest(plan.manifest)
             warnings.addAll(plan.warnings)
@@ -163,7 +160,7 @@ class BackupManager @Inject constructor(
                     return@forEach
                 }
 
-                val payload = backupReader.readModulePayload(uri, section.key).getOrThrow()
+                val payload = backupReader.readModulePayload(uriString, section.key).getOrThrow()
 
                 val moduleValidation = validationPipeline.validateModulePayload(
                     section = section,
@@ -206,8 +203,9 @@ class BackupManager @Inject constructor(
                 "This backup is encrypted. Inspect it with its password before restoring."
             )
         }
+        val readableUriString = readableUri.toString()
 
-        val fileValidation = validationPipeline.validateFile(readableUri)
+        val fileValidation = validationPipeline.validateFile(readableUriString)
         if (fileValidation is BackupValidationResult.Invalid && fileValidation.fatalErrors.isNotEmpty()) {
             discardDecryptedBackup(uri)
             return@withContext RestoreResult.TotalFailure(
@@ -216,7 +214,7 @@ class BackupManager @Inject constructor(
         }
 
         val result = try {
-            restoreExecutor.execute(readableUri, plan, onProgress)
+            restoreExecutor.execute(readableUriString, plan, onProgress)
         } finally {
             discardDecryptedBackup(uri)
         }

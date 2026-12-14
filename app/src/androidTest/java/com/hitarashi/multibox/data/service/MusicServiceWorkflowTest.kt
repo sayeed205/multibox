@@ -9,9 +9,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
-import androidx.room.Room
-import androidx.room.RoomDatabase
-import androidx.room.withTransaction
+import androidx.room.exclusiveTransaction
+import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteStatement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,9 +19,10 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.hitarashi.multibox.data.database.AlbumEntity
 import com.hitarashi.multibox.data.database.ArtistEntity
-import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.MultiboxDatabase
+import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.database.SongEntity
+import com.hitarashi.multibox.data.database.createMultiboxDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -64,15 +65,11 @@ class MusicServiceWorkflowTest {
         // A test-only Hilt entry point cannot be installed into the already compiled production
         // SingletonComponent. Open a test-owned connection to the same on-device database instead;
         // MusicService will still exercise its real production Hilt graph and DAO.
-        database = Room.databaseBuilder(
-            context.applicationContext,
-            MultiboxDatabase::class.java,
-            DATABASE_NAME,
+        database = createMultiboxDatabase(
+            context = context.applicationContext,
+            name = DATABASE_NAME,
+            fallbackToDestructiveMigration = true
         )
-            .addCallback(MultiboxDatabase.createRuntimeArtifactsCallback())
-            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .fallbackToDestructiveMigration(dropAllTables = true)
-            .build()
         musicDao = database.musicDao()
 
         wavFile = File(context.cacheDir, "workflow_test_tone.wav").apply {
@@ -258,41 +255,42 @@ class MusicServiceWorkflowTest {
     }
 
     private suspend fun removeFixture() {
-        database.withTransaction {
-            musicDao.deleteCrossRefsBySongIds(testSongIds)
-            musicDao.deleteFavoritesBySongIds(testSongIds)
-            musicDao.deleteLyricsBySongIds(testSongIds)
-
-            val stringIds = testSongIds.map(Long::toString).toTypedArray<Any>()
-            val stringPlaceholders = testSongIds.joinToString(separator = ",") { "?" }
-            val sqlite = database.openHelper.writableDatabase
-            sqlite.execSQL(
-                "DELETE FROM playlist_songs WHERE song_id IN ($stringPlaceholders)",
-                stringIds,
-            )
-            sqlite.execSQL(
-                "DELETE FROM song_engagements WHERE song_id IN ($stringPlaceholders)",
-                stringIds,
-            )
-            sqlite.execSQL(
-                "DELETE FROM audio_bookmarks WHERE song_id IN ($stringPlaceholders)",
-                stringIds,
-            )
-            sqlite.execSQL(
-                "DELETE FROM offline_tracks WHERE song_id IN ($stringPlaceholders)",
-                stringIds,
-            )
-            sqlite.execSQL(
-                "DELETE FROM transition_rules " +
-                    "WHERE fromTrackId IN ($stringPlaceholders) " +
-                    "OR toTrackId IN ($stringPlaceholders)",
-                (stringIds.asList() + stringIds.asList()).toTypedArray(),
-            )
-
-            musicDao.deleteSongsByIds(testSongIds)
-            sqlite.execSQL("DELETE FROM albums WHERE id = ?", arrayOf(TEST_ALBUM_ID))
-            sqlite.execSQL("DELETE FROM artists WHERE id = ?", arrayOf(TEST_ARTIST_ID))
+        database.useWriterConnection { transactor ->
+            transactor.exclusiveTransaction {
+                val stringIds = testSongIds.map(Long::toString)
+                val stringPlaceholders = testSongIds.joinToString(separator = ",") { "?" }
+                suspend fun deleteByStringIds(table: String) {
+                    usePrepared("DELETE FROM $table WHERE song_id IN ($stringPlaceholders)") { stmt: SQLiteStatement ->
+                        stringIds.forEachIndexed { idx, value -> stmt.bindText(idx + 1, value) }
+                        stmt.step()
+                    }
+                }
+                deleteByStringIds("playlist_songs")
+                deleteByStringIds("song_engagements")
+                deleteByStringIds("audio_bookmarks")
+                deleteByStringIds("offline_tracks")
+                usePrepared(
+                    "DELETE FROM transition_rules " +
+                        "WHERE fromTrackId IN ($stringPlaceholders) " +
+                        "OR toTrackId IN ($stringPlaceholders)"
+                ) { stmt: SQLiteStatement ->
+                    (stringIds + stringIds).forEachIndexed { idx, value -> stmt.bindText(idx + 1, value) }
+                    stmt.step()
+                }
+                usePrepared("DELETE FROM albums WHERE id = ?") { stmt ->
+                    stmt.bindLong(1, TEST_ALBUM_ID)
+                    stmt.step()
+                }
+                usePrepared("DELETE FROM artists WHERE id = ?") { stmt ->
+                    stmt.bindLong(1, TEST_ARTIST_ID)
+                    stmt.step()
+                }
+            }
         }
+        musicDao.deleteCrossRefsBySongIds(testSongIds)
+        musicDao.deleteFavoritesBySongIds(testSongIds)
+        musicDao.deleteLyricsBySongIds(testSongIds)
+        musicDao.deleteSongsByIds(testSongIds)
     }
 
     private fun setSeededQueue() {

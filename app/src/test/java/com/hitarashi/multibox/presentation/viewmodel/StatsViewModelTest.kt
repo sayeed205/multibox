@@ -13,6 +13,7 @@ import com.hitarashi.multibox.data.stats.PlaybackStatsRepository.PlaybackEvent
 import com.hitarashi.multibox.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import com.hitarashi.multibox.data.stats.StatsTimeRange
 import com.hitarashi.multibox.di.DispatcherProvider
+import com.hitarashi.multibox.shared.presentation.viewmodel.firstSummaryWithActivity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -31,9 +32,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import co.touchlab.kermit.LogWriter
+import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
-import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModelTest {
@@ -57,12 +60,8 @@ class StatsViewModelTest {
      * a no-op stub in JVM tests, so the "recorded" plays live in [events] instead.
      */
     private val summaryBuilder = PlaybackStatsRepository(
-        mockk(relaxed = true) {
-            every { filesDir } returns createTempDirectory("stats-view-model-test-").toFile()
-            every {
-                getString(R.string.presentation_batch_g_stats_week_label, *anyVararg())
-            } returns "Week"
-        }
+        statsRootDir = createTempDirectory("stats-view-model-test-").toFile().absolutePath,
+        weekLabelFormatter = { "Week" }
     )
 
     @Volatile
@@ -268,15 +267,16 @@ class StatsViewModelTest {
         events = listOf(playThisWeek("s1"))
         val failure = IllegalStateException("history unreadable")
         val failureLogged = CompletableDeferred<Unit>()
-        val tree = object : Timber.Tree() {
-            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+        val previousWriters = Logger.config.logWriterList
+        val writer = object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
                 // Coroutine stack-trace recovery may hand over a copy that wraps the original.
-                if (generateSequence(t) { it.cause }.any { it === failure }) {
+                if (generateSequence(throwable) { it.cause }.any { it === failure }) {
                     failureLogged.complete(Unit)
                 }
             }
         }
-        Timber.plant(tree)
+        Logger.addLogWriter(writer)
         try {
             val viewModel = createViewModel()
 
@@ -298,7 +298,7 @@ class StatsViewModelTest {
                     .isEqualTo(2)
             }
         } finally {
-            Timber.uproot(tree)
+            Logger.setLogWriters(previousWriters)
         }
     }
 

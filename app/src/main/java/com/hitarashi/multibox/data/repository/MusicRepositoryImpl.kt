@@ -9,14 +9,11 @@ import android.provider.MediaStore
 
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
-import javax.inject.Singleton
 import androidx.core.net.toUri
 import com.hitarashi.multibox.data.database.FavoritesDao
 import com.hitarashi.multibox.data.database.GenreSongCountRow
@@ -86,9 +83,8 @@ import kotlinx.coroutines.CoroutineScope
 import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@Singleton
-class MusicRepositoryImpl @Inject constructor(
-    @ApplicationContext private val context: Context,
+class MusicRepositoryImpl constructor(
+    private val context: Context,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val searchHistoryDao: SearchHistoryDao,
@@ -559,10 +555,8 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getAllUniqueAlbumArtUris(): Flow<List<Uri>> {
-        return musicDao.getAllUniqueAlbumArtUrisFromSongs().map { uriStrings ->
-            uriStrings.mapNotNull { it.toUri() }
-        }.flowOn(Dispatchers.IO)
+    override fun getAllUniqueAlbumArtUriStrings(): Flow<List<String>> {
+        return musicDao.getAllUniqueAlbumArtUrisFromSongs().flowOn(Dispatchers.IO)
     }
 
     override fun searchSongs(query: String): Flow<List<Song>> {

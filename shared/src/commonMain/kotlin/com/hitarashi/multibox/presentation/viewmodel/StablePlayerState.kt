@@ -1,0 +1,20 @@
+package com.hitarashi.multibox.presentation.viewmodel
+
+import androidx.compose.runtime.Immutable
+import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.data.model.Lyrics
+
+@Immutable
+data class StablePlayerState(
+    val currentSong: Song? = null,
+    val currentMediaItemIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val totalDuration: Long = 0L,
+    val isShuffleEnabled: Boolean = false,
+    val isShuffleTransitionInProgress: Boolean = false,
+    val repeatMode: Int = 0,
+    val isLoadingLyrics: Boolean = false,
+    val lyrics: Lyrics? = null,
+    val isBuffering: Boolean = false
+)

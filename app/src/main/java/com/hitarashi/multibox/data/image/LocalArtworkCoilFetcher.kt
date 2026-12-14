@@ -9,7 +9,6 @@ import coil.request.Options
 import com.hitarashi.multibox.utils.AlbumArtUtils
 import com.hitarashi.multibox.utils.LocalArtworkUri
 import okio.Path.Companion.toPath
-import javax.inject.Inject
 
 class LocalArtworkCoilFetcher(
     private val uri: Uri,
@@ -33,7 +32,7 @@ class LocalArtworkCoilFetcher(
         )
     }
 
-    class Factory @Inject constructor() : Fetcher.Factory<Uri> {
+    class Factory constructor() : Fetcher.Factory<Uri> {
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             return if (LocalArtworkUri.isLocalArtworkUri(data.toString())) {
                 LocalArtworkCoilFetcher(data, options)

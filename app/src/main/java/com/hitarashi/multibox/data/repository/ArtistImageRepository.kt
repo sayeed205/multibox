@@ -10,7 +10,6 @@ import com.hitarashi.multibox.data.database.MusicDao
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.utils.AlbumArtUtils
 import com.hitarashi.multibox.utils.FolderArtistArtUtils
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +22,6 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -32,12 +29,11 @@ import kotlin.math.roundToInt
  * Resolves local folder artist portraits, user custom artist photos, and locally cached artist
  * image URLs from Room without external artist image scrapers.
  */
-@Singleton
-class ArtistImageRepository @Inject constructor(
+class ArtistImageRepository constructor(
     private val musicDao: MusicDao,
     private val userPreferencesRepository: UserPreferencesRepository,
-    @ApplicationContext private val context: Context
-) {
+    private val context: Context
+) : ArtistImageGateway {
     companion object {
         private const val TAG = "ArtistImageRepository"
         private const val CACHE_SIZE = 100
@@ -72,7 +68,7 @@ class ArtistImageRepository @Inject constructor(
     /**
      * Resolves the artist image URL from an opted-in local folder portrait or any cached DB URL.
      */
-    suspend fun getArtistImageUrl(artistName: String, artistId: Long): String? {
+    override suspend fun getArtistImageUrl(artistName: String, artistId: Long): String? {
         if (artistName.isBlank()) return null
         getFolderArtistImageUrl(artistId, artistName)?.let { return it }
 
@@ -149,11 +145,17 @@ class ArtistImageRepository @Inject constructor(
      * - If a custom (user-set) image exists in DB -> returns that path
      * - Otherwise prefers an opted-in folder portrait or cached DB image URL
      */
-    suspend fun getEffectiveArtistImageUrl(artistId: Long, artistName: String): String? {
+    override suspend fun getEffectiveArtistImageUrl(artistId: Long, artistName: String): String? {
         val customUri = withContext(Dispatchers.IO) { musicDao.getArtistCustomImage(artistId) }
         if (!customUri.isNullOrBlank()) return customUri
         return getArtistImageUrl(artistName, artistId)
     }
+
+    override suspend fun setCustomArtistImageFromUri(artistId: Long, sourceUriString: String): String? =
+        setCustomArtistImage(context, artistId, Uri.parse(sourceUriString))
+
+    override suspend fun clearCustomArtistImage(artistId: Long) =
+        clearCustomArtistImage(context, artistId)
 
     /**
      * Saves a user-selected image as the artist's custom image in internal storage.

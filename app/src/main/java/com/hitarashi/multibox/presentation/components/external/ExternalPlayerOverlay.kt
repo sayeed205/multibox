@@ -61,7 +61,7 @@ import com.hitarashi.multibox.data.preferences.sanitizeNavBarCornerRadius
 import com.hitarashi.multibox.presentation.components.OptimizedAlbumArt
 import com.hitarashi.multibox.presentation.components.WavySliderExpressive
 import com.hitarashi.multibox.presentation.components.player.AnimatedPlaybackControls
-import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
+import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
 import com.hitarashi.multibox.utils.formatDuration
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -71,13 +71,13 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExternalPlayerOverlay(
-    playerViewModel: PlayerViewModel,
+    coordinator: AndroidPlaybackSessionCoordinator,
     onDismiss: () -> Unit,
     onOpenFullPlayer: () -> Unit
 ) {
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val playbackPosition by playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
-    val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
+    val stablePlayerState by coordinator.stablePlayerState.collectAsStateWithLifecycle()
+    val playbackPosition by coordinator.currentPlaybackPosition.collectAsStateWithLifecycle()
+    val navBarCornerRadiusRaw by coordinator.navBarCornerRadius.collectAsStateWithLifecycle()
     val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
     val currentSong = stablePlayerState.currentSong
 
@@ -287,7 +287,7 @@ fun ExternalPlayerOverlay(
                                 val finalFraction = finalValue.coerceIn(0f, 1f)
                                 sliderPosition = finalFraction
                                 val targetPosition = (finalFraction * totalDuration).roundToLong()
-                                playerViewModel.seekTo(targetPosition)
+                                coordinator.seekTo(targetPosition)
                                 pendingSeekFraction = finalFraction
                                 pendingSeekAtMs = System.currentTimeMillis()
                                 isUserScrubbing = false
@@ -328,9 +328,9 @@ fun ExternalPlayerOverlay(
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),
                             isPlayingProvider = { stablePlayerState.isPlaying },
-                            onPrevious = playerViewModel::previousSong,
-                            onPlayPause = playerViewModel::playPause,
-                            onNext = playerViewModel::nextSong,
+                            onPrevious = coordinator::previousSong,
+                            onPlayPause = coordinator::playPause,
+                            onNext = coordinator::nextSong,
                             height = 76.dp,
                             pressAnimationSpec = controlAnimationSpec,
                             colorOtherButtons = skipContainer,

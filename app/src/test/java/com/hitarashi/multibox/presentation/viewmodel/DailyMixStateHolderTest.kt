@@ -4,6 +4,7 @@ import com.hitarashi.multibox.data.DailyMixManager
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
+import com.hitarashi.multibox.shared.presentation.viewmodel.isDifferentDay
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -11,6 +12,7 @@ import io.mockk.mockk
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.datetime.toKotlinTimeZone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -333,9 +335,9 @@ class DailyMixStateHolderTest {
         val sameDayLater = ZonedDateTime.of(2026, 3, 14, 8, 0, 0, 0, zone).toInstant().toEpochMilli()
         val sameDayNextYear = ZonedDateTime.of(2027, 3, 14, 23, 50, 0, 0, zone).toInstant().toEpochMilli()
 
-        assertTrue(isDifferentDay(lateEvening, nextMorning, zone))
-        assertFalse(isDifferentDay(sameDayLater, lateEvening, zone))
-        assertTrue(isDifferentDay(lateEvening, sameDayNextYear, zone))
+        assertTrue(isDifferentDay(lateEvening, nextMorning, zone.toKotlinTimeZone()))
+        assertFalse(isDifferentDay(sameDayLater, lateEvening, zone.toKotlinTimeZone()))
+        assertTrue(isDifferentDay(lateEvening, sameDayNextYear, zone.toKotlinTimeZone()))
     }
 
     private fun TestScope.ownerScope(): CoroutineScope = CoroutineScope(coroutineContext + Job())

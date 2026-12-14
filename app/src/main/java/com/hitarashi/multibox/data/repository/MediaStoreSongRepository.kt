@@ -23,7 +23,6 @@ import com.hitarashi.multibox.utils.normalizeMetadataText
 import com.hitarashi.multibox.utils.normalizeMetadataTextOrEmpty
 import com.hitarashi.multibox.utils.extractArtistsFromTitle
 import com.hitarashi.multibox.utils.splitArtistsByDelimiters
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -38,8 +37,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
 import timber.log.Timber
 
 private data class SearchPrefs(
@@ -52,9 +49,9 @@ private data class SearchPrefs(
     val minDuration: Int
 )
 
-@Singleton
-class MediaStoreSongRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+// TODO(kmp): Remove legacy local MediaStore scanner once streaming + Telegram offline library replaces local playback
+class MediaStoreSongRepository constructor(
+    private val context: Context,
     private val mediaStoreObserver: MediaStoreObserver,
     private val favoritesDao: FavoritesDao,
     private val musicDao: MusicDao,

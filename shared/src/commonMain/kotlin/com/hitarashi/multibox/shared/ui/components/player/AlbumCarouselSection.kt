@@ -1,0 +1,237 @@
+package com.hitarashi.multibox.shared.ui.components.player
+
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.size.Size
+import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.data.preferences.AlbumArtQuality
+import com.hitarashi.multibox.data.preferences.CarouselStyle
+import com.hitarashi.multibox.shared.ui.components.SmartImage
+import com.hitarashi.multibox.shared.ui.components.player.scoped.PrefetchAlbumNeighbors
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import multibox.shared.generated.resources.Res
+import multibox.shared.generated.resources.cd_album_art_for_title
+import org.jetbrains.compose.resources.stringResource
+import kotlin.math.abs
+
+private const val SETTLED_PAGE_OFFSET_EPSILON = 0.001f
+private val SafeOriginalAlbumArtSize = Size(2048, 2048)
+
+@Composable
+fun AlbumCarouselSection(
+    currentSong: Song?,
+    queue: ImmutableList<Song>,
+    expansionFraction: Float,
+    currentMediaItemIndex: Int = -1,
+    requestedScrollIndex: Int? = null,
+    onSongSelected: (Song, Int) -> Unit,
+    onAlbumClick: (Song) -> Unit = {},
+    modifier: Modifier = Modifier,
+    carouselStyle: String = CarouselStyle.NO_PEEK,
+    itemSpacing: Dp = 8.dp,
+    albumArtQuality: AlbumArtQuality = AlbumArtQuality.MEDIUM
+) {
+    val effectiveQueue = remember(queue, currentSong) {
+        when {
+            queue.isEmpty() && currentSong != null -> persistentListOf(currentSong)
+            currentSong != null && queue.none { it.id == currentSong.id } ->
+                (listOf(currentSong) + queue).toImmutableList()
+            else -> queue
+        }
+    }
+    if (effectiveQueue.isEmpty()) return
+
+    val initialIndex = remember(currentSong?.id, currentMediaItemIndex, effectiveQueue) {
+        resolveCurrentQueueIndex(
+            currentSong = currentSong,
+            currentMediaItemIndex = currentMediaItemIndex,
+            queue = effectiveQueue
+        )
+    }
+
+    val pagerState = rememberPagerState(initialPage = initialIndex) { effectiveQueue.size }
+
+    val targetSize = remember(albumArtQuality) {
+        if (albumArtQuality.maxSize == 0) SafeOriginalAlbumArtSize
+        else Size(albumArtQuality.maxSize, albumArtQuality.maxSize)
+    }
+
+    val currentSongIndex = remember(currentSong?.id, currentMediaItemIndex, effectiveQueue) {
+        resolveCurrentQueueIndex(
+            currentSong = currentSong,
+            currentMediaItemIndex = currentMediaItemIndex,
+            queue = effectiveQueue
+        )
+    }
+    val requestedTargetIndex = remember(requestedScrollIndex, effectiveQueue) {
+        requestedScrollIndex?.takeIf { it in effectiveQueue.indices }
+    }
+    val effectiveTargetIndex = requestedTargetIndex ?: currentSongIndex
+
+    PrefetchAlbumNeighbors(
+        isActive = expansionFraction > 0.08f,
+        pagerState = pagerState,
+        queue = effectiveQueue,
+        radius = 1,
+        targetSize = targetSize,
+        anchorIndex = effectiveTargetIndex
+    )
+    var ownScrollsInFlight by remember { mutableIntStateOf(0) }
+    var lastSettledSongId by remember { mutableStateOf(currentSong?.id) }
+    var isUserDragging by remember { mutableStateOf(false) }
+    var userScrollSettlePending by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState) {
+        pagerState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    userScrollSettlePending = true
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDragging = false
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress && ownScrollsInFlight == 0 }
+            .filter { it }
+            .collect { userScrollSettlePending = true }
+    }
+
+    LaunchedEffect(effectiveTargetIndex, requestedTargetIndex, effectiveQueue) {
+        if (isUserDragging) {
+            snapshotFlow { isUserDragging }.first { !it }
+        }
+
+        val currentPage = pagerState.currentPage
+        val isBetweenPages = abs(pagerState.currentPageOffsetFraction) > SETTLED_PAGE_OFFSET_EPSILON
+        if (currentPage != effectiveTargetIndex || isBetweenPages) {
+            val isShiftOnly = currentSong?.id != null &&
+                currentSong.id == lastSettledSongId &&
+                requestedTargetIndex == null
+
+            ownScrollsInFlight++
+            try {
+                if (isShiftOnly) {
+                    pagerState.scrollToPage(effectiveTargetIndex)
+                } else {
+                    pagerState.animateScrollToPage(effectiveTargetIndex, animationSpec = spring())
+                }
+            } finally {
+                ownScrollsInFlight--
+            }
+        }
+        lastSettledSongId = currentSong?.id
+    }
+
+    val hapticFeedback = LocalHapticFeedback.current
+    LaunchedEffect(pagerState, currentSongIndex, effectiveQueue) {
+        snapshotFlow { pagerState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (!userScrollSettlePending) return@collect
+                userScrollSettlePending = false
+                val settled = pagerState.currentPage
+                if (settled != currentSongIndex) {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    effectiveQueue.getOrNull(settled)?.let { onSongSelected(it, settled) }
+                }
+            }
+    }
+
+    val corner = 24.dp
+
+    BoxWithConstraints(modifier = modifier) {
+        val availableWidth = this.maxWidth
+
+        ParallaxAlbumPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            itemSpacing = itemSpacing,
+            itemCornerRadius = corner,
+            carouselStyle = if (pagerState.pageCount == 1) CarouselStyle.NO_PEEK else carouselStyle,
+            carouselWidth = availableWidth,
+            itemKey = { index ->
+                effectiveQueue.getOrNull(index)?.let { song ->
+                    "queue_carousel_${song.id}_${song.albumArtUriString.orEmpty().hashCode()}_$index"
+                } ?: "queue_item_$index"
+            },
+            content = { index ->
+                val song = effectiveQueue[index]
+                val coverUri = song.albumArtUriString
+                val isFocusedItem = pagerState.currentPage == index
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(corner))
+                            .clickable(
+                                enabled = isFocusedItem && song.albumId != -1L,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onAlbumClick(song) }
+                            )
+                    ) {
+                        SmartImage(
+                            model = coverUri,
+                            contentDescription = stringResource(Res.string.cd_album_art_for_title, song.title),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            targetSize = targetSize,
+                            useDiskCache = !coverUri.isNullOrBlank()
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+private fun resolveCurrentQueueIndex(
+    currentSong: Song?,
+    currentMediaItemIndex: Int,
+    queue: ImmutableList<Song>
+): Int {
+    val songId = currentSong?.id ?: return 0
+    if (currentMediaItemIndex in queue.indices && queue[currentMediaItemIndex].id == songId) {
+        return currentMediaItemIndex
+    }
+    return queue.indexOfFirst { it.id == songId }
+        .takeIf { it >= 0 }
+        ?: queue.indexOf(currentSong)
+            .takeIf { it >= 0 }
+        ?: 0
+}

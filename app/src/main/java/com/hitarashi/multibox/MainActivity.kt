@@ -1,7 +1,5 @@
 package com.hitarashi.multibox
 
-import com.hitarashi.multibox.presentation.navigation.navigateSafely
-
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -9,7 +7,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import com.hitarashi.multibox.utils.traceSection
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -19,231 +16,99 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.annotation.CallSuper
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.firstOrNull
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.window.core.layout.WindowSizeClass
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import com.hitarashi.multibox.presentation.components.TelegramUploadSnackbarHost
-import com.hitarashi.multibox.presentation.navigation.MainIntentCommand
-import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
-import com.hitarashi.multibox.presentation.viewmodel.PlayerSheetState
-
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.hitarashi.multibox.data.preferences.AppThemeMode
-import com.hitarashi.multibox.data.preferences.NavBarStyle
-import com.hitarashi.multibox.data.preferences.sanitizeNavBarCornerRadius
-import com.hitarashi.multibox.data.preferences.SidebarShortcutKeys
+import com.hitarashi.multibox.data.preferences.InterfaceAppearance
 import com.hitarashi.multibox.data.preferences.ThemePreferencesRepository
 import com.hitarashi.multibox.data.preferences.ThemePreset
-import com.hitarashi.multibox.data.preferences.InterfaceAppearance
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.service.MusicService
 import com.hitarashi.multibox.data.worker.SyncManager
-import com.hitarashi.multibox.data.worker.SyncProgress
-import com.hitarashi.multibox.presentation.components.AllFilesAccessDialog
 import com.hitarashi.multibox.presentation.components.CrashReportDialog
 import com.hitarashi.multibox.presentation.components.DacVolumeHud
-import com.hitarashi.multibox.presentation.components.DismissUndoBar
-import com.hitarashi.multibox.presentation.components.LocalMultiboxBottomOverlayPadding
-import com.hitarashi.multibox.presentation.components.MiniPlayerBottomSpacer
-import com.hitarashi.multibox.presentation.components.MiniPlayerHeight
-import com.hitarashi.multibox.presentation.components.PlayerInternalNavigationBar
-import com.hitarashi.multibox.presentation.components.PlayerNavigationRail
-import com.hitarashi.multibox.presentation.components.SmartMixHost
-import com.hitarashi.multibox.presentation.components.UnifiedPlayerSheetV2
-import com.hitarashi.multibox.presentation.components.calculatePlayerSheetCollapsedTargetY
-import com.hitarashi.multibox.presentation.components.resolveNavBarOccupiedHeight
-import com.hitarashi.multibox.presentation.components.resolveNavBarSurfaceHeight
-import com.hitarashi.multibox.presentation.components.sanitizeNavigationBarBottomInset
-import com.hitarashi.multibox.presentation.navigation.AppNavigation
-import com.hitarashi.multibox.presentation.navigation.Screen
-import com.hitarashi.multibox.presentation.screens.SetupScreen
-import com.hitarashi.multibox.presentation.viewmodel.MainViewModel
-import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
+import com.hitarashi.multibox.presentation.navigation.MainIntentCommand
+import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
 import com.hitarashi.multibox.presentation.splash.MultiboxSplash
+import com.hitarashi.multibox.presentation.viewmodel.MainViewModel
+import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
+import com.hitarashi.multibox.shared.MultiboxSharedRoot
+import com.hitarashi.multibox.shared.ui.navigation.MultiboxDeepLinkBus
+import com.hitarashi.multibox.shared.ui.navigation.MultiboxNavKey
 import com.hitarashi.multibox.ui.theme.MultiboxTheme
 import com.hitarashi.multibox.ui.theme.resolveAppWideNowPlayingColorSchemePair
-import com.hitarashi.multibox.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.utils.AppLocaleManager
 import com.hitarashi.multibox.utils.CrashHandler
+import com.hitarashi.multibox.utils.CrashLogData
 import com.hitarashi.multibox.utils.LogUtils
 import com.hitarashi.multibox.utils.PhoneOrientationPolicy
 import com.hitarashi.multibox.utils.shouldKeepScreenAwake
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
+import com.hitarashi.multibox.utils.traceSection
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import timber.log.Timber
-import javax.inject.Inject
-
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
-import com.hitarashi.multibox.presentation.utils.AppHapticsConfig
-import com.hitarashi.multibox.presentation.utils.LocalAppHapticsConfig
-import com.hitarashi.multibox.presentation.utils.NoOpHapticFeedback
-import com.hitarashi.multibox.utils.CrashLogData
-import javax.annotation.concurrent.Immutable
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
-
-@Immutable
-data class BottomNavItem(
-    @StringRes val labelResId: Int,
-    @DrawableRes val iconResId: Int,
-    @DrawableRes val selectedIconResId: Int? = null,
-    val screen: Screen
-)
-
-internal val MainNavItems: ImmutableList<BottomNavItem> = persistentListOf(
-    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
-    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
-    BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
-)
-
-internal val WatchNavItems: ImmutableList<BottomNavItem> = persistentListOf(
-    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.WatchHome),
-    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.WatchSearch),
-    BottomNavItem(R.string.tab_library, R.drawable.rounded_video_library_24, R.drawable.rounded_video_library_24, Screen.WatchLibrary)
-)
-
-internal val ReadingsNavItems: ImmutableList<BottomNavItem> = persistentListOf(
-    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.ReadingsHome),
-    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.ReadingsSearch),
-    BottomNavItem(R.string.tab_library, R.drawable.rounded_menu_book_24, R.drawable.rounded_menu_book_24, Screen.ReadingsLibrary)
-)
-
-internal fun navItemsForExperience(
-    experience: com.hitarashi.multibox.data.preferences.AppExperience
-): ImmutableList<BottomNavItem> = when (experience) {
-    com.hitarashi.multibox.data.preferences.AppExperience.MUSIC -> MainNavItems
-    com.hitarashi.multibox.data.preferences.AppExperience.MOVIES,
-    com.hitarashi.multibox.data.preferences.AppExperience.SHOWS,
-    com.hitarashi.multibox.data.preferences.AppExperience.ANIME -> WatchNavItems
-    com.hitarashi.multibox.data.preferences.AppExperience.READINGS -> ReadingsNavItems
-}
-
-private data class DismissUndoBarSlice(
-    val isVisible: Boolean = false,
-    val durationMillis: Long = 4000L
-)
+import kotlinx.coroutines.launch
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
+import timber.log.Timber
 
 private const val SYSTEM_SPLASH_HANDOFF_MS = 150L
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), KoinComponent {
 
-    private val playerViewModel: PlayerViewModel by viewModels()
-    private val mainViewModel: MainViewModel by viewModels()
+    private val playbackCoordinator: AndroidPlaybackSessionCoordinator by inject()
+    private val mainViewModel: MainViewModel by inject()
     private var isUIVisiblyReady = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
-    @Inject
-    lateinit var userPreferencesRepository: UserPreferencesRepository
-    @Inject
-    lateinit var themePreferencesRepository: ThemePreferencesRepository
-    @Inject
-    lateinit var syncManager: SyncManager
-    @Inject
-    lateinit var traktAuthCoordinator: com.hitarashi.multibox.data.video.TraktAuthCoordinator
-    @Inject
-    lateinit var externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator
-    @Inject
-    lateinit var telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator
-    @Inject
-    lateinit var appleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository
-    private val intentRouter = MainIntentRouter()
+    private val userPreferencesRepository: UserPreferencesRepository by inject()
+    private val themePreferencesRepository: ThemePreferencesRepository by inject()
+    private val syncManager: SyncManager by inject()
+    private val traktAuthCoordinator: com.hitarashi.multibox.data.video.TraktAuthCoordinator by inject()
+    private val externalTrackerCoordinator: com.hitarashi.multibox.data.video.ExternalTrackerCoordinator by inject()
+    private val telegramChannelNotificationCoordinator: com.hitarashi.multibox.data.telegram.TelegramChannelNotificationCoordinator by inject()
+    private val appleCatalogRepository: com.hitarashi.multibox.data.applemusic.AppleCatalogRepository by inject()
+    private val intentRouter: MainIntentRouter by inject()
 
     private val systemSplashGone = mutableStateOf(false)
 
@@ -279,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     combine(
                         userPreferencesRepository.keepScreenAwakeWhilePlayingFlow,
-                        playerViewModel.stablePlayerState
+                        playbackCoordinator.stablePlayerState
                             .map { state -> state.isPlaying }
                             .distinctUntilChanged(),
                         ::shouldKeepScreenAwake,
@@ -330,7 +195,7 @@ class MainActivity : ComponentActivity() {
                 Timber.tag("MultiboxBenchmark").i("Enqueueing benchmark database rebuild")
                 syncManager.rebuildDatabase()
                 delay(1_500L)
-                playerViewModel.prepareBenchmarkPlayerFromLibrary()
+                playbackCoordinator.prepareBenchmarkPlayerFromLibrary()
             }
         }
 
@@ -347,13 +212,13 @@ class MainActivity : ComponentActivity() {
             val globalNowPlayingThemeEnabled by themePreferencesRepository
                 .globalNowPlayingThemeEnabledFlow
                 .collectAsStateWithLifecycle(initialValue = false)
-            val activePlayerColorSchemePair by playerViewModel
+            val activePlayerColorSchemePair by playbackCoordinator
                 .activePlayerColorSchemePair
                 .collectAsStateWithLifecycle()
-            val themedAlbumArtUri by playerViewModel
+            val themedAlbumArtUri by playbackCoordinator
                 .currentThemedAlbumArtUri
                 .collectAsStateWithLifecycle()
-            val stablePlayerState by playerViewModel
+            val stablePlayerState by playbackCoordinator
                 .stablePlayerState
                 .collectAsStateWithLifecycle()
             val currentSongId = stablePlayerState.currentSong?.id
@@ -423,6 +288,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(Unit) {
+                mainViewModel.syncFailed.collect {
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(R.string.sync_failed_toast),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
             MultiboxTheme(
                 darkTheme = useDarkTheme,
                 colorSchemePairOverride = appWideNowPlayingScheme,
@@ -448,28 +323,9 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        if (showSetupScreen == null) {
-                            SetupGateLoadingScreen()
-                        } else {
-                            AnimatedContent(
-                                targetState = showSetupScreen,
-                                transitionSpec = {
-                                    if (targetState) {
-                                        fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
-                                    } else {
-                                        scaleIn(initialScale = 0.95f, animationSpec = tween(450)) + fadeIn(animationSpec = tween(450)) togetherWith
-                                                slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(450)) + fadeOut(animationSpec = tween(450))
-                                    }
-                                },
-                                label = "SetupTransition"
-                            ) { shouldShowSetup ->
-                                if (shouldShowSetup) {
-                                    SetupScreen(onSetupComplete = {
-                                    })
-                                } else {
-                                    MainAppContent(playerViewModel, mainViewModel)
-                                }
-                            }
+                        when {
+                            showSetupScreen == null -> SetupGateLoadingScreen()
+                            else -> MultiboxSharedRoot(useAmbientColorScheme = true)
                         }
 
                         if (showCrashReportDialog && crashLogData != null) {
@@ -492,8 +348,8 @@ class MainActivity : ComponentActivity() {
                     }
 
                     DacVolumeHud(
-                        usbDacManager = playerViewModel.usbDirectDacManager,
-                        playerViewModel = playerViewModel
+                        usbDacManager = playbackCoordinator.usbDirectDacManager,
+                        activePlayerColorSchemePair = playbackCoordinator.activePlayerColorSchemePair
                     )
                 }
             }
@@ -511,13 +367,31 @@ class MainActivity : ComponentActivity() {
         when (command) {
             MainIntentCommand.ShuffleAll -> {
                 Timber.tag("TileDebug").d("handleIntent: ACTION_SHUFFLE_ALL received")
-                playerViewModel.triggerShuffleAllFromTile()
+                playbackCoordinator.triggerShuffleAllFromTile()
                 intent?.action = null
             }
-            is MainIntentCommand.OpenPlaylist,
-            MainIntentCommand.OpenUpdates,
-            is MainIntentCommand.OpenDeepLink -> intent?.action = null
-            MainIntentCommand.ShowPlayer -> playerViewModel.showPlayer()
+            is MainIntentCommand.OpenPlaylist -> {
+                MultiboxDeepLinkBus.emit(
+                    MultiboxDeepLinkBus.Command.Navigate(MultiboxNavKey.PlaylistDetail(command.playlistId))
+                )
+                intent?.action = null
+            }
+            MainIntentCommand.OpenUpdates -> {
+                MultiboxDeepLinkBus.emit(
+                    MultiboxDeepLinkBus.Command.Navigate(MultiboxNavKey.Updates)
+                )
+                intent?.action = null
+            }
+            is MainIntentCommand.OpenDeepLink -> {
+                mapLegacyRouteToNavKey(command.route)?.let { key ->
+                    MultiboxDeepLinkBus.emit(MultiboxDeepLinkBus.Command.Navigate(key))
+                }
+                intent?.action = null
+            }
+            MainIntentCommand.ShowPlayer -> {
+                playbackCoordinator.showPlayer()
+                MultiboxDeepLinkBus.emit(MultiboxDeepLinkBus.Command.ExpandPlayer)
+            }
             is MainIntentCommand.HandleViewUri -> {
                 val uri = command.uri
                 val uriStr = uri.toString()
@@ -532,40 +406,77 @@ class MainActivity : ComponentActivity() {
                             userPreferencesRepository.setActiveExperience(
                                 com.hitarashi.multibox.data.preferences.AppExperience.MUSIC
                             )
-                            val route = com.hitarashi.multibox.presentation.navigation.AppleMusicLinkNavigator.resolveRoute(
-                                rawUrl = uriStr,
-                                appleCatalogRepository = appleCatalogRepository,
-                                playerViewModel = playerViewModel
-                            )
-                            if (!route.isNullOrBlank()) {
-                                intentRouter.emitDeepLinkRoute(route)
+                            val target = com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkParser.parse(uriStr)
+                            val key: MultiboxNavKey? = when (target) {
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Song -> {
+                                    val albumId = target.albumId ?: appleCatalogRepository.resolveAlbumIdForTrack(target.trackId)
+                                    if (!albumId.isNullOrBlank()) {
+                                        MultiboxNavKey.AlbumDetail(
+                                            albumId = com.hitarashi.multibox.data.applemusic.AppleCatalogRepository.APPLE_ROUTE_PREFIX + albumId,
+                                            highlightTrackId = target.trackId
+                                        )
+                                    } else {
+                                        MultiboxNavKey.AppleLinkFallback(
+                                            url = target.rawUrl,
+                                            reason = "Could not locate parent album on Apple Music."
+                                        )
+                                    }
+                                }
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Album -> MultiboxNavKey.AlbumDetail(
+                                    albumId = com.hitarashi.multibox.data.applemusic.AppleCatalogRepository.APPLE_ROUTE_PREFIX + target.albumId,
+                                    highlightTrackId = target.highlightTrackId
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Artist -> MultiboxNavKey.ArtistDetail(
+                                    artistId = com.hitarashi.multibox.data.applemusic.AppleCatalogRepository.APPLE_ROUTE_PREFIX + target.artistId
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Playlist -> MultiboxNavKey.ApplePlaylistDetail(
+                                    playlistId = target.playlistId,
+                                    storefront = target.storefront
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Curator -> MultiboxNavKey.AppleCuratorDetail(
+                                    curatorId = target.curatorId,
+                                    storefront = target.storefront
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Station -> MultiboxNavKey.AppleStationDetail(
+                                    stationId = target.stationId,
+                                    storefront = target.storefront
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Charts -> MultiboxNavKey.AppleCharts(
+                                    genreId = target.genreId,
+                                    classical = target.isClassical,
+                                    storefront = target.storefront
+                                )
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Search -> {
+                                    if (target.query.isNotBlank()) {
+                                        playbackCoordinator.performSearch(target.query)
+                                    }
+                                    MultiboxNavKey.Search
+                                }
+                                is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Unsupported -> MultiboxNavKey.AppleLinkFallback(
+                                    url = target.rawUrl,
+                                    reason = target.reason
+                                )
+                                null -> null
+                            }
+                            if (key != null) {
+                                MultiboxDeepLinkBus.emit(MultiboxDeepLinkBus.Command.Navigate(key))
                             }
                         }
                     }
                     else -> {
                         if (intent != null) persistUriPermissionIfNeeded(intent, uri)
-                        playerViewModel.playExternalUri(uri)
+                        playbackCoordinator.playExternalUri(uri)
                     }
                 }
                 if (intent != null) clearExternalIntentPayload(intent)
             }
             is MainIntentCommand.PlaySharedAudio -> {
                 if (intent != null) persistUriPermissionIfNeeded(intent, command.uri)
-                playerViewModel.playExternalUri(command.uri)
+                playbackCoordinator.playExternalUri(command.uri)
                 if (intent != null) clearExternalIntentPayload(intent)
             }
             is MainIntentCommand.PlaySongFromWidget -> {
-                lifecycleScope.launch {
-                    val song = playerViewModel.observeSongs(listOf(command.songId))
-                        .firstOrNull()
-                        ?.firstOrNull()
-                    if (song != null) {
-                        playerViewModel.playSong(song)
-                        if (command.showPlayer) {
-                            playerViewModel.showPlayer()
-                        }
-                    }
-                }
+                playbackCoordinator.playSongById(command.songId, showPlayerSheet = command.showPlayer)
                 intent?.action = null
             }
         }
@@ -619,696 +530,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @androidx.annotation.OptIn(UnstableApi::class)
-    @Composable
-    private fun MainAppContent(
-        playerViewModel: PlayerViewModel,
-        mainViewModel: MainViewModel
-    ) = traceSection("MainActivity.MainAppContent") {
-        val navController = rememberNavController()
-        val isSyncing by mainViewModel.isSyncing.collectAsStateWithLifecycle()
-        val hasCompletedInitialSync by mainViewModel.hasCompletedInitialSync.collectAsStateWithLifecycle()
-        val syncProgress by mainViewModel.syncProgress.collectAsStateWithLifecycle()
-
-        val context = LocalContext.current
-        LaunchedEffect(Unit) {
-            mainViewModel.syncFailed.collect {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.sync_failed_toast),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-
-        val isMediaControllerReady by playerViewModel.isMediaControllerReady.collectAsStateWithLifecycle()
-        
-        val pendingPlaylistNav by intentRouter.pendingPlaylistNavigation.collectAsStateWithLifecycle()
-        var processedPlaylistId by remember { mutableStateOf<String?>(null) }
-        
-        LaunchedEffect(pendingPlaylistNav, isMediaControllerReady) {
-            val playlistId = pendingPlaylistNav
-            if (playlistId != null && playlistId != processedPlaylistId && isMediaControllerReady) {
-                processedPlaylistId = playlistId
-                var success = false
-                var attempts = 0
-                while (!success && attempts < 50) {
-                    try {
-                        success = navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlistId))
-                        if (success) {
-                            intentRouter.consumePlaylistNavigation()
-                        } else {
-                            delay(100)
-                            attempts++
-                        }
-                    } catch (e: IllegalArgumentException) {
-                        delay(100)
-                        attempts++
-                    }
-                }
-            } else if (playlistId == null) {
-                processedPlaylistId = null
-            }
-        }
-
-        val pendingUpdatesNav by intentRouter.pendingUpdatesNavigation.collectAsStateWithLifecycle()
-        LaunchedEffect(pendingUpdatesNav) {
-            if (!pendingUpdatesNav) return@LaunchedEffect
-            // The NavHost may not be attached yet when the activity is cold-started from the notification.
-            repeat(50) {
-                if (navController.navigateSafely(Screen.Updates.route)) {
-                    intentRouter.consumeUpdatesNavigation()
-                    return@LaunchedEffect
-                }
-                delay(100)
-            }
-            intentRouter.consumeUpdatesNavigation()
-        }
-
-        val pendingDeepLink by intentRouter.pendingDeepLinkRoute.collectAsStateWithLifecycle()
-        LaunchedEffect(pendingDeepLink) {
-            val route = pendingDeepLink ?: return@LaunchedEffect
-            repeat(50) {
-                if (navController.navigateSafely(route)) {
-                    intentRouter.consumeDeepLinkRoute()
-                    return@LaunchedEffect
-                }
-                delay(100)
-            }
-            intentRouter.consumeDeepLinkRoute()
-        }
-
-        var canShowLoadingIndicator by remember { mutableStateOf(false) }
-        var loadingShownTimestamp by remember { mutableStateOf(0L) }
-        val minimumDisplayDuration = 1500L
-
-        val shouldPotentiallyShowLoading = isSyncing && !hasCompletedInitialSync
-
-        LaunchedEffect(shouldPotentiallyShowLoading) {
-            if (shouldPotentiallyShowLoading) {
-                delay(300L)
-                if (mainViewModel.isSyncing.value && !mainViewModel.hasCompletedInitialSync.value) {
-                    canShowLoadingIndicator = true
-                    loadingShownTimestamp = System.currentTimeMillis()
-                }
-            } else {
-                if (canShowLoadingIndicator && loadingShownTimestamp > 0) {
-                    val elapsed = System.currentTimeMillis() - loadingShownTimestamp
-                    val remaining = minimumDisplayDuration - elapsed
-                    if (remaining > 0) {
-                        delay(remaining)
-                    }
-                }
-                canShowLoadingIndicator = false
-                loadingShownTimestamp = 0L
-            }
-        }
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            MainUI(playerViewModel, navController)
-
-            if (canShowLoadingIndicator) {
-                LoadingOverlay(syncProgress)
-            }
-        }
-    }
-
-    @androidx.annotation.OptIn(UnstableApi::class)
-    @Composable
-    private fun MainUI(
-        playerViewModel: PlayerViewModel,
-        navController: NavHostController
-    ) = traceSection("MainActivity.MainUI") {
-        val navBackStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = navBackStackEntry?.destination?.route
-        var isSearchBarActive by rememberSaveable { mutableStateOf(false) }
-        val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
-        val useNavigationRail =
-            windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-
-        val routesWithHiddenNavigationBar = remember {
-            setOf(
-                Screen.Settings.route,
-                Screen.Accounts.route,
-                Screen.TelegramCatalog.route,
-                Screen.MoviesHome.route,
-                Screen.ReadingDetail.route,
-                Screen.ReadingReader.route,
-                Screen.WatchCollection.route,
-                Screen.VideoDetail.route,
-                Screen.VideoSeasonDetail.route,
-                Screen.VideoEpisodeDetail.route,
-                Screen.PersonDetail.route,
-                Screen.VideoPlayer.route,
-                Screen.PlaylistDetail.route,
-                Screen.DailyMixScreen.route,
-                Screen.RecentlyPlayed.route,
-                Screen.GenreDetail.route,
-                Screen.AlbumDetail.route,
-                Screen.ArtistDetail.route,
-                Screen.DJSpace.route,
-                Screen.NavBarCrRad.route,
-                Screen.About.route,
-                Screen.Licenses.route,
-                Screen.Stats.route,
-                Screen.Recap.route,
-                Screen.EditTransition.route,
-                Screen.Experimental.route,
-                Screen.LyricsSettings.route,
-                Screen.ArtistSettings.route,
-                Screen.Equalizer.route,
-                Screen.SettingsCategory.route,
-                Screen.DelimiterConfig.route,
-                Screen.PaletteStyle.route,
-                Screen.DeviceCapabilities.route,
-                Screen.EasterEgg.route,
-                Screen.WordDelimiterConfig.route,
-                Screen.ExcludedDirectories.route,
-                Screen.AudioBookmarks.route,
-                Screen.AudioBookmarkFolder.route,
-                Screen.Updates.route
-            )
-        }
-        val shouldHideNavigationBar by remember(currentRoute, isSearchBarActive) {
-            derivedStateOf {
-                if (currentRoute == Screen.Search.route && isSearchBarActive) {
-                    true
-                } else {
-                    currentRoute?.let { route ->
-                        routesWithHiddenNavigationBar.any { hiddenRoute ->
-                            if (hiddenRoute.contains("{")) {
-                                route.startsWith(hiddenRoute.substringBefore("{"))
-                            } else {
-                                route == hiddenRoute
-                            }
-                        }
-                    } ?: false
-                }
-            }
-        }
-
-        val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
-        val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
-        val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
-        val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
-        val useSmoothCorners by playerViewModel.useSmoothCorners.collectAsStateWithLifecycle()
-        val isMiniPlayerDismissing by playerViewModel.isMiniPlayerDismissing.collectAsStateWithLifecycle()
-        val hapticsEnabled by playerViewModel.hapticsEnabled.collectAsStateWithLifecycle()
-        val rootView = LocalView.current
-        val platformHapticFeedback = LocalHapticFeedback.current
-        val appHapticsConfig = remember(hapticsEnabled) {
-            AppHapticsConfig(enabled = hapticsEnabled)
-        }
-        val scopedHapticFeedback = remember(platformHapticFeedback, appHapticsConfig.enabled) {
-            if (appHapticsConfig.enabled) platformHapticFeedback else NoOpHapticFeedback
-        }
-
-        val systemNavBarInset = sanitizeNavigationBarBottomInset(
-            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        )
-
-        LaunchedEffect(hapticsEnabled, rootView) {
-            rootView.isHapticFeedbackEnabled = hapticsEnabled
-            rootView.rootView?.isHapticFeedbackEnabled = hapticsEnabled
-        }
-
-        val horizontalPadding = if (navBarStyle == NavBarStyle.DEFAULT) {
-            if (systemNavBarInset > 30.dp) 14.dp else systemNavBarInset
-        } else {
-            0.dp
-        }
-        val animatedBottomBarPadding by animateDpAsState(
-            targetValue = if (navBarStyle == NavBarStyle.FULL_WIDTH) 0.dp else systemNavBarInset,
-            animationSpec = tween(400),
-            label = "BottomBarPadding"
-        )
-        val bottomBarPadding = animatedBottomBarPadding
-        val navBarHeight = resolveNavBarSurfaceHeight(navBarStyle, systemNavBarInset, navBarCompactMode)
-        val navBarOccupiedHeight by remember(systemNavBarInset, navBarCompactMode, useNavigationRail) {
-            derivedStateOf {
-                resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-            }
-        }
-        val navBarVisibilityProgressState = animateFloatAsState(
-            targetValue = if (shouldHideNavigationBar) 0f else 1f,
-            animationSpec = tween(
-                durationMillis = 220,
-                easing = LinearOutSlowInEasing
-            ),
-            label = "NavBarVisibilityProgress"
-        )
-        val navBarVisibilityProgress by navBarVisibilityProgressState
-        val visibleNavBarOccupiedHeight by remember(navBarOccupiedHeight, navBarVisibilityProgress) {
-            derivedStateOf { navBarOccupiedHeight * navBarVisibilityProgress }
-        }
-        val miniPlayerBottomMargin by remember(systemNavBarInset, visibleNavBarOccupiedHeight, useNavigationRail) {
-            derivedStateOf {
-                if (useNavigationRail) {
-                    systemNavBarInset
-                } else if (visibleNavBarOccupiedHeight > systemNavBarInset) {
-                    visibleNavBarOccupiedHeight
-                } else {
-                    systemNavBarInset
-                }
-            }
-        }
-        val shouldRenderNavigationBar by remember(shouldHideNavigationBar, navBarVisibilityProgress) {
-            derivedStateOf {
-                !shouldHideNavigationBar || navBarVisibilityProgress > 0.01f
-            }
-        }
-        val isNavBarEffectivelyHidden by remember(shouldHideNavigationBar, navBarVisibilityProgress, useNavigationRail) {
-            derivedStateOf {
-                useNavigationRail || (shouldHideNavigationBar && navBarVisibilityProgress <= 0.01f)
-            }
-        }
-
-        val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
-
-        val activeExperience by userPreferencesRepository.activeExperienceFlow
-            .collectAsStateWithLifecycle(initialValue = com.hitarashi.multibox.data.preferences.AppExperience.MUSIC)
-        val activeNavItems = remember(activeExperience) { navItemsForExperience(activeExperience) }
-
-        CompositionLocalProvider(
-            LocalAppHapticsConfig provides appHapticsConfig,
-            LocalHapticFeedback provides scopedHapticFeedback,
-            LocalShowScrollbar provides showScrollbar
-        ) {
-            val railVisible = useNavigationRail && !shouldHideNavigationBar
-            val animatedRailContentCornerRadius by animateDpAsState(
-                targetValue = if (railVisible) navBarCornerRadius.dp else 0.dp,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                label = "ScaffoldCornerRadiusForRail"
-            )
-            val animatedRailOffset by animateDpAsState(
-                targetValue = if (railVisible) 80.dp else 0.dp,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                label = "MiniPlayerRailOffset"
-            )
-
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val density = LocalDensity.current
-                val containerHeight = this.maxHeight
-                val containerWidth = this.maxWidth
-                val screenHeightPx = remember(containerHeight, density) {
-                    with(density) { containerHeight.toPx() }
-                }
-
-                val showPlayerContentInitially by remember {
-                    playerViewModel.stablePlayerState
-                        .map { it.currentSong?.id != null }
-                        .distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = false)
-                val isMusicPlaying by remember {
-                    playerViewModel.stablePlayerState
-                        .map { it.isPlaying }
-                        .distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = false)
-                // The recap story is full screen; its own Play button closes it so the
-                // player shows up again.
-                val routesWithHiddenMiniPlayer = remember {
-                    setOf(Screen.NavBarCrRad.route, Screen.Recap.route)
-                }
-                val shouldHideMiniPlayer by remember(currentRoute, activeExperience, isMusicPlaying) {
-                    derivedStateOf {
-                        currentRoute in routesWithHiddenMiniPlayer ||
-                            currentRoute?.startsWith(Screen.VideoPlayer.route.substringBefore("{")) == true ||
-                            (activeExperience != com.hitarashi.multibox.data.preferences.AppExperience.MUSIC && !isMusicPlaying)
-                    }
-                }
-
-                val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
-                val totalSheetHeightWhenContentCollapsedPx = if (showPlayerContentInitially && !shouldHideMiniPlayer) miniPlayerH else 0f
-
-                val bottomMargin = miniPlayerBottomMargin
-
-                val spacerPx = with(density) { MiniPlayerBottomSpacer.toPx() }
-                val bottomMarginPx = with(density) { bottomMargin.toPx() }
-                val sheetCollapsedTargetY = calculatePlayerSheetCollapsedTargetY(
-                    containerHeightPx = screenHeightPx,
-                    collapsedContentHeightPx = totalSheetHeightWhenContentCollapsedPx,
-                    bottomMarginPx = bottomMarginPx,
-                    bottomSpacerPx = spacerPx
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                ) {
-                    if (useNavigationRail) {
-                        AnimatedVisibility(
-                            visible = !shouldHideNavigationBar,
-                            enter = expandHorizontally(
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                            ) + fadeIn(animationSpec = tween(180)),
-                            exit = shrinkHorizontally(
-                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                            ) + fadeOut(animationSpec = tween(140))
-                        ) {
-                            val onSearchIconDoubleTap = remember(playerViewModel) {
-                                { playerViewModel.onSearchNavIconDoubleTapped() }
-                            }
-                            PlayerNavigationRail(
-                                navController = navController,
-                                navItems = activeNavItems,
-                                currentRoute = currentRoute,
-                                onSearchIconDoubleTap = onSearchIconDoubleTap
-                            )
-                        }
-                    }
-
-                    Scaffold(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .then(
-                                if (useNavigationRail) {
-                                    Modifier.clip(
-                                        RoundedCornerShape(
-                                            topStart = animatedRailContentCornerRadius,
-                                            bottomStart = animatedRailContentCornerRadius
-                                        )
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                bottomBar = {
-                    // Reserves the bar's height for innerPadding; the bar itself is drawn above
-                    // the player sheet further down.
-                    if (!useNavigationRail && shouldRenderNavigationBar) {
-                        Spacer(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(navBarOccupiedHeight)
-                        )
-                    }
-                }
-                ) { innerPadding ->
-                    val miniPlayerClearance =
-                        if (showPlayerContentInitially && !shouldHideMiniPlayer) {
-                            MiniPlayerHeight + MiniPlayerBottomSpacer
-                        } else {
-                            0.dp
-                        }
-                    val snackbarBottomClearance =
-                        innerPadding.calculateBottomPadding() + miniPlayerClearance + 8.dp
-                    CompositionLocalProvider(
-                        LocalMultiboxBottomOverlayPadding provides snackbarBottomClearance
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            AppNavigation(
-                                playerViewModel = playerViewModel,
-                                navController = navController,
-                                paddingValues = innerPadding,
-                                userPreferencesRepository = userPreferencesRepository,
-                                onSearchBarActiveChange = { isSearchBarActive = it }
-                            )
-
-                        val dismissUndoBarSlice by remember {
-                            playerViewModel.playerUiState
-                                .map { state ->
-                                    DismissUndoBarSlice(
-                                        isVisible = state.showDismissUndoBar,
-                                        durationMillis = state.undoBarVisibleDuration
-                                    )
-                                }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
-                        val onUndoDismissPlaylist = remember(playerViewModel) {
-                            { playerViewModel.undoDismissPlaylist() }
-                        }
-                        val onCloseDismissUndoBar = remember(playerViewModel) {
-                            { playerViewModel.hideDismissUndoBar() }
-                        }
-
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = dismissUndoBarSlice.isVisible,
-                            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerBottomSpacer)
-                                .padding(horizontal = horizontalPadding)
-                        ) {
-                            DismissUndoBar(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(MiniPlayerHeight)
-                                    .padding(horizontal = 14.dp),
-                                onUndo = onUndoDismissPlaylist,
-                                onClose = onCloseDismissUndoBar,
-                                durationMillis = dismissUndoBarSlice.durationMillis
-                            )
-                        }
-
-                        SmartMixHost(
-                            playerViewModel = playerViewModel,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerHeight)
-                                .padding(horizontal = horizontalPadding)
-                        )
-
-                        TelegramUploadSnackbarHost(
-                            coordinator = telegramChannelNotificationCoordinator,
-                            currentRoute = currentRoute,
-                            navController = navController,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = snackbarBottomClearance)
-                                .padding(horizontal = horizontalPadding)
-                        )
-                        }
-                    }
-                }
-                }
-
-                // Overlay the dim scrim and player sheet above both the navigation rail and main
-                // scaffold so expanding Now Playing covers the full window smoothly without
-                // unmounting the rail or shifting layout width mid-transition.
-                val isExpandedOrExpanding by remember {
-                    derivedStateOf {
-                        playerViewModel.playerContentExpansionFraction.value > 0.01f
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isExpandedOrExpanding,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 350)),
-                    exit = fadeOut(animationSpec = tween(durationMillis = 350)),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerLowest.copy(
-                                    alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.35f else 0.6f
-                                )
-                            )
-                            .pointerInput(Unit) {
-                                detectTapGestures {
-                                    playerViewModel.collapsePlayerSheet()
-                                }
-                            }
-                    )
-                }
-
-                val miniPlayerWidth = 460.dp
-                val miniPlayerPaddingStart: Dp
-                val miniPlayerPaddingEnd: Dp
-                if (useNavigationRail) {
-                    val contentWidth = (containerWidth - animatedRailOffset).coerceAtLeast(0.dp)
-                    val centeredPadding = maxOf(12.dp, (contentWidth - miniPlayerWidth) / 2)
-                    miniPlayerPaddingStart = animatedRailOffset + centeredPadding
-                    miniPlayerPaddingEnd = centeredPadding
-                } else {
-                    miniPlayerPaddingStart = horizontalPadding
-                    miniPlayerPaddingEnd = horizontalPadding
-                }
-
-                UnifiedPlayerSheetV2(
-                    playerViewModel = playerViewModel,
-                    sheetCollapsedTargetY = sheetCollapsedTargetY,
-                    collapsedStateHorizontalPadding = miniPlayerPaddingStart,
-                    collapsedStateHorizontalPaddingStart = miniPlayerPaddingStart,
-                    collapsedStateHorizontalPaddingEnd = miniPlayerPaddingEnd,
-                    hideMiniPlayer = shouldHideMiniPlayer,
-                    containerHeight = containerHeight,
-                    containerWidth = containerWidth,
-                    navController = navController,
-                    isNavBarHidden = isNavBarEffectivelyHidden
-                )
-
-                // Phones draw the bottom bar here, above the player sheet. The sheet's container
-                // spans the strip below the mini player, so in the Scaffold's bottomBar slot the
-                // navigation items sat under it and never received taps (#272).
-                if (!useNavigationRail && shouldRenderNavigationBar) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                    ) {
-                        val currentSongId by remember {
-                            playerViewModel.stablePlayerState
-                                .map { it.currentSong?.id }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = null)
-                        val showPlayerContentArea = currentSongId != null
-                        val navBarElevation = 3.dp
-
-                        val animatedNavBarCornerRadius = animateDpAsState(
-                            targetValue = navBarCornerRadius.dp,
-                            animationSpec = tween(400),
-                            label = "NavBarCornerRadius"
-                        )
-
-                        val animatedDefaultTopCornerRadius = animateDpAsState(
-                            targetValue = if (showPlayerContentArea && !isMiniPlayerDismissing) 10.dp else navBarCornerRadius.dp,
-                            animationSpec = tween(400),
-                            label = "NavBarDefaultTopCornerRadius"
-                        )
-
-                        var componentHeightPx by remember { mutableStateOf(0) }
-                        val shadowOverflowPx = remember(navBarElevation, density) {
-                            with(density) { (navBarElevation * 8).toPx() }
-                        }
-                        val bottomBarPaddingPx = remember(bottomBarPadding, density) {
-                            with(density) { bottomBarPadding.toPx() }
-                        }
-                        val navBarElevationPx = remember(navBarElevation, density) {
-                            with(density) { navBarElevation.toPx() }
-                        }
-                        val navBarShapeCache = remember { NavBarShapeCache() }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(navBarOccupiedHeight)
-                                .clipToBounds()
-                        ) {
-                            val onSearchIconDoubleTap = remember(playerViewModel) {
-                                { playerViewModel.onSearchNavIconDoubleTapped() }
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(bottom = bottomBarPadding)
-                                    .onSizeChanged { componentHeightPx = it.height }
-                                    .graphicsLayer {
-                                        val expansionHide = if (showPlayerContentArea) {
-                                            playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
-                                        } else {
-                                            0f
-                                        }
-                                        val routeHide = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
-                                        val hideFraction = maxOf(expansionHide, routeHide)
-                                        translationY = (componentHeightPx + shadowOverflowPx + bottomBarPaddingPx) * hideFraction
-                                        alpha = 1f
-                                    }
-                                    .height(navBarHeight)
-                                    .padding(horizontal = horizontalPadding)
-                                    .graphicsLayer {
-                                        val fraction = playerViewModel.playerContentExpansionFraction.value
-                                        val topDp = when {
-                                            navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
-                                            navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)
-                                            showPlayerContentArea -> if (fraction < 0.2f) {
-                                                lerp(navBarCornerRadius.dp, 26.dp, (fraction / 0.2f).coerceIn(0f, 1f))
-                                            } else {
-                                                26.dp
-                                            }
-                                            else -> navBarCornerRadius.dp
-                                        }
-                                        val bottomDp = when (navBarStyle) {
-                                            NavBarStyle.FULL_WIDTH -> 0.dp
-                                            else -> animatedNavBarCornerRadius.value
-                                        }
-                                        shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
-                                        clip = true
-                                        shadowElevation = navBarElevationPx
-                                    },
-                                color = NavigationBarDefaults.containerColor
-                            ) {
-                                PlayerInternalNavigationBar(
-                                    navController = navController,
-                                    navItems = activeNavItems,
-                                    currentRoute = currentRoute,
-                                    navBarStyle = navBarStyle,
-                                    compactMode = navBarCompactMode,
-                                    bottomBarPadding = bottomBarPadding,
-                                    onSearchIconDoubleTap = onSearchIconDoubleTap,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    @Composable
-    private fun LoadingOverlay(syncProgress: SyncProgress) {
-        val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = syncProgress.progress,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessLow
-            ),
-            label = "SyncProgressAnimation"
-        )
-        
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.9f))
-                .clickable(enabled = false, onClick = {}),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 32.dp)
-            ) {
-                CircularWavyProgressIndicator()
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.sync_preparing_library),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                
-                if (syncProgress.hasProgress) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    androidx.compose.material3.LinearWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.sync_scanned_count,
-                            syncProgress.currentCount,
-                            syncProgress.totalCount
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-
-    @androidx.annotation.OptIn(UnstableApi::class)
     override fun onStart() {
         super.onStart()
         LogUtils.d(this, "onStart")
-        playerViewModel.onMainActivityStart()
+        playbackCoordinator.onMainActivityStart()
 
         if (intent.getBooleanExtra("is_benchmark", false)) {
         }
@@ -1339,7 +564,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val dacManager = playerViewModel.usbDirectDacManager
+            val dacManager = playbackCoordinator.usbDirectDacManager
             if (dacManager.isExclusiveActive) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_VOLUME_UP -> {
@@ -1356,98 +581,14 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-}
-
-/**
- * Returns a cached Shape instance for a quantized (top, bottom) radius pair.
- * Because the instance identity is stable while the radii don't move past a
- * sub-pixel threshold, the graphics layer reuses its cached Outline between
- * frames and only re-clips when the radius actually changes.
- */
-private class NavBarShapeCache {
-    private var lastTopPx: Float = Float.NaN
-    private var lastBottomPx: Float = Float.NaN
-    private var lastSmooth: Boolean = true
-    private var cached: androidx.compose.ui.graphics.Shape = RectangleShape
-
-    fun get(
-        density: androidx.compose.ui.unit.Density,
-        topPx: Float,
-        bottomPx: Float,
-        smooth: Boolean
-    ): androidx.compose.ui.graphics.Shape {
-        if (smooth == lastSmooth &&
-            !lastTopPx.isNaN() &&
-            kotlin.math.abs(topPx - lastTopPx) < 0.5f &&
-            kotlin.math.abs(bottomPx - lastBottomPx) < 0.5f
-        ) {
-            return cached
-        }
-        lastTopPx = topPx
-        lastBottomPx = bottomPx
-        lastSmooth = smooth
-        cached = with(density) {
-            DynamicSmoothCornerShape(
-                useSmoothCorners = smooth,
-                topRadius = topPx.toDp(),
-                bottomRadius = bottomPx.toDp()
-            )
-        }
-        return cached
+    private fun mapLegacyRouteToNavKey(route: String): MultiboxNavKey? = when {
+        route.startsWith("album_detail/") -> MultiboxNavKey.AlbumDetail(route.removePrefix("album_detail/"))
+        route.startsWith("artist_detail/") -> MultiboxNavKey.ArtistDetail(route.removePrefix("artist_detail/"))
+        route.startsWith("playlist_detail/") -> MultiboxNavKey.PlaylistDetail(route.removePrefix("playlist_detail/"))
+        route.startsWith("genre_detail/") -> MultiboxNavKey.GenreDetail(route.removePrefix("genre_detail/"))
+        route == "updates" -> MultiboxNavKey.Updates
+        route == "settings" -> MultiboxNavKey.Settings
+        else -> null
     }
-}
 
-/**
- * Fixed-radius corner shape. Swaps AbsoluteSmoothCornerShape for a plain
- * RoundedCornerShape when smooth corners are disabled in settings. The radius
- * values are identical in both branches, so the animated radius behavior is
- * unchanged regardless of which delegate is active. The resulting Outline is
- * cached per (size, layoutDirection) so repeated draws are cheap.
- */
-private class DynamicSmoothCornerShape(
-    private val useSmoothCorners: Boolean,
-    private val topRadius: androidx.compose.ui.unit.Dp,
-    private val bottomRadius: androidx.compose.ui.unit.Dp
-) : androidx.compose.ui.graphics.Shape {
-
-    private var cachedSize: androidx.compose.ui.geometry.Size =
-        androidx.compose.ui.geometry.Size.Unspecified
-    private var cachedLayoutDirection: androidx.compose.ui.unit.LayoutDirection? = null
-    private var cachedOutline: androidx.compose.ui.graphics.Outline? = null
-
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density
-    ): androidx.compose.ui.graphics.Outline {
-        cachedOutline?.let {
-            if (cachedSize == size && cachedLayoutDirection == layoutDirection) return it
-        }
-
-        val delegate: androidx.compose.ui.graphics.Shape = if (useSmoothCorners) {
-            AbsoluteSmoothCornerShape(
-                cornerRadiusTL = topRadius,
-                smoothnessAsPercentTL = 60,
-                cornerRadiusTR = topRadius,
-                smoothnessAsPercentTR = 60,
-                cornerRadiusBL = bottomRadius,
-                smoothnessAsPercentBL = 60,
-                cornerRadiusBR = bottomRadius,
-                smoothnessAsPercentBR = 60
-            )
-        } else {
-            RoundedCornerShape(
-                topStart = topRadius,
-                topEnd = topRadius,
-                bottomEnd = bottomRadius,
-                bottomStart = bottomRadius
-            )
-        }
-
-        return delegate.createOutline(size, layoutDirection, density).also {
-            cachedSize = size
-            cachedLayoutDirection = layoutDirection
-            cachedOutline = it
-        }
-    }
 }

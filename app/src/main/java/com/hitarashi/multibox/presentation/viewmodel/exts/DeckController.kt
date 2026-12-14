@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -15,17 +16,33 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.hitarashi.multibox.data.service.player.HiResSampleRateCapAudioProcessor
 import com.hitarashi.multibox.data.service.player.SurroundDownmixProcessor
+import com.hitarashi.multibox.shared.presentation.viewmodel.MashupDeckController
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 @OptIn(UnstableApi::class)
 class DeckController(
     private val context: Context
-) {
+) : MashupDeckController {
     var player: ExoPlayer? = null
         private set
+
+    private val _isPlaying = MutableStateFlow(false)
+    override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    override fun loadSong(uriString: String) {
+        loadSong(Uri.parse(uriString))
+    }
 
     fun loadSong(songUri: Uri) {
         release()
         player = buildSafePlayer().apply {
+            addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _isPlaying.value = isPlaying
+                }
+            })
             setMediaItem(MediaItem.fromUri(songUri))
             prepare()
         }
@@ -105,7 +122,7 @@ class DeckController(
             }
     }
 
-    fun playPause() {
+    override fun playPause() {
         player?.let {
             if (it.isPlaying) {
                 it.pause()
@@ -115,34 +132,35 @@ class DeckController(
         }
     }
 
-    fun seek(progress: Float) {
+    override fun seek(progress: Float) {
         val duration = player?.duration?.takeIf { it > 0 } ?: return
         val position = (duration * progress).toLong()
         player?.seekTo(position)
     }
 
-    fun setSpeed(speed: Float) {
+    override fun setSpeed(speed: Float) {
         player?.playbackParameters = PlaybackParameters(speed)
     }
 
-    fun nudge(amountMs: Long) {
+    override fun nudge(amountMs: Long) {
         val duration = player?.duration ?: return
         val currentPosition = player?.currentPosition ?: return
         val newPosition = (currentPosition + amountMs).coerceIn(0, duration)
         player?.seekTo(newPosition)
     }
 
-    fun setDeckVolume(deckVolume: Float) {
+    override fun setDeckVolume(deckVolume: Float) {
         player?.volume = deckVolume
     }
 
-    fun getProgress(): Float {
+    override fun getProgress(): Float {
         val duration = player?.duration?.takeIf { it > 0 } ?: return 0f
         val position = player?.currentPosition ?: return 0f
         return (position.toFloat() / duration).coerceIn(0f, 1f)
     }
 
-    fun release() {
+    override fun release() {
+        _isPlaying.value = false
         player?.release()
         player = null
     }

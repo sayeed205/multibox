@@ -6,8 +6,6 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.presentation.viewmodel.ColorSchemeProcessor
-import dagger.Lazy
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -15,18 +13,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /** Serializes settings, foreground permission checks, and backup restores against the same cache. */
-@Singleton
-class FolderArtworkSettingsCoordinator @Inject constructor(
-    @ApplicationContext private val context: Context,
+class FolderArtworkSettingsCoordinator(
+    private val context: Context,
     private val preferences: UserPreferencesRepository,
     private val imageCacheManager: ImageCacheManager,
     private val artistImageRepository: ArtistImageRepository,
     private val syncManager: SyncManager,
-    private val colorSchemeProcessor: Lazy<ColorSchemeProcessor>
+    private val colorSchemeProcessorProvider: () -> ColorSchemeProcessor
 ) {
     private val mutex = Mutex()
     private var legacyCacheMigrated = false
@@ -72,7 +67,7 @@ class FolderArtworkSettingsCoordinator @Inject constructor(
         // Also retire readers/shrink jobs that observed an old file while deletion was running.
         AlbumArtUtils.bumpArtworkCacheGeneration()
         imageCacheManager.clearAllCoverArtCaches()
-        colorSchemeProcessor.get().invalidateLocalArtworkSchemes()
+        colorSchemeProcessorProvider().invalidateLocalArtworkSchemes()
         artistImageRepository.clearCache()
         AlbumArtUtils.notifyArtworkCacheInvalidated()
 

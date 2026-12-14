@@ -46,14 +46,14 @@ class AppModuleHttpHeadersTest {
             .build()
 
         val forwardedDefault = executeCapturingHeaders(
-            interceptor = AppModule.createDefaultHeadersInterceptor(defaultAcceptJson = false),
+            interceptor = createDefaultHeadersInterceptor(defaultAcceptJson = false),
             request = request
         )
         assertThat(forwardedDefault.header("User-Agent")).isEqualTo(chromeUa)
         assertThat(forwardedDefault.header("Accept")).isEqualTo("text/html")
 
         val forwardedFast = executeCapturingHeaders(
-            interceptor = AppModule.createDefaultHeadersInterceptor(defaultAcceptJson = true),
+            interceptor = createDefaultHeadersInterceptor(defaultAcceptJson = true),
             request = request
         )
         assertThat(forwardedFast.header("User-Agent")).isEqualTo(chromeUa)
@@ -67,7 +67,7 @@ class AppModuleHttpHeadersTest {
             .build()
 
         val forwardedDefault = executeCapturingHeaders(
-            interceptor = AppModule.createDefaultHeadersInterceptor(defaultAcceptJson = false),
+            interceptor = createDefaultHeadersInterceptor(defaultAcceptJson = false),
             request = request
         )
         assertThat(forwardedDefault.header("User-Agent"))
@@ -75,7 +75,7 @@ class AppModuleHttpHeadersTest {
         assertThat(forwardedDefault.header("Accept")).isNull()
 
         val forwardedFast = executeCapturingHeaders(
-            interceptor = AppModule.createDefaultHeadersInterceptor(defaultAcceptJson = true),
+            interceptor = createDefaultHeadersInterceptor(defaultAcceptJson = true),
             request = request
         )
         assertThat(forwardedFast.header("User-Agent"))

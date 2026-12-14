@@ -12,7 +12,6 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.utils.mediaStoreGenerationsChanged
 import com.hitarashi.multibox.utils.readExternalMediaStoreGenerations
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,49 +24,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import com.hitarashi.multibox.data.observer.MediaStoreObserver
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Data class representing the progress of the sync operation.
- */
-data class SyncProgress(
-    val isRunning: Boolean = false,
-    val currentCount: Int = 0,
-    val totalCount: Int = 0,
-    val isCompleted: Boolean = false,
-    val phase: SyncPhase = SyncPhase.IDLE
-) {
-    enum class SyncPhase {
-        IDLE,
-        FETCHING_MEDIASTORE,
-        PROCESSING_FILES,
-        SAVING_TO_DATABASE,
-        SCANNING_LRC,
-        CLEANING_CACHE,
-        SYNCING_CLOUD,
-        COMPLETING
-    }
-
-    val progress: Float
-        get() = if (totalCount > 0) currentCount.toFloat() / totalCount else 0f
-
-    val hasProgress: Boolean
-        get() = totalCount > 0
-    }
-
-@Singleton
-class SyncManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+class SyncManager constructor(
+    private val context: Context,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val mediaStoreObserver: MediaStoreObserver,
     private val localLibraryChangeTracker: LocalLibraryChangeTracker
-) {
+) : LibrarySyncGateway {
     private val workManager = WorkManager.getInstance(context)
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var mediaStoreAutoSyncJob: Job? = null
@@ -84,7 +52,7 @@ class SyncManager @Inject constructor(
     @Volatile
     private var currentSyncWorkId: UUID? = null
 
-    val isSyncing: Flow<Boolean> =
+    override val isSyncing: Flow<Boolean> =
         workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NAME)
             .map { workInfos ->
                 val isRunning = workInfos.any { it.state == WorkInfo.State.RUNNING }
@@ -105,7 +73,7 @@ class SyncManager @Inject constructor(
      * run still active. Used to surface a one-shot "sync failed" message to the user,
      * which the [syncProgress] flow alone cannot do (it silently reverts to idle).
      */
-    val syncFailed: Flow<Unit> =
+    override val syncFailed: Flow<Unit> =
         workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NAME)
             .map { workInfos ->
                 latestForegroundSyncWork(workInfos)?.state == WorkInfo.State.FAILED
@@ -151,7 +119,7 @@ class SyncManager @Inject constructor(
     /**
      * Flow that exposes the detailed sync progress including song count.
      */
-    val syncProgress: Flow<SyncProgress> =
+    override val syncProgress: Flow<SyncProgress> =
         workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NAME)
             .map { workInfos ->
                 val runningWork = workInfos.firstOrNull { it.state == WorkInfo.State.RUNNING }
@@ -237,7 +205,7 @@ class SyncManager @Inject constructor(
             replay = 1
         )
 
-    fun sync() {
+    override fun sync() {
         sharingScope.launch {
             val now = System.currentTimeMillis()
             val lastSyncTimestamp = userPreferencesRepository.getLastSyncTimestamp()
@@ -280,7 +248,7 @@ class SyncManager @Inject constructor(
      * Performs a full library rescan, ignoring the last sync timestamp.
      * Use this when the user explicitly wants to force a complete rescan.
      */
-    fun fullSync(deepScan: Boolean = true) {
+    override fun fullSync(deepScan: Boolean) {
         Timber.tag(TAG).i("Full sync requested - Scheduling full sync worker")
         enqueueSyncWork(
             request = SyncWorker.fullSyncWork(deepScan = deepScan),
@@ -293,7 +261,7 @@ class SyncManager @Inject constructor(
      * Local imported lyrics, favorites, and user metadata edits are removed for the rebuilt songs.
      * Use when local library data is corrupted or songs are missing.
      */
-    fun rebuildDatabase() {
+    override fun rebuildDatabase() {
         Timber.tag(TAG).i("Rebuild database requested - Scheduling rebuild worker")
         enqueueSyncWork(
             request = SyncWorker.rebuildDatabaseWork(),
@@ -306,7 +274,7 @@ class SyncManager @Inject constructor(
      * The worker detects directory-rule version changes, so this still becomes a full local pass
      * when the caller just changed the selected folders.
      */
-    fun forceRefresh() {
+    override fun forceRefresh() {
         Timber.tag(TAG).i("Manual local refresh requested - Scheduling incremental worker")
         enqueueSyncWork(
             // Explicit user request (refresh button, folder changes, end of setup): run now

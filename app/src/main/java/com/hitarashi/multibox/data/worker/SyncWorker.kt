@@ -5,7 +5,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.os.Build
 import android.provider.MediaStore
-import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.NetworkType
@@ -39,12 +38,11 @@ import com.hitarashi.multibox.utils.AudioMetaUtils.getAudioMetadata
 import com.hitarashi.multibox.utils.DirectoryRuleResolver
 import com.hitarashi.multibox.utils.LocalArtworkUri
 import com.hitarashi.multibox.utils.MultiboxDirectories
+import com.hitarashi.multibox.utils.ensureAllDirectories
 import com.hitarashi.multibox.utils.buildLocalAudioSelection
 import com.hitarashi.multibox.utils.normalizeMetadataTextOrEmpty
 import com.hitarashi.multibox.utils.splitArtistsByDelimiters
 import com.hitarashi.multibox.utils.traceAsyncSection
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -118,12 +116,9 @@ private fun isDefaultMetadata(value: String): Boolean {
         lower == "unknown album"
 }
 
-@HiltWorker
-class SyncWorker
-@AssistedInject
-constructor(
-        @Assisted appContext: Context,
-        @Assisted workerParams: WorkerParameters,
+class SyncWorker(
+        appContext: Context,
+        workerParams: WorkerParameters,
         private val musicDao: MusicDao,
         private val appleCatalogDao: AppleCatalogDao,
         private val userPreferencesRepository: UserPreferencesRepository,

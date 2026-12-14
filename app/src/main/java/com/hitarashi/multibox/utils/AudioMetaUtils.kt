@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import com.hitarashi.multibox.data.database.MusicDao
+import com.hitarashi.multibox.shared.ui.components.AudioMetaUtils as SharedAudioMetaUtils
 import java.io.File
 import java.util.Locale
 import timber.log.Timber
@@ -53,7 +54,7 @@ object AudioMetaUtils {
                     val format: MediaFormat = getTrackFormat(i)
                     val trackMime = format.getString(MediaFormat.KEY_MIME)
                     if (trackMime?.startsWith("audio/") == true) {
-                        mimeType = mimeType ?: trackMime
+                        mimeType = if (isGenericContainerMime(mimeType)) trackMime else (mimeType ?: trackMime)
                         sampleRate =
                             sampleRate ?: format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         bitrate = bitrate ?: if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
@@ -72,6 +73,17 @@ object AudioMetaUtils {
 
     }
 
+    private fun isGenericContainerMime(mimeType: String?): Boolean {
+        val normalized = mimeType?.trim()?.lowercase(Locale.ROOT)?.substringBefore(';') ?: return true
+        return normalized.isBlank() ||
+            normalized == "audio/mp4" ||
+            normalized == "audio/m4a" ||
+            normalized == "audio/x-m4a" ||
+            normalized == "audio/ogg" ||
+            normalized == "application/ogg" ||
+            normalized == "video/mp4"
+    }
+
     /**
      * MediaStore and MediaMetadataRetriever report Ogg Opus files with the container MIME type
      * (audio/ogg), which is indistinguishable from Ogg Vorbis; the .opus extension disambiguates.
@@ -83,6 +95,9 @@ object AudioMetaUtils {
         return if (isOggContainer && isOpusFile) "audio/opus" else mimeType
     }
 
+    fun resolveCodecMime(sampleMimeType: String?, codecs: String?): String? =
+        SharedAudioMetaUtils.resolveCodecMime(sampleMimeType, codecs)
+
     fun mimeTypeToFormat(mimeType: String?): String {
         val normalized = mimeType
             ?.trim()
@@ -93,35 +108,6 @@ object AudioMetaUtils {
         if (normalized.isBlank()) return "-"
 
         return when {
-            normalized == "audio/mpeg" ||
-                normalized == "audio/mp3" ||
-                normalized == "audio/x-mp3" ||
-                normalized == "audio/mpeg3" -> "mp3"
-
-            normalized == "audio/flac" ||
-                normalized == "audio/x-flac" -> "flac"
-
-            normalized == "audio/wav" ||
-                normalized == "audio/x-wav" ||
-                normalized == "audio/wave" ||
-                normalized == "audio/vnd.wave" -> "wav"
-
-            normalized == "audio/ogg" ||
-                normalized == "application/ogg" ||
-                normalized == "audio/vorbis" ||
-                normalized == "audio/x-vorbis" -> "ogg"
-
-            normalized == "audio/opus" ||
-                normalized == "audio/x-opus" -> "opus"
-
-            normalized == "audio/mp4" ||
-                normalized == "audio/m4a" ||
-                normalized == "audio/x-m4a" ||
-                normalized == "audio/mp4a-latm" -> "m4a"
-
-            normalized == "audio/aac" ||
-                normalized == "audio/aacp" -> "aac"
-
             normalized == "audio/amr" ||
                 normalized == "audio/amr-wb" ||
                 normalized == "audio/3gpp" -> "amr"
@@ -135,45 +121,8 @@ object AudioMetaUtils {
             normalized == "audio/x-ima-adpcm" ||
                 normalized == "audio/ima-adpcm" -> "ima"
 
-            normalized == "audio/alac" ||
-                normalized == "audio/x-alac" -> "alac"
-
-            normalized == "audio/aiff" ||
-                normalized == "audio/x-aiff" ||
-                normalized == "audio/aif" ||
-                normalized == "audio/x-aifc" -> "aiff"
-
-            normalized == "audio/x-ms-wma" ||
-                normalized == "audio/wma" -> "wma"
-
-            normalized == "audio/ac3" ||
-                normalized == "audio/eac3" ||
-                normalized == "audio/eac3-joc" -> "ac3"
-
-            normalized == "audio/vnd.dts" ||
-                normalized == "audio/vnd.dts.hd" -> "dts"
-
-            normalized == "audio/midi" ||
-                normalized == "audio/x-midi" ||
-                normalized == "audio/sp-midi" ||
-                normalized == "audio/x-mid" -> "midi"
-
-            normalized.contains("mp4a") -> "m4a"
-            normalized.contains("flac") -> "flac"
-            normalized.contains("opus") -> "opus"
-            normalized.contains("vorbis") || normalized.contains("ogg") -> "ogg"
-            normalized.contains("wav") || normalized.contains("wave") -> "wav"
-            normalized.contains("aac") -> "aac"
-            normalized.contains("mpeg") || normalized.contains("mp3") -> "mp3"
             normalized.contains("amr") -> "amr"
-            normalized.contains("alac") -> "alac"
-            normalized.contains("aiff") || normalized.contains("aif") -> "aiff"
-            normalized.contains("wma") -> "wma"
-            normalized.contains("dts") -> "dts"
-            normalized.contains("eac3") || normalized.contains("ac3") -> "ac3"
-            normalized.contains("midi") || normalized.contains("x-mid") -> "midi"
-            normalized.startsWith("audio/") -> normalized.substringAfter("audio/").ifBlank { "-" }
-            else -> "-"
+            else -> SharedAudioMetaUtils.mimeTypeToFormat(mimeType)
         }
     }
 }

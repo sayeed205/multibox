@@ -2,10 +2,7 @@ package com.hitarashi.multibox.data.playlist
 
 import android.content.Context
 import com.hitarashi.multibox.data.playlist.nlp.ArtistGenreTable
-import dagger.hilt.android.qualifiers.ApplicationContext
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Reads the shipped [ArtistGenreTable] asset for the artists a library actually contains.
@@ -16,12 +13,11 @@ import javax.inject.Singleton
  *
  * Every failure path returns [ArtistGenreTable.EMPTY]; it never throws and never blocks a mix.
  */
-@Singleton
-class ArtistGenreLoader @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class AndroidArtistGenreLoader constructor(
+    private val context: Context,
+) : ArtistGenreLoader {
     /** Genres for [artistKeys] (as produced by `LibraryIndex.artistKeysOf`), where known. */
-    fun load(artistKeys: Set<String>): ArtistGenreTable {
+    override fun load(artistKeys: Set<String>): ArtistGenreTable {
         if (artistKeys.isEmpty()) return ArtistGenreTable.EMPTY
         return try {
             context.assets.open(ASSET_PATH).bufferedReader().use { reader ->

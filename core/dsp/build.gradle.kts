@@ -1,74 +1,68 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.dagger.hilt.android)
-    alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.multiplatform.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.hitarashi.multibox.core.dsp"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
+kotlin {
+    jvmToolchain(21)
+
+    jvm {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
         }
     }
 
-    defaultConfig {
-        minSdk = 30
-        consumerProguardFiles("consumer-rules.pro")
-
-        externalNativeBuild {
-            cmake {
-                cppFlags += "-std=c++17"
-                abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+    android {
+        namespace = "com.hitarashi.multibox.core.dsp"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
             }
         }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+        minSdk = 30
+        withHostTest {}
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
+    applyDefaultHierarchyTemplate()
 
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-        unitTests.all { it.useJUnitPlatform() }
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":core:model"))
+            api(libs.compose.runtime)
+            api(libs.kotlinx.coroutines.core)
+            api(libs.kotlinx.serialization.json)
+        }
+
+        val jvmCommonMain = create("jvmCommonMain") {
+            dependsOn(commonMain.get())
+        }
+        jvmMain.get().dependsOn(jvmCommonMain)
+        androidMain.get().dependsOn(jvmCommonMain)
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit.jupiter.api)
+            implementation(libs.junit.jupiter.params)
+            runtimeOnly(libs.junit.jupiter.engine)
+            implementation(libs.junit)
+            runtimeOnly(libs.junit.vintage.engine)
+            runtimeOnly(libs.junitplatformlauncher)
+            implementation(libs.truth)
+        }
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-    }
-}
-
-dependencies {
-    api(project(":core:model"))
-
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.runtime)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.media3.exoplayer)
-
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.android.compiler)
-    implementation(libs.timber)
-
-    testImplementation(libs.junit.jupiter.api)
-    testImplementation(libs.junit.jupiter.params)
-    testRuntimeOnly(libs.junit.jupiter.engine)
-    testImplementation(libs.junit)
-    testRuntimeOnly(libs.junit.vintage.engine)
-    testRuntimeOnly(libs.junitplatformlauncher)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.mockk)
-    testImplementation(libs.truth)
-    testImplementation(kotlin("test"))
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }

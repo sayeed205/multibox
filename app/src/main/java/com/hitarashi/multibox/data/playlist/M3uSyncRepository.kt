@@ -13,14 +13,10 @@ import com.hitarashi.multibox.data.preferences.M3uSyncLink
 import com.hitarashi.multibox.data.preferences.M3uSyncPreferences
 import com.hitarashi.multibox.data.preferences.PlaylistPreferencesRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
-import com.hitarashi.multibox.di.AppScope
 import com.hitarashi.multibox.di.DispatcherProvider
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,14 +117,13 @@ internal fun m3uReplacementNames(
  * SAF traversal, stable identity markers, conflict detection and checkpoints stay behind this
  * boundary so UI and workers only need to request a sync.
  */
-@Singleton
-class M3uSyncRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+class M3uSyncRepository constructor(
+    private val context: Context,
     private val playlistRepository: PlaylistPreferencesRepository,
     private val musicRepository: MusicRepository,
     private val preferences: M3uSyncPreferences,
     private val dispatchers: DispatcherProvider,
-    @AppScope appScope: CoroutineScope,
+    appScope: CoroutineScope,
 ) {
     private val resolver: ContentResolver get() = context.contentResolver
     private val syncMutex = Mutex()

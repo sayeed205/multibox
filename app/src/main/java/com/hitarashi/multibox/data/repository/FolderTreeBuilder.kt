@@ -11,11 +11,9 @@ import com.hitarashi.multibox.utils.LocalArtworkUri
 import com.hitarashi.multibox.utils.StorageType
 import com.hitarashi.multibox.utils.StorageUtils
 import kotlinx.collections.immutable.toImmutableList
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class FolderTreeBuilder @Inject constructor() {
+// TODO(kmp): Remove legacy local MediaStore scanner once streaming + Telegram offline library replaces local playback
+class FolderTreeBuilder constructor() {
 
     fun buildFolderTree(
         folderSongs: List<FolderSongRow>,

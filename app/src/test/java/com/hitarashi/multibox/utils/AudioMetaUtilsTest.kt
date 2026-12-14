@@ -6,11 +6,15 @@ import org.junit.Test
 class AudioMetaUtilsTest {
 
     @Test
-    fun mimeTypeToFormat_mapsM4aVariants() {
+    fun mimeTypeToFormat_mapsM4aAndCodecs() {
         assertEquals("m4a", AudioMetaUtils.mimeTypeToFormat("audio/mp4"))
         assertEquals("m4a", AudioMetaUtils.mimeTypeToFormat("audio/m4a"))
         assertEquals("m4a", AudioMetaUtils.mimeTypeToFormat("audio/x-m4a"))
-        assertEquals("m4a", AudioMetaUtils.mimeTypeToFormat("audio/mp4a-latm"))
+        assertEquals("aac", AudioMetaUtils.mimeTypeToFormat("audio/mp4a-latm"))
+        assertEquals("alac", AudioMetaUtils.mimeTypeToFormat("audio/alac"))
+        assertEquals("flac", AudioMetaUtils.mimeTypeToFormat("audio/flac"))
+        assertEquals("ec3", AudioMetaUtils.mimeTypeToFormat("audio/eac3"))
+        assertEquals("dolby", AudioMetaUtils.mimeTypeToFormat("audio/eac3-joc"))
     }
 
     @Test

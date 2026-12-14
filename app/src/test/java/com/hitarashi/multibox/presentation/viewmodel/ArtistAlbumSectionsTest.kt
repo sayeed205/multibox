@@ -1,6 +1,7 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
 import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.shared.presentation.viewmodel.buildAlbumSections
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

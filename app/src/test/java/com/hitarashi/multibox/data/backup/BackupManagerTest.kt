@@ -50,9 +50,11 @@ class BackupManagerTest {
     )
 
     private val backupUri: Uri = mockk(relaxed = true)
+    private val backupUriString: String
+        get() = backupUri.toString()
 
     init {
-        coEvery { backupReader.detectFormat(backupUri) } returns Result.success(
+        coEvery { backupReader.detectFormat(backupUriString) } returns Result.success(
             BackupFormatDetector.Format.PXPL_V3_ZIP
         )
     }
@@ -61,7 +63,7 @@ class BackupManagerTest {
     fun `inspectBackup surfaces file and module warnings in the restore plan`() = runTest {
         val plan = restorePlan(selectedModules = setOf(BackupSection.ENGAGEMENT_STATS))
 
-        every { validationPipeline.validateFile(backupUri) } returns BackupValidationResult.Invalid(
+        every { validationPipeline.validateFile(backupUriString) } returns BackupValidationResult.Invalid(
             listOf(
                 ValidationError(
                     code = "FILE_EXTENSION",
@@ -70,10 +72,10 @@ class BackupManagerTest {
                 )
             )
         )
-        coEvery { restorePlanner.buildRestorePlan(backupUri) } returns Result.success(plan)
+        coEvery { restorePlanner.buildRestorePlan(backupUriString) } returns Result.success(plan)
         every { validationPipeline.validateManifest(plan.manifest) } returns BackupValidationResult.Valid
         coEvery {
-            backupReader.readModulePayload(backupUri, BackupSection.ENGAGEMENT_STATS.key)
+            backupReader.readModulePayload(backupUriString, BackupSection.ENGAGEMENT_STATS.key)
         } returns Result.success("""[{"playCount": 1}]""")
         every {
             validationPipeline.validateModulePayload(
@@ -107,11 +109,11 @@ class BackupManagerTest {
     fun `inspectBackup fails when the manifest lists a module without payload`() = runTest {
         val plan = restorePlan(selectedModules = setOf(BackupSection.FAVORITES))
 
-        every { validationPipeline.validateFile(backupUri) } returns BackupValidationResult.Valid
-        coEvery { restorePlanner.buildRestorePlan(backupUri) } returns Result.success(plan)
+        every { validationPipeline.validateFile(backupUriString) } returns BackupValidationResult.Valid
+        coEvery { restorePlanner.buildRestorePlan(backupUriString) } returns Result.success(plan)
         every { validationPipeline.validateManifest(plan.manifest) } returns BackupValidationResult.Valid
         coEvery {
-            backupReader.readModulePayload(backupUri, BackupSection.FAVORITES.key)
+            backupReader.readModulePayload(backupUriString, BackupSection.FAVORITES.key)
         } returns Result.failure(IllegalArgumentException("Module 'favorites' not found in backup"))
 
         val result = manager.inspectBackup(backupUri)
@@ -131,8 +133,8 @@ class BackupManagerTest {
             moduleSizeBytes = oversizedModule
         )
 
-        every { validationPipeline.validateFile(backupUri) } returns BackupValidationResult.Valid
-        coEvery { restorePlanner.buildRestorePlan(backupUri) } returns Result.success(plan)
+        every { validationPipeline.validateFile(backupUriString) } returns BackupValidationResult.Valid
+        coEvery { restorePlanner.buildRestorePlan(backupUriString) } returns Result.success(plan)
         every { validationPipeline.validateManifest(plan.manifest) } returns BackupValidationResult.Valid
 
         val result = manager.inspectBackup(backupUri).getOrThrow()

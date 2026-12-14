@@ -11,19 +11,19 @@ import kotlin.math.roundToInt
  * float literal 1.15f. The only float that leaves this object is `hundredths / 100f`.
  */
 object PlaybackSpeedUtils {
-    const val MIN_HUNDREDTHS = 25
-    const val MAX_HUNDREDTHS = 300
-    const val DEFAULT_HUNDREDTHS = 100
-    const val FINE_STEP_HUNDREDTHS = 5
+    const val MIN_HUNDREDTHS = PlaybackSpeedSpec.MIN_HUNDREDTHS
+    const val MAX_HUNDREDTHS = PlaybackSpeedSpec.MAX_HUNDREDTHS
+    const val DEFAULT_HUNDREDTHS = PlaybackSpeedSpec.DEFAULT_HUNDREDTHS
+    const val FINE_STEP_HUNDREDTHS = PlaybackSpeedSpec.FINE_STEP_HUNDREDTHS
 
-    const val MIN_SPEED = MIN_HUNDREDTHS / 100f
-    const val MAX_SPEED = MAX_HUNDREDTHS / 100f
-    const val DEFAULT_SPEED = DEFAULT_HUNDREDTHS / 100f
+    const val MIN_SPEED = PlaybackSpeedSpec.MIN_SPEED
+    const val MAX_SPEED = PlaybackSpeedSpec.MAX_SPEED
+    const val DEFAULT_SPEED = PlaybackSpeedSpec.DEFAULT_SPEED
 
     /** Material Slider `steps` (interior stops) for one stop every 0.05× across the range. */
-    const val SLIDER_STEPS = (MAX_HUNDREDTHS - MIN_HUNDREDTHS) / FINE_STEP_HUNDREDTHS - 1
+    const val SLIDER_STEPS = PlaybackSpeedSpec.SLIDER_STEPS
 
-    val PRESETS: List<Float> = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    val PRESETS: List<Float> = PlaybackSpeedSpec.PRESETS
 
     /** Longest text the exact-speed field accepts: two digits, a separator and two decimals. */
     const val MAX_INPUT_LENGTH = 5
@@ -35,14 +35,10 @@ object PlaybackSpeedUtils {
      * Speed in hundredths, clamped to the supported range. Non-finite input falls back to the
      * default; clamping happens before scaling so roundToInt never sees NaN or overflows.
      */
-    fun toHundredths(speed: Float): Int {
-        if (!speed.isFinite()) return DEFAULT_HUNDREDTHS
-        return (speed.coerceIn(MIN_SPEED, MAX_SPEED) * 100f).roundToInt()
-            .coerceIn(MIN_HUNDREDTHS, MAX_HUNDREDTHS)
-    }
+    fun toHundredths(speed: Float): Int = PlaybackSpeedSpec.toHundredths(speed)
 
     /** Canonical stored form: clamped and rounded to 0.01 (0.74999994f becomes 0.75f). */
-    fun normalize(speed: Float): Float = toHundredths(speed) / 100f
+    fun normalize(speed: Float): Float = PlaybackSpeedSpec.normalize(speed)
 
     /** Nearest 0.05 stop, for slider values that come back as 1.1499999f and similar. */
     fun snapToFineStep(speed: Float): Float {

@@ -7,7 +7,6 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.presentation.viewmodel.ColorSchemeProcessor
-import dagger.Lazy
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -66,7 +65,7 @@ class FolderArtworkSettingsCoordinatorTest {
         coEvery { AlbumArtCacheManager.clearAllCache(context) } returns 0
         coordinator = FolderArtworkSettingsCoordinator(
             context, preferences, imageCacheManager, artistImageRepository, syncManager,
-            Lazy { colorSchemeProcessor }
+            { colorSchemeProcessor }
         )
     }
 

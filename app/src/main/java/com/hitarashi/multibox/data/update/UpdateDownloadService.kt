@@ -7,16 +7,13 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
@@ -27,19 +24,12 @@ import timber.log.Timber
  */
 class UpdateDownloadService : Service() {
 
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface UpdateDownloadServiceEntryPoint {
-        fun appUpdateManager(): AppUpdateManager
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val manager = EntryPointAccessors.fromApplication(applicationContext, UpdateDownloadServiceEntryPoint::class.java)
-            .appUpdateManager()
+        val manager = GlobalContext.get().get<AppUpdateManager>()
         val downloading = manager.status.value as? UpdateStatus.Downloading
         // startForeground must run even when there is nothing left to do, or the system
         // treats the startForegroundService() call as a broken promise.

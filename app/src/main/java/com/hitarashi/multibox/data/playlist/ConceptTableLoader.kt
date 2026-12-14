@@ -2,10 +2,7 @@ package com.hitarashi.multibox.data.playlist
 
 import android.content.Context
 import com.hitarashi.multibox.data.playlist.nlp.ConceptTable
-import dagger.hilt.android.qualifiers.ApplicationContext
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Loads the shipped [ConceptTable] asset once and keeps it for the process lifetime.
@@ -18,17 +15,16 @@ import javax.inject.Singleton
  * so a missing, truncated or corrupt asset costs SmartMix its extra vocabulary and nothing else.
  * It never throws and never blocks a mix.
  */
-@Singleton
-class ConceptTableLoader @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class AndroidConceptTableLoader constructor(
+    private val context: Context,
+) : ConceptTableLoader {
     @Volatile private var cached: ConceptTable? = null
 
     /**
      * The parsed table, loaded on first use. Safe to call from any thread: a lost race costs one
      * redundant parse of a ~200KB text file, which is cheaper than holding a lock on every mix.
      */
-    fun load(): ConceptTable {
+    override fun load(): ConceptTable {
         cached?.let { return it }
         val table = try {
             context.assets.open(ASSET_PATH).bufferedReader().use { reader ->

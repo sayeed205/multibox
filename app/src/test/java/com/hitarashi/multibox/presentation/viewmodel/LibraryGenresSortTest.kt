@@ -2,6 +2,7 @@ package com.hitarashi.multibox.presentation.viewmodel
 
 import com.hitarashi.multibox.data.model.Genre
 import com.hitarashi.multibox.data.model.SortOption
+import com.hitarashi.multibox.shared.presentation.viewmodel.sortGenresList
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

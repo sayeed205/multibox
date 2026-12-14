@@ -1,31 +1,11 @@
 package com.hitarashi.multibox.utils
 
-import com.hitarashi.multibox.data.model.Lyrics
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-
-data class ValidatedLyricsImport(
-    val sanitizedContent: String,
-    val parsedLyrics: Lyrics
-)
-
-enum class LyricsImportFailureReason {
-    UNSUPPORTED_EXTENSION,
-    UNSUPPORTED_MIME_TYPE,
-    FILE_TOO_LARGE,
-    EMPTY_CONTENT,
-    INVALID_ENCODING,
-    INVALID_LYRICS_CONTENT
-}
-
-sealed interface LyricsImportValidationResult {
-    data class Valid(val value: ValidatedLyricsImport) : LyricsImportValidationResult
-    data class Invalid(val reason: LyricsImportFailureReason) : LyricsImportValidationResult
-}
 
 object LyricsImportSecurity {
     const val MAX_LYRICS_FILE_BYTES = 256 * 1024

@@ -1,10 +1,10 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
-import androidx.lifecycle.SavedStateHandle
 import com.hitarashi.multibox.MainCoroutineExtension
 import com.hitarashi.multibox.data.model.Genre
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.di.DispatcherProvider
+import com.hitarashi.multibox.shared.presentation.viewmodel.GenreDetailViewModel
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -98,9 +98,7 @@ class GenreDetailViewModelTest {
 
     private fun createViewModel(genreArgument: String) = GenreDetailViewModel(
         musicRepository = musicRepository,
-        savedStateHandle = SavedStateHandle(
-            mapOf("genreId" to URLEncoder.encode(genreArgument, "UTF-8"))
-        ),
+        rawGenreId = URLEncoder.encode(genreArgument, "UTF-8"),
         dispatchers = dispatchers
     )
 }

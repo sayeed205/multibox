@@ -8,12 +8,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import dagger.hilt.android.AndroidEntryPoint
-import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
+import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
 import com.hitarashi.multibox.presentation.components.external.ExternalPlayerOverlay
 import com.hitarashi.multibox.ui.theme.MultiboxTheme
 import android.content.Intent.EXTRA_STREAM
@@ -22,19 +20,18 @@ import com.hitarashi.multibox.data.preferences.AppThemeMode
 import com.hitarashi.multibox.data.preferences.ThemePreferencesRepository
 import com.hitarashi.multibox.data.preferences.ThemePreset
 import com.hitarashi.multibox.data.preferences.InterfaceAppearance
-import javax.inject.Inject
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@AndroidEntryPoint
-class ExternalPlayerActivity : ComponentActivity() {
+class ExternalPlayerActivity : ComponentActivity(), KoinComponent {
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(com.hitarashi.multibox.utils.AppLocaleManager.wrapContext(newBase))
     }
 
-    private val playerViewModel: PlayerViewModel by viewModels()
-    @Inject
-    lateinit var themePreferencesRepository: ThemePreferencesRepository
+    private val playbackCoordinator: AndroidPlaybackSessionCoordinator by inject()
+    private val themePreferencesRepository: ThemePreferencesRepository by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -65,7 +62,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                 interfaceAppearance = interfaceAppearance
             ) {
                 ExternalPlayerOverlay(
-                    playerViewModel = playerViewModel,
+                    coordinator = playbackCoordinator,
                     onDismiss = { finish() },
                     onOpenFullPlayer = { openFullPlayer() }
                 )
@@ -87,7 +84,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    playbackCoordinator.playExternalUri(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -95,7 +92,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    playbackCoordinator.playExternalUri(uri)
                 }
                 clearExternalIntentPayload(intent)
             }

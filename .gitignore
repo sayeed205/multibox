@@ -35,6 +35,7 @@ app/release/
 wear/build/
 wear/release/
 shared/build/
+desktopApp/build/
 baselineprofile/build/
 core/*/build/
 feature/*/build/
@@ -49,3 +50,5 @@ markdown.xml
 graphify-out/
 
 /skills
+
+.session

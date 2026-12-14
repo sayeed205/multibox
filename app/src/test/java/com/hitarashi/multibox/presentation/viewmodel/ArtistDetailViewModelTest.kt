@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.presentation.viewmodel
 
-import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.hitarashi.multibox.MainCoroutineExtension
 import com.hitarashi.multibox.data.model.Artist
@@ -8,6 +7,8 @@ import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
+import com.hitarashi.multibox.shared.presentation.viewmodel.ArtistDetailViewModel
+import com.hitarashi.multibox.shared.presentation.viewmodel.collapseKey
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -128,7 +129,6 @@ class ArtistDetailViewModelTest {
     }
 
     private fun createViewModel() = ArtistDetailViewModel(
-        context = mockk(relaxed = true),
         musicRepository = musicRepository,
         artistImageRepository = artistImageRepository,
         userPreferencesRepository = userPreferencesRepository,
@@ -138,8 +138,8 @@ class ArtistDetailViewModelTest {
         telegramDownloadManager = mockk(relaxed = true) {
             io.mockk.every { downloadStates } returns MutableStateFlow(emptyMap())
         },
-        themeStateHolder = mockk(relaxed = true),
-        savedStateHandle = SavedStateHandle(mapOf("artistId" to ArtistId.toString()))
+        colorSchemeProvider = mockk(relaxed = true),
+        artistIdFlow = MutableStateFlow(ArtistId.toString())
     )
 
     private fun ArtistDetailViewModel.sectionKey(title: String): String =

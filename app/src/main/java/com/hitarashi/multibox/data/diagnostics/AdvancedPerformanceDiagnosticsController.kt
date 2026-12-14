@@ -1,8 +1,6 @@
 package com.hitarashi.multibox.data.diagnostics
 
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,8 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 
-@Singleton
-class AdvancedPerformanceDiagnosticsController @Inject constructor(
+class AdvancedPerformanceDiagnosticsController constructor(
     private val userPreferencesRepository: UserPreferencesRepository
 ) {
     private val stallMonitor = MainThreadStallMonitor()
@@ -37,9 +34,10 @@ class AdvancedPerformanceDiagnosticsController @Inject constructor(
                 )
                 sessionActive = active
                 expiryJob?.cancel()
-                if (active && settings.expiresAtEpochMs != null) {
+                val expiresAt = settings.expiresAtEpochMs
+                if (active && expiresAt != null) {
                     expiryJob = scope.launch {
-                        val delayMs = settings.expiresAtEpochMs - System.currentTimeMillis()
+                        val delayMs = expiresAt - System.currentTimeMillis()
                         if (delayMs > 0L) delay(delayMs)
                         userPreferencesRepository.disableExpiredAdvancedPerformanceDiagnostics()
                     }

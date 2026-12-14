@@ -9,23 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import com.hitarashi.multibox.R
 import com.hitarashi.multibox.data.service.player.DualPlayerEngine
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
-
-/** Kind of local audio output, used for icons and labels in the output picker. */
-enum class AudioOutputKind { PhoneSpeaker, Wired, Usb, Bluetooth, HearingAid, Other }
-
-data class AudioOutputDevice(
-    val id: Int,
-    val name: String,
-    val kind: AudioOutputKind,
-    /** Where playback is currently heard (explicit choice or the system's route). */
-    val isActive: Boolean,
-)
 
 /**
  * Lists the audio outputs currently connected to the phone and lets the user send playback
@@ -38,15 +24,14 @@ data class AudioOutputDevice(
  * Connecting devices that are paired but not connected is left to the system output switcher
  * or Bluetooth settings, which the picker links to.
  */
-@Singleton
-class AudioOutputStateHolder @Inject constructor(
-    @ApplicationContext private val context: Context,
+class AudioOutputStateHolder constructor(
+    private val context: Context,
     private val engine: DualPlayerEngine,
-) {
+) : AudioOutputGateway {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val _outputs = MutableStateFlow<List<AudioOutputDevice>>(emptyList())
-    val outputs: StateFlow<List<AudioOutputDevice>> = _outputs.asStateFlow()
+    override val outputs: StateFlow<List<AudioOutputDevice>> = _outputs.asStateFlow()
 
     private var preferredDeviceId: Int? = null
     private var pickerActive = false
@@ -66,18 +51,18 @@ class AudioOutputStateHolder @Inject constructor(
     }
 
     /** Starts tracking devices while the picker is open; cheap to call repeatedly. */
-    fun start() {
+    override fun start() {
         pickerActive = true
         updateDeviceCallback()
         refresh()
     }
 
-    fun stop() {
+    override fun stop() {
         pickerActive = false
         updateDeviceCallback()
     }
 
-    fun select(deviceId: Int) {
+    override fun select(deviceId: Int) {
         val device = mediaOutputs().firstOrNull { it.id == deviceId } ?: return
         val systemRoute = systemMediaRoute()
         if (systemRoute != null && sameEndpoint(systemRoute, device)) {

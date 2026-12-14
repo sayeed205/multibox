@@ -14,7 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.hitarashi.multibox.data.diagnostics.PerformanceMetrics
 import com.hitarashi.multibox.data.media.AudioMetadataReader
-import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
+import com.hitarashi.multibox.data.preferences.readUseFolderAlbumArtBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -381,7 +381,7 @@ object AlbumArtUtils {
      */
     internal fun isFolderAlbumArtEnabled(appContext: Context): Boolean {
         val preferred = folderAlbumArtPreference
-            ?: UserPreferencesRepository.readUseFolderAlbumArtBlocking(appContext)
+            ?: readUseFolderAlbumArtBlocking(appContext)
                 .also { folderAlbumArtPreference = it }
         return preferred && canReadImageFiles(appContext)
     }

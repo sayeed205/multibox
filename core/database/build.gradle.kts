@@ -1,87 +1,72 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.multiplatform.library)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.dagger.hilt.android)
+    alias(libs.plugins.androidx.room)
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.hitarashi.multibox.core.database"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
+kotlin {
+    jvmToolchain(21)
+
+    jvm {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
         }
     }
 
-    defaultConfig {
+    android {
+        namespace = "com.hitarashi.multibox.core.database"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         minSdk = 30
-        consumerProguardFiles("consumer-rules.pro")
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        withHostTest {}
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
     }
 
     sourceSets {
-        getByName("androidTest") {
-            assets.directories.add(file("$projectDir/schemas").path)
+        commonMain.dependencies {
+            api(project(":core:model"))
+            api(libs.androidx.room.runtime)
+            api(libs.androidx.room.paging)
+            api(libs.androidx.paging.common)
+            api(libs.androidx.sqlite.bundled)
+            api(libs.kotlinx.coroutines.core)
+            api(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.datetime)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit.jupiter.api)
+            implementation(libs.junit.jupiter.params)
+            runtimeOnly(libs.junit.jupiter.engine)
+            implementation(libs.junit)
+            runtimeOnly(libs.junit.vintage.engine)
+            runtimeOnly(libs.junitplatformlauncher)
+            implementation(libs.truth)
         }
     }
-
-    buildFeatures {
-        buildConfig = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-        unitTests.all { it.useJUnitPlatform() }
-    }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-    arg("room.incremental", "true")
-    arg("room.generateKotlin", "true")
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-    }
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
-    api(project(":core:model"))
+    add("kspJvm", libs.androidx.room.compiler)
+    add("kspAndroid", libs.androidx.room.compiler)
+}
 
-    api(libs.androidx.room.runtime)
-    api(libs.androidx.room.ktx)
-    api(libs.androidx.room.paging)
-    ksp(libs.androidx.room.compiler)
-
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.gson)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.android.compiler)
-    implementation(libs.timber)
-
-    testImplementation(libs.junit.jupiter.api)
-    testImplementation(libs.junit.jupiter.params)
-    testRuntimeOnly(libs.junit.jupiter.engine)
-    testImplementation(libs.junit)
-    testRuntimeOnly(libs.junit.vintage.engine)
-    testRuntimeOnly(libs.junitplatformlauncher)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.truth)
-    testImplementation(libs.org.json)
-    testImplementation(kotlin("test"))
-
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.test.core)
-    androidTestImplementation(libs.androidx.test.rules)
-    androidTestImplementation(libs.androidx.room.testing)
-    androidTestImplementation(libs.kotlinx.coroutines.test)
-    androidTestImplementation(libs.truth)
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }

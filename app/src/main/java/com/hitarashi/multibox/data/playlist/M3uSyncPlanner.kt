@@ -1,19 +1,11 @@
 package com.hitarashi.multibox.data.playlist
 
-import kotlinx.serialization.Serializable
-
 internal enum class M3uSyncAction {
     NONE,
     EXPORT,
     IMPORT,
     CONFLICT,
 }
-
-@Serializable
-data class M3uSyncCheckpoint(
-    val appHash: String,
-    val fileHash: String,
-)
 
 internal object M3uSyncPlanner {
     fun decide(

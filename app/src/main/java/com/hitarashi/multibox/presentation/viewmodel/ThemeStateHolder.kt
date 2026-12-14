@@ -27,11 +27,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class ThemeStateHolder @Inject constructor(
+class ThemeStateHolder constructor(
     private val colorSchemeProcessor: ColorSchemeProcessor,
     private val themePreferencesRepository: ThemePreferencesRepository
 ) {

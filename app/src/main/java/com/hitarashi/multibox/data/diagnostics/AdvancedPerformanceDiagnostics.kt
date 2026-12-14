@@ -1,6 +1,7 @@
 package com.hitarashi.multibox.data.diagnostics
 
 import android.os.Trace
+import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import java.util.ArrayDeque
 
 /**
@@ -11,7 +12,7 @@ import java.util.ArrayDeque
  */
 object AdvancedPerformanceDiagnostics {
     const val MAX_EVENTS = 120
-    const val DEFAULT_SESSION_DURATION_MS = 24L * 60L * 60L * 1_000L
+    const val DEFAULT_SESSION_DURATION_MS = UserPreferencesRepository.DEFAULT_DIAGNOSTICS_SESSION_DURATION_MS
     const val FRAME_STALL_THRESHOLD_MS = 100L
 
     object EventTypes {

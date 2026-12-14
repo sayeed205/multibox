@@ -11,9 +11,6 @@ import com.hitarashi.multibox.data.service.player.DualPlayerEngine
 import com.hitarashi.multibox.data.preferences.PreviousButtonBehavior
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.preferences.shouldRestartCurrentTrack
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,12 +31,11 @@ import com.hitarashi.multibox.utils.QueueUtils
 import com.hitarashi.multibox.utils.MediaItemBuilder
 import kotlin.math.abs
 
-@Singleton
-class PlaybackStateHolder @Inject constructor(
+class PlaybackStateHolder constructor(
     private val dualPlayerEngine: DualPlayerEngine,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val queueStateHolder: QueueStateHolder,
-    @param:ApplicationContext private val appContext: Context
+    private val appContext: Context
 ) {
     companion object {
         private const val TAG = "PlaybackStateHolder"

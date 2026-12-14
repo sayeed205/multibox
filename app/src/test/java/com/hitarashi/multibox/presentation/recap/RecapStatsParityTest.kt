@@ -13,6 +13,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
+import kotlinx.datetime.toKotlinTimeZone
 import org.junit.jupiter.api.Test
 
 /**
@@ -27,10 +28,8 @@ class RecapStatsParityTest {
     private val now = LocalDateTime.of(2026, 10, 23, 12, 0)
 
     private val repository = PlaybackStatsRepository(
-        mockk(relaxed = true) {
-            every { filesDir } returns createTempDirectory("recap-stats-parity-test-").toFile()
-            every { getString(R.string.presentation_batch_g_stats_week_label, *anyVararg()) } returns "Week"
-        }
+        statsRootDir = createTempDirectory("recap-stats-parity-test-").toFile().absolutePath,
+        weekLabelFormatter = { "Week" }
     )
 
     private val songs = listOf(
@@ -63,7 +62,7 @@ class RecapStatsParityTest {
         songs = songs,
         nowMillis = nowMillis,
         allEvents = events,
-        zoneId = zone
+        timeZone = zone.toKotlinTimeZone()
     )
 
     private val slides = buildRecapSlides(
@@ -72,7 +71,7 @@ class RecapStatsParityTest {
             songs = songs,
             nowMillis = nowMillis,
             allEvents = events,
-            zoneId = zone
+            timeZone = zone.toKotlinTimeZone()
         )!!,
         isSoFar = true,
         artistImages = emptyMap(),

@@ -10,8 +10,6 @@ import android.content.pm.SigningInfo
 import android.os.Build
 import com.hitarashi.multibox.BuildConfig
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
-import com.hitarashi.multibox.di.AppScope
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,60 +31,26 @@ import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 
-sealed interface UpdateStatus {
-    data object Idle : UpdateStatus
-    data object Checking : UpdateStatus
-    data class UpToDate(val channel: UpdateChannel) : UpdateStatus
-
-    /**
-     * [requiresReinstall] means the release is signed differently from this install (other
-     * channel, or a side-loaded build), so Android refuses to install it over the app.
-     */
-    data class Available(val release: AppRelease, val requiresReinstall: Boolean) : UpdateStatus
-    data class Downloading(val release: AppRelease, val progress: Float?) : UpdateStatus
-    data class AwaitingInstallPermission(val release: AppRelease) : UpdateStatus
-    data class AwaitingConfirmation(val release: AppRelease, val confirmIntent: Intent) : UpdateStatus
-    data class Installing(val release: AppRelease) : UpdateStatus
-    data class Failed(val error: UpdateError, val release: AppRelease?) : UpdateStatus
-}
-
-enum class UpdateError {
-    CHECK_FAILED,
-    NOTHING_PUBLISHED,
-    DOWNLOAD_FAILED,
-    INVALID_APK,
-    NOT_NEWER,
-    INSTALL_FAILED,
-}
-
-/**
- * Checks the selected channel for a newer build and installs same-channel updates through
- * [PackageInstaller]. Cross-channel releases are only reported: F-Droid and GitHub builds are
- * signed with different keys, so moving between them needs an uninstall the user drives.
- */
-@Singleton
-class AppUpdateManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+class AppUpdateManager constructor(
+    private val context: Context,
     private val releaseSource: AppReleaseSource,
     private val preferences: UserPreferencesRepository,
     baseClient: OkHttpClient,
-    @AppScope private val scope: CoroutineScope,
-) {
-    val installedVersionName: String = BuildConfig.VERSION_NAME
-    val installedChannel: UpdateChannel = UpdateChannel.ofVersionName(installedVersionName)
+    private val scope: CoroutineScope,
+) : AppUpdateGateway {
+    override val installedVersionName: String = BuildConfig.VERSION_NAME
+    override val installedChannel: UpdateChannel = UpdateChannel.ofVersionName(installedVersionName)
 
-    val selectedChannel: Flow<UpdateChannel> =
+    override val selectedChannel: Flow<UpdateChannel> =
         preferences.updateChannelFlow.map { it ?: installedChannel }
 
     /** F-Droid already notifies its users, so background checks are opt-in there. */
-    val autoCheckEnabled: Flow<Boolean> =
+    override val autoCheckEnabled: Flow<Boolean> =
         preferences.updateAutoCheckFlow.map { it ?: (installedChannel == UpdateChannel.ALPHA) }
 
     private val _status = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
-    val status: StateFlow<UpdateStatus> = _status.asStateFlow()
+    override val status: StateFlow<UpdateStatus> = _status.asStateFlow()
 
     private val downloadClient = baseClient.newBuilder()
         .readTimeout(60, TimeUnit.SECONDS)
@@ -117,7 +81,7 @@ class AppUpdateManager @Inject constructor(
         }
     }
 
-    fun setChannel(channel: UpdateChannel) {
+    override fun setChannel(channel: UpdateChannel) {
         job?.cancel()
         job = scope.launch {
             preferences.setUpdateChannel(channel)
@@ -125,11 +89,11 @@ class AppUpdateManager @Inject constructor(
         }
     }
 
-    fun setAutoCheck(enabled: Boolean) {
+    override fun setAutoCheck(enabled: Boolean) {
         scope.launch { preferences.setUpdateAutoCheck(enabled) }
     }
 
-    fun checkNow() {
+    override fun checkNow() {
         job?.cancel()
         job = scope.launch { runCheck() }
     }
@@ -161,7 +125,7 @@ class AppUpdateManager @Inject constructor(
         }
     }
 
-    fun downloadAndInstall() {
+    override fun downloadAndInstall() {
         val available = _status.value as? UpdateStatus.Available ?: return
         if (available.requiresReinstall) return
         val release = available.release
@@ -208,7 +172,7 @@ class AppUpdateManager @Inject constructor(
      * Stops a download or an install still waiting for the "install unknown apps" grant. Once a
      * session is committed, the system prompt owns the decision and reports back on its own.
      */
-    fun cancel() {
+    override fun cancel() {
         val current = _status.value
         if (current !is UpdateStatus.Downloading && current !is UpdateStatus.AwaitingInstallPermission) return
         job?.cancel()
@@ -218,7 +182,7 @@ class AppUpdateManager @Inject constructor(
     }
 
     /** Resumes an install that waited for the "install unknown apps" grant. */
-    fun resumeInstall() {
+    override fun resumeInstall() {
         val waiting = _status.value as? UpdateStatus.AwaitingInstallPermission ?: return
         val apk = downloadedApk(waiting.release)
         if (!apk.isFile) {
@@ -228,7 +192,7 @@ class AppUpdateManager @Inject constructor(
         job = scope.launch { install(waiting.release, apk) }
     }
 
-    fun canRequestPackageInstalls(): Boolean = context.packageManager.canRequestPackageInstalls()
+    override fun canRequestPackageInstalls(): Boolean = context.packageManager.canRequestPackageInstalls()
 
     internal fun onInstallStatus(status: Int, confirmIntent: Intent?, message: String?) {
         val release = when (val current = _status.value) {
@@ -255,7 +219,7 @@ class AppUpdateManager @Inject constructor(
         }
     }
 
-    fun dismiss() {
+    override fun dismiss() {
         if (_status.value is UpdateStatus.Failed) _status.value = UpdateStatus.Idle
     }
 

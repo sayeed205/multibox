@@ -51,7 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.usb.UsbDacState
 import com.hitarashi.multibox.data.usb.UsbDirectDacManager
 import com.hitarashi.multibox.presentation.viewmodel.ColorSchemePair
-import com.hitarashi.multibox.presentation.viewmodel.PlayerViewModel
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.log10
 
@@ -59,13 +59,13 @@ import kotlin.math.log10
 fun DacVolumeHud(
     usbDacManager: UsbDirectDacManager,
     modifier: Modifier = Modifier,
-    playerViewModel: PlayerViewModel? = null
+    activePlayerColorSchemePair: StateFlow<ColorSchemePair?>? = null
 ) {
     val isVisible by usbDacManager.dacVolumeHudVisible.collectAsStateWithLifecycle()
     val volumePercent by usbDacManager.dacVolumePercent.collectAsStateWithLifecycle()
     val dacState by usbDacManager.dacState.collectAsStateWithLifecycle()
 
-    val activePlayerSchemePair by playerViewModel?.activePlayerColorSchemePair?.collectAsStateWithLifecycle()
+    val activePlayerSchemePair by activePlayerColorSchemePair?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<ColorSchemePair?>(null) }
 
     val baseScheme = MaterialTheme.colorScheme

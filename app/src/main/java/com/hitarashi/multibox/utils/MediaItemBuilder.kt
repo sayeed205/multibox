@@ -260,10 +260,16 @@ object MediaItemBuilder {
     }
 
     fun externalControllerArtworkUri(context: Context, rawArtworkUri: String?): Uri? {
+        if (rawArtworkUri.isNullOrBlank()) return null
+        val appContext = context.applicationContext
+        val ownArtworkPrefix = "content://${appContext.packageName}.artwork/song/"
+        if (rawArtworkUri.startsWith(ownArtworkPrefix)) {
+            return rawArtworkUri.toUri()
+        }
         if (LocalArtworkUri.isLocalArtworkUri(rawArtworkUri)) {
-            val songId = rawArtworkUri?.let(LocalArtworkUri::parseSongId) ?: return null
+            val songId = LocalArtworkUri.parseSongId(rawArtworkUri) ?: return null
             return SharedArtworkContentProvider.buildSongUri(
-                context = context.applicationContext,
+                context = appContext,
                 songId = songId,
                 cacheBustToken = LocalArtworkUri.extractCacheBustToken(rawArtworkUri)
             )
@@ -271,7 +277,7 @@ object MediaItemBuilder {
 
         LocalArtworkUri.parseSongIdFromVolatileArtworkUri(rawArtworkUri)?.let { songId ->
             return SharedArtworkContentProvider.buildSongUri(
-                context = context.applicationContext,
+                context = appContext,
                 songId = songId,
                 cacheBustToken = LocalArtworkUri.extractCacheBustToken(rawArtworkUri)
             )
@@ -279,14 +285,15 @@ object MediaItemBuilder {
 
         val normalizedUri = normalizeArtworkUri(rawArtworkUri, SUPPORTED_EXTERNAL_ARTWORK_SCHEMES)
             ?: return null
-        return when (normalizedUri.scheme?.lowercase()) {
-            "file" -> normalizedUri.path
+        val scheme = normalizedUri.scheme ?: return null
+        return if (scheme.equals("file", ignoreCase = true)) {
+            normalizedUri.path
                 ?.takeIf { it.isNotBlank() }
                 ?.let(::File)
                 ?.let { file -> providerBackedArtworkUri(context, file) ?: normalizedUri }
                 ?: normalizedUri
-            null -> null
-            else -> normalizedUri
+        } else {
+            normalizedUri
         }
     }
 

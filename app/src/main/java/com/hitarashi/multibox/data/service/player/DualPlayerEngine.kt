@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -36,10 +37,11 @@ import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.data.equalizer.EqualizerAudioSink
 import com.hitarashi.multibox.data.equalizer.EqualizerManager
 import com.hitarashi.multibox.data.model.AudioOutputMode
+import com.hitarashi.multibox.data.model.isBitPerfectUsbAvailable
 import com.hitarashi.multibox.data.model.TransitionSettings
+import com.hitarashi.multibox.utils.AudioMetaUtils
 import com.hitarashi.multibox.utils.MediaItemBuilder
 import com.hitarashi.multibox.utils.envelope
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,8 +57,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.resume
 
 data class ActiveDecoderInfo(
@@ -247,9 +247,8 @@ internal fun shouldDisableAudioOffloadOnEarlyBuffering(
  * After a transition, Player A adopts the state of Player B, ensuring continuity.
  */
 @OptIn(UnstableApi::class)
-@Singleton
-class DualPlayerEngine @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class DualPlayerEngine constructor(
+    private val context: Context,
     private val equalizerManager: EqualizerManager,
     private val usbDirectDacManager: com.hitarashi.multibox.data.usb.UsbDirectDacManager,
     private val telegramMediaCatalogGateway: TelegramFileStreamGateway,
@@ -392,6 +391,7 @@ class DualPlayerEngine @Inject constructor(
 
     /** Lightweight, allocation-cheap snapshot of the live audio format, for diagnostics. */
     data class AudioFormatSnapshot(
+        val mediaId: String? = null,
         val sampleMimeType: String?,
         val sampleRate: Int,
         val channelCount: Int,
@@ -416,23 +416,49 @@ class DualPlayerEngine @Inject constructor(
         )
     }
 
-    /** Returns the current master-player audio format, or null when nothing is decoding. */
+    /** Returns the current master-player audio format, or null when nothing is decoding/selected. */
     fun currentAudioFormatSnapshot(): AudioFormatSnapshot? {
         if (!::playerA.isInitialized) return null
-        val format = playerA.audioFormat
+        val decoderFormat = playerA.audioFormat
+        val selectedTrackFormat = playerA.currentTracks.groups
+            .asSequence()
+            .filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { group ->
+                (0 until group.length)
+                    .asSequence()
+                    .filter { index -> group.isTrackSelected(index) }
+                    .map { index -> group.getTrackFormat(index) }
+            }
+            .firstOrNull()
+        val format = decoderFormat ?: selectedTrackFormat
         if (format == null && currentSinkPcmEncoding <= 0) return null
         fun Int.orZero() = if (this == Format.NO_VALUE) 0 else this
         val bitrate = when {
+            selectedTrackFormat?.averageBitrate?.takeIf { it != Format.NO_VALUE && it > 0 } != null ->
+                selectedTrackFormat.averageBitrate
+            selectedTrackFormat?.peakBitrate?.takeIf { it != Format.NO_VALUE && it > 0 } != null ->
+                selectedTrackFormat.peakBitrate
             format == null -> 0
             format.averageBitrate != Format.NO_VALUE -> format.averageBitrate
             format.peakBitrate != Format.NO_VALUE -> format.peakBitrate
             else -> 0
         }
-        val resolvedEncoding = format?.pcmEncoding?.orZero()?.takeIf { it > 0 } ?: currentSinkPcmEncoding
-        val resolvedSampleRate = format?.sampleRate?.orZero()?.takeIf { it > 0 } ?: currentSinkSampleRate
-        val resolvedChannelCount = format?.channelCount?.orZero()?.takeIf { it > 0 } ?: 0
+        val resolvedEncoding = format?.pcmEncoding?.orZero()?.takeIf { it > 0 }
+            ?: selectedTrackFormat?.pcmEncoding?.orZero()?.takeIf { it > 0 }
+            ?: currentSinkPcmEncoding
+        val resolvedSampleRate = format?.sampleRate?.orZero()?.takeIf { it > 0 }
+            ?: selectedTrackFormat?.sampleRate?.orZero()?.takeIf { it > 0 }
+            ?: currentSinkSampleRate
+        val resolvedChannelCount = format?.channelCount?.orZero()?.takeIf { it > 0 }
+            ?: selectedTrackFormat?.channelCount?.orZero()?.takeIf { it > 0 }
+            ?: 0
+        val resolvedMimeType = AudioMetaUtils.resolveCodecMime(
+            sampleMimeType = selectedTrackFormat?.sampleMimeType ?: format?.sampleMimeType,
+            codecs = selectedTrackFormat?.codecs ?: format?.codecs
+        )
         return AudioFormatSnapshot(
-            sampleMimeType = format?.sampleMimeType,
+            mediaId = playerA.currentMediaItem?.mediaId,
+            sampleMimeType = resolvedMimeType,
             sampleRate = resolvedSampleRate,
             channelCount = resolvedChannelCount,
             pcmEncoding = resolvedEncoding,
@@ -572,6 +598,10 @@ class DualPlayerEngine @Inject constructor(
                 _activeAudioSessionId.value = audioSessionId
                 Timber.tag("TransitionDebug").d("Master audio session changed: %d", audioSessionId)
             }
+            _activeAudioFormat.value = currentAudioFormatSnapshot()
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
             _activeAudioFormat.value = currentAudioFormatSnapshot()
         }
 

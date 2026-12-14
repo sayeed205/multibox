@@ -3,30 +3,22 @@ package com.hitarashi.multibox.data.backup.validation
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import com.hitarashi.multibox.data.backup.format.BackupReader
 import com.hitarashi.multibox.data.backup.format.BackupFormatDetector
+import com.hitarashi.multibox.data.backup.format.BackupReader
+import com.hitarashi.multibox.data.backup.format.readHeader
 import com.hitarashi.multibox.data.backup.model.BackupManifest
 import com.hitarashi.multibox.data.backup.model.BackupValidationResult
 import com.hitarashi.multibox.data.backup.model.Severity
 import com.hitarashi.multibox.data.backup.model.ValidationError
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.InputStream
 import java.util.zip.ZipInputStream
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class BackupFileValidator @Inject constructor(
-    @ApplicationContext private val context: Context,
+class AndroidBackupFileValidator(
+    private val context: Context,
     private val formatDetector: BackupFormatDetector
-) {
-    companion object {
-        const val MAX_BACKUP_SIZE_BYTES = 50L * 1024 * 1024
-        const val MAX_ZIP_RATIO = 100
-        private const val MAX_TOTAL_DECOMPRESSED_BYTES = 256L * 1024 * 1024
-    }
-
-    fun validate(uri: Uri): BackupValidationResult {
+) : BackupFileValidator {
+    override fun validate(uriString: String): BackupValidationResult {
+        val uri = Uri.parse(uriString)
         val errors = mutableListOf<ValidationError>()
         val docFile = DocumentFile.fromSingleUri(context, uri)
         val fileName = docFile?.name
@@ -51,8 +43,8 @@ class BackupFileValidator @Inject constructor(
             return BackupValidationResult.Invalid(errors)
         }
 
-        if (fileSize != null && fileSize > MAX_BACKUP_SIZE_BYTES) {
-            errors.add(ValidationError("FILE_TOO_LARGE", "Backup file exceeds the ${MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB limit."))
+        if (fileSize != null && fileSize > BackupFileValidator.MAX_BACKUP_SIZE_BYTES) {
+            errors.add(ValidationError("FILE_TOO_LARGE", "Backup file exceeds the ${BackupFileValidator.MAX_BACKUP_SIZE_BYTES / (1024 * 1024)}MB limit."))
             return BackupValidationResult.Invalid(errors)
         }
 
@@ -130,11 +122,11 @@ class BackupFileValidator @Inject constructor(
                                 return
                             }
 
-                            if (totalDecompressed > MAX_TOTAL_DECOMPRESSED_BYTES) {
+                            if (totalDecompressed > BackupFileValidator.MAX_TOTAL_DECOMPRESSED_BYTES) {
                                 errors.add(
                                     ValidationError(
                                         "ZIP_TOO_LARGE",
-                                        "Backup file expands beyond the ${MAX_TOTAL_DECOMPRESSED_BYTES / (1024 * 1024)}MB safety limit."
+                                        "Backup file expands beyond the ${BackupFileValidator.MAX_TOTAL_DECOMPRESSED_BYTES / (1024 * 1024)}MB safety limit."
                                     )
                                 )
                                 return
@@ -142,7 +134,7 @@ class BackupFileValidator @Inject constructor(
 
                             if (compressedZipBytes != null &&
                                 compressedZipBytes > 0 &&
-                                totalDecompressed > compressedZipBytes * MAX_ZIP_RATIO
+                                totalDecompressed > compressedZipBytes * BackupFileValidator.MAX_ZIP_RATIO
                             ) {
                                 errors.add(ValidationError("ZIP_BOMB", "Backup file has suspicious compression ratio."))
                                 return

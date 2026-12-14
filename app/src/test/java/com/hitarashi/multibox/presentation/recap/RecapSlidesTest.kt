@@ -11,8 +11,8 @@ import com.hitarashi.multibox.data.stats.PlaybackStatsRepository.PlaybackStatsSu
 import com.hitarashi.multibox.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.hitarashi.multibox.data.stats.RecapSong
 import com.hitarashi.multibox.data.stats.StatsTimeRange
-import java.time.DayOfWeek
-import java.time.LocalDate
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Test
 
@@ -187,7 +187,7 @@ class RecapSlidesTest {
         summary: PlaybackStatsSummary = summary(),
         monthly: List<Long> = List(12) { if (it == 6) 50 * hour else hour },
         hourly: List<Long> = List(24) { if (it == 23) 30 * hour else hour },
-        biggestDay: LocalDate? = LocalDate.of(2025, 7, 4),
+        biggestDay: LocalDate? = LocalDate(2025, 7, 4),
         topDecade: Int? = 1990,
         daysInRange: Int = 365
     ) = ListeningRecap(

@@ -1,9 +1,47 @@
 import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.dagger.hilt.android)
-    alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.multiplatform.library)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+abstract class GenerateTelegramConfigTask : DefaultTask() {
+    @get:Input
+    abstract val tgApiId: Property<Int>
+
+    @get:Input
+    abstract val tgApiHash: Property<String>
+
+    @get:Input
+    abstract val appVersionName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val pkgDir = outputDir.get().asFile.resolve("com/hitarashi/multibox/core/telegram")
+        pkgDir.mkdirs()
+        pkgDir.resolve("TelegramBuildSecrets.kt").writeText(
+            """
+            package com.hitarashi.multibox.core.telegram
+
+            internal object TelegramBuildSecrets {
+                const val TG_API_ID: Int = ${tgApiId.get()}
+                const val TG_API_HASH: String = "${tgApiHash.get()}"
+                const val APP_VERSION_NAME: String = "${appVersionName.get()}"
+            }
+            """.trimIndent() + "\n"
+        )
+    }
 }
 
 val localProperties = Properties().apply {
@@ -15,9 +53,9 @@ val localProperties = Properties().apply {
 
 fun resolveBuildSecret(vararg names: String): String? =
     names.firstNotNullOfOrNull { name ->
-        (project.findProperty(name) as? String)?.takeIf { it.isNotBlank() }
+        providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
             ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
-            ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+            ?: providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
     }
 
 val resolvedTgApiId: Int = resolveBuildSecret("TG_API_ID", "TELEGRAM_API_ID")
@@ -25,67 +63,83 @@ val resolvedTgApiId: Int = resolveBuildSecret("TG_API_ID", "TELEGRAM_API_ID")
     ?: 0
 val resolvedTgApiHash: String = resolveBuildSecret("TG_API_HASH", "TELEGRAM_API_HASH")
     .orEmpty()
+    .replace("\\", "\\\\")
     .replace("\"", "\\\"")
+    .replace("$", "\\$")
 val resolvedAppVersionName: String =
-    (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() }
+    providers.gradleProperty("APP_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+        ?.replace("\\", "\\\\")
+        ?.replace("\"", "\\\"")
+        ?.replace("$", "\\$")
         ?: "0.0.1"
 
-android {
-    namespace = "com.hitarashi.multibox.core.telegram"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
-
-    defaultConfig {
-        minSdk = 30
-        consumerProguardFiles("consumer-rules.pro")
-
-        buildConfigField("int", "TG_API_ID", resolvedTgApiId.toString())
-        buildConfigField("String", "TG_API_HASH", "\"$resolvedTgApiHash\"")
-        buildConfigField("String", "APP_VERSION_NAME", "\"$resolvedAppVersionName\"")
-    }
-
-    buildFeatures {
-        buildConfig = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-        unitTests.all { it.useJUnitPlatform() }
-    }
+val generateTelegramConfig = tasks.register<GenerateTelegramConfigTask>("generateTelegramConfig") {
+    tgApiId.set(resolvedTgApiId)
+    tgApiHash.set(resolvedTgApiHash)
+    appVersionName.set(resolvedAppVersionName)
+    outputDir.set(layout.buildDirectory.dir("generated/telegramConfig/kotlin"))
 }
 
 kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    jvmToolchain(21)
+
+    jvm {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    android {
+        namespace = "com.hitarashi.multibox.core.telegram"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
+        minSdk = 30
+        withHostTest {}
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    applyDefaultHierarchyTemplate()
+
+    sourceSets {
+        commonMain {
+            kotlin.srcDir(generateTelegramConfig.flatMap { it.outputDir })
+            dependencies {
+                api(project(":core:model"))
+                api(libs.kotlinx.coroutines.core)
+                api(libs.kotlinx.serialization.json)
+                api(libs.androidx.datastore.preferences.core)
+                implementation(libs.tdl.coroutines)
+                implementation(libs.okio)
+                implementation(libs.kermit)
+            }
+        }
+        val jvmCommonMain = create("jvmCommonMain") {
+            dependsOn(commonMain.get())
+        }
+        jvmMain.get().dependsOn(jvmCommonMain)
+        androidMain.get().dependsOn(jvmCommonMain)
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit.jupiter.api)
+            implementation(libs.junit.jupiter.params)
+            runtimeOnly(libs.junit.jupiter.engine)
+            implementation(libs.junit)
+            runtimeOnly(libs.junit.vintage.engine)
+            runtimeOnly(libs.junitplatformlauncher)
+            implementation(libs.mockk)
+            implementation(libs.truth)
+        }
     }
 }
 
-dependencies {
-    api(project(":core:model"))
-
-    implementation(libs.tdlib)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.datastore.preferences)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.android.compiler)
-    implementation(libs.timber)
-
-    testImplementation(libs.junit.jupiter.api)
-    testImplementation(libs.junit.jupiter.params)
-    testRuntimeOnly(libs.junit.jupiter.engine)
-    testImplementation(libs.junit)
-    testRuntimeOnly(libs.junit.vintage.engine)
-    testRuntimeOnly(libs.junitplatformlauncher)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.mockk)
-    testImplementation(libs.truth)
-    testImplementation(kotlin("test"))
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }
