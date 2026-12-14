@@ -112,7 +112,7 @@ private class AndroidPlatformAppBridge(
     }
 
     override val versionName: String
-        get() = pkgInfo?.versionName ?: "1.0"
+        get() = pkgInfo?.versionName ?: "0.0.1"
 
     override val versionCode: Long
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

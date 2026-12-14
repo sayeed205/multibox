@@ -172,7 +172,7 @@ private class AndroidSetupPlatformController(
         runCatching {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.1"
 
     private val _state = MutableStateFlow(computeSnapshot())
     override val state: StateFlow<SetupPlatformPermissionsState> = _state.asStateFlow()

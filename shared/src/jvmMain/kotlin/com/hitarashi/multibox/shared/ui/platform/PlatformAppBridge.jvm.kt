@@ -20,7 +20,7 @@ actual fun rememberPlatformAppBridge(): PlatformAppBridge = remember { DesktopPl
 actual fun rememberReduceMotionEnabled(): Boolean = false
 
 private class DesktopPlatformAppBridge : PlatformAppBridge {
-    override val versionName: String = "1.0"
+    override val versionName: String = "0.0.1"
     override val versionCode: Long = 1L
     override val isDebugBuild: Boolean = true
     override val platformName: String =

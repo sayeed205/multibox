@@ -112,7 +112,6 @@ class UserPreferencesRepository(
     )
 
     private object PreferencesKeys {
-        val APP_REBRAND_DIALOG_SHOWN = booleanPreferencesKey("app_rebrand_dialog_shown")
         val RECAP_HOME_CARD_DISMISSED_YEAR = intPreferencesKey("recap_home_card_dismissed_year")
         val ALLOWED_DIRECTORIES = stringSetPreferencesKey("allowed_directories")
         val BLOCKED_DIRECTORIES = stringSetPreferencesKey("blocked_directories")
@@ -126,7 +125,6 @@ class UserPreferencesRepository(
 
         val SONGS_SORT_OPTION = stringPreferencesKey("songs_sort_option")
         val SONGS_SECONDARY_SORT_OPTION = stringPreferencesKey("songs_secondary_sort_option")
-        val SONGS_SORT_OPTION_MIGRATED = booleanPreferencesKey("songs_sort_option_migrated_v1")
         val ALBUMS_SORT_OPTION = stringPreferencesKey("albums_sort_option")
         val ARTISTS_SORT_OPTION = stringPreferencesKey("artists_sort_option")
         val PLAYLISTS_SORT_OPTION = stringPreferencesKey("playlists_sort_option")
@@ -158,8 +156,6 @@ class UserPreferencesRepository(
 
         val GLOBAL_TRANSITION_SETTINGS = stringPreferencesKey("global_transition_settings_json")
         val LIBRARY_TABS_ORDER = stringPreferencesKey("library_tabs_order")
-        val LIBRARY_TABS_FOLDERS_MIGRATED = booleanPreferencesKey("library_tabs_folders_migrated")
-        val LIBRARY_TABS_GENRES_MIGRATED = booleanPreferencesKey("library_tabs_genres_migrated")
         val IS_FOLDER_FILTER_ACTIVE = booleanPreferencesKey("is_folder_filter_active")
         val IS_FOLDERS_PLAYLIST_VIEW = booleanPreferencesKey("is_folders_playlist_view")
         val HIDE_LOCAL_MEDIA = booleanPreferencesKey("hide_local_media")
@@ -324,17 +320,6 @@ class UserPreferencesRepository(
 
     suspend fun setLastNotifiedUpdateVersion(version: String) {
         dataStore.edit { preferences -> preferences[PreferencesKeys.UPDATE_LAST_NOTIFIED_VERSION] = version }
-    }
-
-    val appRebrandDialogShownFlow: Flow<Boolean> =
-            dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.APP_REBRAND_DIALOG_SHOWN] ?: false
-            }
-
-    suspend fun setAppRebrandDialogShown(wasShown: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.APP_REBRAND_DIALOG_SHOWN] = wasShown
-        }
     }
 
     /** The year whose seasonal Home recap card the user dismissed, or 0 when none was. */
@@ -1483,7 +1468,6 @@ class UserPreferencesRepository(
     suspend fun setSongsSortOption(optionKey: String) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SONGS_SORT_OPTION] = optionKey
-            preferences[PreferencesKeys.SONGS_SORT_OPTION_MIGRATED] = true
         }
     }
 
@@ -1531,26 +1515,6 @@ class UserPreferencesRepository(
 
     suspend fun ensureLibrarySortDefaults() {
         dataStore.edit { preferences ->
-            val songsMigrated = preferences[PreferencesKeys.SONGS_SORT_OPTION_MIGRATED] ?: false
-            val rawSongSort = preferences[PreferencesKeys.SONGS_SORT_OPTION]
-            val resolvedSongSort =
-                    SortOption.fromStorageKey(rawSongSort, SortOption.SONGS, SortOption.SongTitleAZ)
-            val shouldForceSongDefault =
-                    !songsMigrated &&
-                            (rawSongSort.isNullOrBlank() ||
-                                    rawSongSort == SortOption.SongTitleZA.storageKey ||
-                                    rawSongSort == SortOption.SongTitleZA.displayName)
-
-            preferences[PreferencesKeys.SONGS_SORT_OPTION] =
-                    if (shouldForceSongDefault) {
-                        SortOption.SongTitleAZ.storageKey
-                    } else {
-                        resolvedSongSort.storageKey
-                    }
-            if (!songsMigrated) {
-                preferences[PreferencesKeys.SONGS_SORT_OPTION_MIGRATED] = true
-            }
-
             migrateSortPreference(
                     preferences,
                     PreferencesKeys.SONGS_SORT_OPTION,
@@ -2051,52 +2015,6 @@ class UserPreferencesRepository(
 
     suspend fun resetLibraryTabsOrder() {
         dataStore.edit { preferences -> preferences.remove(PreferencesKeys.LIBRARY_TABS_ORDER) }
-    }
-
-    /**
-     * One-shot backfill of the Folders tab for orders saved before it existed.
-     *
-     * The stored order doubles as the list of *visible* tabs, so this must never run more
-     * than once: re-adding FOLDERS on every launch would undo a user who deliberately hid
-     * that tab.
-     */
-    suspend fun migrateTabOrder() {
-        dataStore.edit { preferences ->
-            if (preferences[PreferencesKeys.LIBRARY_TABS_FOLDERS_MIGRATED] == true) return@edit
-            preferences[PreferencesKeys.LIBRARY_TABS_FOLDERS_MIGRATED] = true
-
-            val orderJson = preferences[PreferencesKeys.LIBRARY_TABS_ORDER] ?: return@edit
-            val order = runCatching {
-                json.decodeFromString<MutableList<String>>(orderJson)
-            }.getOrNull() ?: return@edit // Abort on malformed data; don't overwrite user data.
-
-            if (order.remove("FOLDERS")) {
-                preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order)
-            }
-        }
-    }
-
-    /**
-     * One-shot backfill of the Genres tab, appended last, for orders saved before it existed.
-     *
-     * Like [migrateTabOrder] it runs once, so a user who later hides Genres keeps it hidden.
-     * Appending keeps every existing tab at its index, which the remembered last tab relies on.
-     */
-    suspend fun migrateGenresTab() {
-        dataStore.edit { preferences ->
-            if (preferences[PreferencesKeys.LIBRARY_TABS_GENRES_MIGRATED] == true) return@edit
-            preferences[PreferencesKeys.LIBRARY_TABS_GENRES_MIGRATED] = true
-
-            val orderJson = preferences[PreferencesKeys.LIBRARY_TABS_ORDER] ?: return@edit
-            val order = runCatching {
-                json.decodeFromString<MutableList<String>>(orderJson)
-            }.getOrNull() ?: return@edit // Abort on malformed data; don't overwrite user data.
-
-            if (order.isNotEmpty() && "GENRES" !in order) {
-                order.add("GENRES")
-                preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order)
-            }
-        }
     }
 
     val isFolderFilterActiveFlow: Flow<Boolean> =

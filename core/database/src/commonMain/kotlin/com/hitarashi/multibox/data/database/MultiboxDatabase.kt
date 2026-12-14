@@ -50,7 +50,7 @@ expect object MultiboxDatabaseConstructor : RoomDatabaseConstructor<MultiboxData
         ReadingProgressEntity::class,
         TelegramChannelSyncStateEntity::class
     ],
-    version = 3,
+    version = 1,
     exportSchema = true
 )
 @ConstructedBy(MultiboxDatabaseConstructor::class)
@@ -71,125 +71,6 @@ abstract class MultiboxDatabase : RoomDatabase() {
     abstract fun telegramChannelSyncDao(): TelegramChannelSyncDao
 
     companion object {
-        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
-            override fun migrate(connection: SQLiteConnection) {
-                connection.execSQL("ALTER TABLE apple_tracks ADD COLUMN url TEXT")
-                connection.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS apple_artists (
-                        artist_id TEXT NOT NULL PRIMARY KEY,
-                        projection_artist_id INTEGER NOT NULL DEFAULT 0,
-                        name TEXT NOT NULL,
-                        artwork_url_template TEXT,
-                        artwork_bg_color TEXT,
-                        artwork_text_color TEXT,
-                        genres_json TEXT NOT NULL DEFAULT '[]',
-                        bio TEXT,
-                        editorial_notes_short TEXT,
-                        editorial_notes_standard TEXT,
-                        origin TEXT,
-                        url TEXT,
-                        storefront TEXT NOT NULL DEFAULT 'us',
-                        fetched_at INTEGER NOT NULL DEFAULT 0
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL("CREATE INDEX IF NOT EXISTS index_apple_artists_name ON apple_artists(name)")
-                connection.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_apple_artists_projection_artist_id ON apple_artists(projection_artist_id)"
-                )
-                connection.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS apple_albums (
-                        album_id TEXT NOT NULL PRIMARY KEY,
-                        projection_album_id INTEGER NOT NULL DEFAULT 0,
-                        title TEXT NOT NULL,
-                        artist_name TEXT NOT NULL,
-                        artist_catalog_ids_json TEXT NOT NULL DEFAULT '[]',
-                        artwork_url_template TEXT,
-                        artwork_bg_color TEXT,
-                        artwork_text_color TEXT,
-                        release_date TEXT,
-                        track_count INTEGER NOT NULL DEFAULT 0,
-                        genres_json TEXT NOT NULL DEFAULT '[]',
-                        record_label TEXT,
-                        copyright TEXT,
-                        editorial_notes_short TEXT,
-                        editorial_notes_standard TEXT,
-                        audio_traits_json TEXT NOT NULL DEFAULT '[]',
-                        is_single INTEGER NOT NULL DEFAULT 0,
-                        is_compilation INTEGER NOT NULL DEFAULT 0,
-                        is_complete INTEGER NOT NULL DEFAULT 1,
-                        is_mastered_for_itunes INTEGER NOT NULL DEFAULT 0,
-                        content_rating TEXT,
-                        upc TEXT,
-                        url TEXT,
-                        storefront TEXT NOT NULL DEFAULT 'us',
-                        fetched_at INTEGER NOT NULL DEFAULT 0
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL("CREATE INDEX IF NOT EXISTS index_apple_albums_title ON apple_albums(title)")
-                connection.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_apple_albums_projection_album_id ON apple_albums(projection_album_id)"
-                )
-            }
-        }
-
-        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
-            override fun migrate(connection: SQLiteConnection) {
-                connection.execSQL("ALTER TABLE apple_tracks ADD COLUMN work_name TEXT")
-                connection.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_name TEXT")
-                connection.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_number INTEGER")
-                connection.execSQL("ALTER TABLE apple_tracks ADD COLUMN movement_count INTEGER")
-                connection.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS apple_playlists (
-                        apple_playlist_id TEXT NOT NULL PRIMARY KEY,
-                        local_playlist_id TEXT NOT NULL,
-                        name TEXT NOT NULL,
-                        curator_name TEXT,
-                        curator_id TEXT,
-                        artwork_url_template TEXT,
-                        description TEXT,
-                        storefront TEXT NOT NULL DEFAULT 'us',
-                        last_synced_at INTEGER NOT NULL DEFAULT 0
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS index_apple_playlists_local_playlist_id ON apple_playlists(local_playlist_id)"
-                )
-                connection.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS apple_playlist_tracks (
-                        apple_playlist_id TEXT NOT NULL,
-                        sort_order INTEGER NOT NULL,
-                        apple_track_id TEXT NOT NULL,
-                        title TEXT NOT NULL,
-                        artist_name TEXT NOT NULL,
-                        album_name TEXT NOT NULL,
-                        album_catalog_id TEXT,
-                        composer_name TEXT,
-                        work_name TEXT,
-                        movement_name TEXT,
-                        isrc TEXT,
-                        artwork_url_template TEXT,
-                        duration_ms INTEGER NOT NULL DEFAULT 0,
-                        content_rating TEXT,
-                        PRIMARY KEY(apple_playlist_id, sort_order)
-                    )
-                    """.trimIndent()
-                )
-                connection.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_apple_playlist_tracks_apple_playlist_id ON apple_playlist_tracks(apple_playlist_id)"
-                )
-                connection.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_apple_playlist_tracks_apple_track_id ON apple_playlist_tracks(apple_track_id)"
-                )
-            }
-        }
-
         fun installFavoriteSyncTriggers(connection: SQLiteConnection) {
             connection.execSQL("DROP TRIGGER IF EXISTS trg_favorites_insert_sync_song")
             connection.execSQL("DROP TRIGGER IF EXISTS trg_favorites_update_sync_song")

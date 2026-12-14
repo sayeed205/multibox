@@ -11,8 +11,8 @@ fun RoomDatabase.Builder<MultiboxDatabase>.configureMultiboxDatabase(
     setDriver(BundledSQLiteDriver())
     setQueryCoroutineContext(platformIoDispatcher)
     addCallback(MultiboxDatabase.createRuntimeArtifactsCallback())
-    addMigrations(MultiboxDatabase.MIGRATION_1_2, MultiboxDatabase.MIGRATION_2_3)
     setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+    fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
     if (fallbackToDestructiveMigration) {
         fallbackToDestructiveMigration(dropAllTables = true)
     }

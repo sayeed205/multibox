@@ -68,7 +68,6 @@ data class SettingsUiState(
         com.hitarashi.multibox.core.lyrics.LyricsProviderId.defaultEnabledSet(),
     val lyricsPreferWordSynced: Boolean = true,
     val blockedDirectories: Set<String> = emptySet(),
-    val appRebrandDialogShown: Boolean = false,
     val fullPlayerLoadingTweaks: FullPlayerLoadingTweaks = FullPlayerLoadingTweaks(),
     val showPlayerFileInfo: Boolean = true,
     val showScrollbar: Boolean = true,

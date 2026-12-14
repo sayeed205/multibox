@@ -56,7 +56,7 @@ private class DesktopSetupPlatformController(
     private var activeLanguageTag: String = AppLanguage.SYSTEM.tag
 
     override val appDisplayName: String = "Multibox"
-    override val appVersionName: String = "1.0"
+    override val appVersionName: String = "0.0.1"
 
     private val _state = MutableStateFlow(
         SetupPlatformPermissionsState(

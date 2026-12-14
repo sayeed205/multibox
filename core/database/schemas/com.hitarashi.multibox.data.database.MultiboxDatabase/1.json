@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "132ce5ad5c6bbe95b4dec4a8da2e6d60",
+    "identityHash": "19f09a479c410cdc07c563de4eef5e7c",
     "entities": [
       {
         "tableName": "album_art_themes",
@@ -1807,7 +1807,7 @@
       },
       {
         "tableName": "apple_tracks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`track_id` TEXT NOT NULL, `title` TEXT NOT NULL, `artist_name` TEXT NOT NULL, `album_name` TEXT NOT NULL, `composer_name` TEXT, `genres_json` TEXT NOT NULL, `release_date` TEXT, `track_number` INTEGER NOT NULL, `disc_number` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `isrc` TEXT, `artwork_url_template` TEXT, `artwork_bg_color` TEXT, `artwork_text_color` TEXT, `audio_traits_json` TEXT NOT NULL, `content_rating` TEXT, `has_lyrics` INTEGER NOT NULL, `is_apple_digital_master` INTEGER NOT NULL, `album_catalog_id` TEXT, `artist_catalog_ids_json` TEXT NOT NULL, `storefront` TEXT NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`track_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`track_id` TEXT NOT NULL, `title` TEXT NOT NULL, `artist_name` TEXT NOT NULL, `album_name` TEXT NOT NULL, `composer_name` TEXT, `work_name` TEXT, `movement_name` TEXT, `movement_number` INTEGER, `movement_count` INTEGER, `genres_json` TEXT NOT NULL, `release_date` TEXT, `track_number` INTEGER NOT NULL, `disc_number` INTEGER NOT NULL, `duration_ms` INTEGER NOT NULL, `isrc` TEXT, `artwork_url_template` TEXT, `artwork_bg_color` TEXT, `artwork_text_color` TEXT, `audio_traits_json` TEXT NOT NULL, `content_rating` TEXT, `has_lyrics` INTEGER NOT NULL, `is_apple_digital_master` INTEGER NOT NULL, `album_catalog_id` TEXT, `artist_catalog_ids_json` TEXT NOT NULL, `storefront` TEXT NOT NULL, `fetched_at` INTEGER NOT NULL, `url` TEXT, PRIMARY KEY(`track_id`))",
         "fields": [
           {
             "fieldPath": "trackId",
@@ -1837,6 +1837,26 @@
             "fieldPath": "composerName",
             "columnName": "composer_name",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "workName",
+            "columnName": "work_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movementName",
+            "columnName": "movement_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movementNumber",
+            "columnName": "movement_number",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "movementCount",
+            "columnName": "movement_count",
+            "affinity": "INTEGER"
           },
           {
             "fieldPath": "genresJson",
@@ -1932,6 +1952,11 @@
             "columnName": "fetched_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -1967,6 +1992,468 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_tracks_album_catalog_id` ON `${TABLE_NAME}` (`album_catalog_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "apple_artists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`artist_id` TEXT NOT NULL, `projection_artist_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `artwork_url_template` TEXT, `artwork_bg_color` TEXT, `artwork_text_color` TEXT, `genres_json` TEXT NOT NULL, `bio` TEXT, `editorial_notes_short` TEXT, `editorial_notes_standard` TEXT, `origin` TEXT, `url` TEXT, `storefront` TEXT NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`artist_id`))",
+        "fields": [
+          {
+            "fieldPath": "artistId",
+            "columnName": "artist_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "projectionArtistId",
+            "columnName": "projection_artist_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artworkUrlTemplate",
+            "columnName": "artwork_url_template",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkBgColor",
+            "columnName": "artwork_bg_color",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkTextColor",
+            "columnName": "artwork_text_color",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "genresJson",
+            "columnName": "genres_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bio",
+            "columnName": "bio",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "editorialNotesShort",
+            "columnName": "editorial_notes_short",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "editorialNotesStandard",
+            "columnName": "editorial_notes_standard",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "origin",
+            "columnName": "origin",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storefront",
+            "columnName": "storefront",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "artist_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_apple_artists_name",
+            "unique": false,
+            "columnNames": [
+              "name"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_artists_name` ON `${TABLE_NAME}` (`name`)"
+          },
+          {
+            "name": "index_apple_artists_projection_artist_id",
+            "unique": false,
+            "columnNames": [
+              "projection_artist_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_artists_projection_artist_id` ON `${TABLE_NAME}` (`projection_artist_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "apple_albums",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`album_id` TEXT NOT NULL, `projection_album_id` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist_name` TEXT NOT NULL, `artist_catalog_ids_json` TEXT NOT NULL, `artwork_url_template` TEXT, `artwork_bg_color` TEXT, `artwork_text_color` TEXT, `release_date` TEXT, `track_count` INTEGER NOT NULL, `genres_json` TEXT NOT NULL, `record_label` TEXT, `copyright` TEXT, `editorial_notes_short` TEXT, `editorial_notes_standard` TEXT, `audio_traits_json` TEXT NOT NULL, `is_single` INTEGER NOT NULL, `is_compilation` INTEGER NOT NULL, `is_complete` INTEGER NOT NULL, `is_mastered_for_itunes` INTEGER NOT NULL, `content_rating` TEXT, `upc` TEXT, `url` TEXT, `storefront` TEXT NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`album_id`))",
+        "fields": [
+          {
+            "fieldPath": "albumId",
+            "columnName": "album_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "projectionAlbumId",
+            "columnName": "projection_album_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistName",
+            "columnName": "artist_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistCatalogIdsJson",
+            "columnName": "artist_catalog_ids_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artworkUrlTemplate",
+            "columnName": "artwork_url_template",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkBgColor",
+            "columnName": "artwork_bg_color",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkTextColor",
+            "columnName": "artwork_text_color",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "releaseDate",
+            "columnName": "release_date",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "trackCount",
+            "columnName": "track_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "genresJson",
+            "columnName": "genres_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordLabel",
+            "columnName": "record_label",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "copyright",
+            "columnName": "copyright",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "editorialNotesShort",
+            "columnName": "editorial_notes_short",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "editorialNotesStandard",
+            "columnName": "editorial_notes_standard",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "audioTraitsJson",
+            "columnName": "audio_traits_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSingle",
+            "columnName": "is_single",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCompilation",
+            "columnName": "is_compilation",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isComplete",
+            "columnName": "is_complete",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isMasteredForItunes",
+            "columnName": "is_mastered_for_itunes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentRating",
+            "columnName": "content_rating",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "upc",
+            "columnName": "upc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storefront",
+            "columnName": "storefront",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "album_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_apple_albums_title",
+            "unique": false,
+            "columnNames": [
+              "title"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_albums_title` ON `${TABLE_NAME}` (`title`)"
+          },
+          {
+            "name": "index_apple_albums_projection_album_id",
+            "unique": false,
+            "columnNames": [
+              "projection_album_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_albums_projection_album_id` ON `${TABLE_NAME}` (`projection_album_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "apple_playlists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`apple_playlist_id` TEXT NOT NULL, `local_playlist_id` TEXT NOT NULL, `name` TEXT NOT NULL, `curator_name` TEXT, `curator_id` TEXT, `artwork_url_template` TEXT, `description` TEXT, `storefront` TEXT NOT NULL, `last_synced_at` INTEGER NOT NULL, PRIMARY KEY(`apple_playlist_id`))",
+        "fields": [
+          {
+            "fieldPath": "applePlaylistId",
+            "columnName": "apple_playlist_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "localPlaylistId",
+            "columnName": "local_playlist_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "curatorName",
+            "columnName": "curator_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "curatorId",
+            "columnName": "curator_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkUrlTemplate",
+            "columnName": "artwork_url_template",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storefront",
+            "columnName": "storefront",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedAt",
+            "columnName": "last_synced_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "apple_playlist_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_apple_playlists_local_playlist_id",
+            "unique": true,
+            "columnNames": [
+              "local_playlist_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_apple_playlists_local_playlist_id` ON `${TABLE_NAME}` (`local_playlist_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "apple_playlist_tracks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`apple_playlist_id` TEXT NOT NULL, `sort_order` INTEGER NOT NULL, `apple_track_id` TEXT NOT NULL, `title` TEXT NOT NULL, `artist_name` TEXT NOT NULL, `album_name` TEXT NOT NULL, `album_catalog_id` TEXT, `composer_name` TEXT, `work_name` TEXT, `movement_name` TEXT, `isrc` TEXT, `artwork_url_template` TEXT, `duration_ms` INTEGER NOT NULL, `content_rating` TEXT, PRIMARY KEY(`apple_playlist_id`, `sort_order`))",
+        "fields": [
+          {
+            "fieldPath": "applePlaylistId",
+            "columnName": "apple_playlist_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sort_order",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appleTrackId",
+            "columnName": "apple_track_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "artistName",
+            "columnName": "artist_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumName",
+            "columnName": "album_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "albumCatalogId",
+            "columnName": "album_catalog_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "composerName",
+            "columnName": "composer_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "workName",
+            "columnName": "work_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "movementName",
+            "columnName": "movement_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isrc",
+            "columnName": "isrc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "artworkUrlTemplate",
+            "columnName": "artwork_url_template",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentRating",
+            "columnName": "content_rating",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "apple_playlist_id",
+            "sort_order"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_apple_playlist_tracks_apple_playlist_id",
+            "unique": false,
+            "columnNames": [
+              "apple_playlist_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_playlist_tracks_apple_playlist_id` ON `${TABLE_NAME}` (`apple_playlist_id`)"
+          },
+          {
+            "name": "index_apple_playlist_tracks_apple_track_id",
+            "unique": false,
+            "columnNames": [
+              "apple_track_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_apple_playlist_tracks_apple_track_id` ON `${TABLE_NAME}` (`apple_track_id`)"
           }
         ]
       },
@@ -3641,7 +4128,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '132ce5ad5c6bbe95b4dec4a8da2e6d60')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '19f09a479c410cdc07c563de4eef5e7c')"
     ]
   }
 }
