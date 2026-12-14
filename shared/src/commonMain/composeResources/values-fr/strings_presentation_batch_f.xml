@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Appliquer aussi à la fermeture du lecteur</string>
     <string name="presentation_batch_f_exp_blur_strength">Intensité du flou</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Ajuster l'intensité de l'effet de flou.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Niveau de réduction requis avant que les espaces réservés ne reprennent le dessus.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Seuil de fermeture</string>
     <string name="presentation_batch_f_exp_content_appears_at">Le contenu apparaît à %1$d%% de développement</string>

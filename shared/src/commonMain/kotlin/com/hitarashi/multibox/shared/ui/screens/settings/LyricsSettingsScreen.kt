@@ -16,8 +16,6 @@ import com.hitarashi.multibox.shared.ui.components.ChangelogBottomSheet
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.shared.ui.components.MultiboxArtwork
-import com.hitarashi.multibox.shared.ui.components.PlayerInternalNavigationBar
-import com.hitarashi.multibox.shared.ui.components.MultiboxNavDestination
 import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 import com.hitarashi.multibox.shared.ui.components.player.PlaybackSpeedControls
 import com.hitarashi.multibox.shared.ui.components.player.MasterOutputGainSheet
@@ -92,6 +90,7 @@ import multibox.shared.generated.resources.setcat_supplementary_lyrics_scale_sta
 import multibox.shared.generated.resources.setcat_supplementary_lyrics_scale_standard_desc
 import multibox.shared.generated.resources.setcat_supplementary_lyrics_scale_subtitle
 import multibox.shared.generated.resources.setcat_supplementary_lyrics_scale_title
+import com.hitarashi.multibox.shared.ui.util.formatFixedDecimal
 
 
 import androidx.compose.animation.AnimatedVisibility
@@ -257,7 +256,10 @@ fun LyricsSettingsScreen(
                     LyricsSliderItem(
                         title = stringResource(Res.string.setcat_lyrics_font_size_title),
                         subtitle = stringResource(Res.string.setcat_lyrics_font_size_subtitle),
-                        valueText = stringResource(Res.string.setcat_lyrics_font_size_value, fontSizeDraft),
+                        valueText = stringResource(
+                            Res.string.setcat_lyrics_font_size_value,
+                            formatFixedDecimal(fontSizeDraft, decimals = 0)
+                        ),
                         icon = MaterialSymbols.FormatSize,
                         value = fontSizeDraft,
                         valueRange = MIN_LYRICS_FONT_SIZE_SP..MAX_LYRICS_FONT_SIZE_SP,
@@ -401,7 +403,7 @@ fun LyricsSettingsScreen(
                             subtitle = stringResource(Res.string.presentation_batch_f_exp_blur_strength_subtitle),
                             valueText = stringResource(
                                 Res.string.presentation_batch_f_exp_blur_strength_value,
-                                blurStrengthDraft
+                                formatFixedDecimal(blurStrengthDraft, decimals = 1)
                             ),
                             icon = MaterialSymbols.Tune,
                             value = blurStrengthDraft,

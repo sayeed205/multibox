@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">التطبيق أيضاً عند إغلاق المشغل</string>
     <string name="presentation_batch_f_exp_blur_strength">قوة التمويه</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">ضبط كثافة تأثير التمويه.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">مقدار الطي المطلوب قبل أن تتولى العناصر النائبة العرض مرة أخرى.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">عتبة الإغلاق</string>
     <string name="presentation_batch_f_exp_content_appears_at">يظهر المحتوى عند تمدد بنسبة %1$d%%</string>

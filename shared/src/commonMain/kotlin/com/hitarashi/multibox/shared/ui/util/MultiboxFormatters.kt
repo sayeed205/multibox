@@ -33,9 +33,36 @@ import multibox.shared.generated.resources.song_count
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+
+/** Formats a floating-point value cleanly in multiplatform Kotlin without JVM String.format. */
+fun formatFixedDecimal(
+    value: Float,
+    decimals: Int,
+    signed: Boolean = false
+): String {
+    if (decimals <= 0) {
+        val rounded = value.roundToLong()
+        val prefix = if (signed && rounded > 0L) "+" else ""
+        return "$prefix$rounded"
+    }
+    var factor = 1L
+    repeat(decimals) { factor *= 10L }
+    val scaled = (value.toDouble() * factor).roundToLong()
+    val sign = when {
+        scaled < 0L -> "-"
+        signed && scaled > 0L -> "+"
+        else -> ""
+    }
+    val absScaled = abs(scaled)
+    val whole = absScaled / factor
+    val frac = (absScaled % factor).toString().padStart(decimals, '0')
+    return "$sign$whole.$frac"
+}
 
 /** Formats track/playlist duration (`m:ss` or `h:mm:ss`) identically to Android Formats.kt. */
 fun formatDuration(milliseconds: Long): String {
@@ -93,7 +120,7 @@ fun formatTotalDuration(songs: List<Song>): String {
     val hours = totalMinutes / 60L
     val minutes = totalMinutes % 60L
     return if (hours > 0) {
-        stringResource(Res.string.duration_hours_minutes_long, hours, minutes)
+        stringResource(Res.string.duration_hours_minutes_long, hours, minutes.toString().padStart(2, '0'))
     } else {
         stringResource(Res.string.duration_minutes_long, minutes)
     }
@@ -107,7 +134,11 @@ fun formatListeningDurationLong(milliseconds: Long): String {
     val minutes = totalMinutes % 60L
     val seconds = totalSeconds % 60L
     return when {
-        hours > 0 && minutes > 0 -> stringResource(Res.string.duration_hours_minutes_medium, hours, minutes)
+        hours > 0 && minutes > 0 -> stringResource(
+            Res.string.duration_hours_minutes_medium,
+            hours,
+            minutes.toString().padStart(2, '0')
+        )
         hours > 0 -> stringResource(Res.string.duration_hours_medium, hours)
         minutes > 0 -> stringResource(Res.string.duration_minutes_medium, minutes)
         else -> stringResource(Res.string.duration_seconds_medium, seconds)
@@ -122,7 +153,11 @@ fun formatListeningDurationCompact(milliseconds: Long): String {
     val minutes = totalMinutes % 60L
     val seconds = totalSeconds % 60L
     return when {
-        hours > 0 && minutes > 0 -> stringResource(Res.string.duration_hours_minutes_short, hours, minutes)
+        hours > 0 && minutes > 0 -> stringResource(
+            Res.string.duration_hours_minutes_short,
+            hours,
+            minutes.toString().padStart(2, '0')
+        )
         hours > 0 -> stringResource(Res.string.duration_hours_short, hours)
         minutes > 0 -> stringResource(Res.string.duration_minutes_short, minutes)
         else -> stringResource(Res.string.duration_seconds_short, seconds)

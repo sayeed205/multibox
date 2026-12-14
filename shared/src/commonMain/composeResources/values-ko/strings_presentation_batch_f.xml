@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">플레이어 닫을 때도 적용</string>
     <string name="presentation_batch_f_exp_blur_strength">블러 강도</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">블러 효과의 강도를 조정합니다.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">플레이스홀더가 다시 나타나기 위해 얼마나 접혀야 하는지 설정합니다.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">닫기 임계값</string>
     <string name="presentation_batch_f_exp_content_appears_at">콘텐츠가 %1$d%% 확장에서 나타남</string>

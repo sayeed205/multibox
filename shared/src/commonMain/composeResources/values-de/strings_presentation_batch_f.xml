@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Auch beim Schließen anwenden</string>
     <string name="presentation_batch_f_exp_blur_strength">Blur-Stärke</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Intensität des Blur-Effekts anpassen.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Wie weit das Einklappen fortgeschritten sein muss, bevor Platzhalter übernehmen.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Schließ-Schwelle</string>
     <string name="presentation_batch_f_exp_content_appears_at">Inhalt erscheint bei %1$d%% Aufklappung</string>

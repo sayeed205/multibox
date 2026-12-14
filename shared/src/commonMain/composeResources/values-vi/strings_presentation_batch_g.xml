@@ -240,7 +240,7 @@ Dấu gạch chéo ngược (\) có thể dùng để thoát ký tự phân tác
     <string name="presentation_batch_g_lyrics_offset_plus_point_one">+.1</string>
     <string name="presentation_batch_g_lyrics_offset_plus_half">+.5</string>
     <string name="presentation_batch_g_lyrics_offset_zero">0gi</string>
-    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$+.1fgi</string>
+    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$sgi</string>
     <string name="presentation_batch_g_genre_sort_title">Sắp xếp &amp; Phát</string>
     <string name="presentation_batch_g_genre_sort_shuffle">Xáo trộn</string>
     <string name="presentation_batch_g_genre_sort_by">Sắp xếp theo</string>

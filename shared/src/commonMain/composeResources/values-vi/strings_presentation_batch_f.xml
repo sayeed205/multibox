@@ -89,7 +89,7 @@
     <string name="presentation_batch_f_exp_lyric_blur_subtitle">Làm mờ các dòng lời bài hát không hoạt động</string>
     <string name="presentation_batch_f_exp_blur_strength">Độ mờ</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Điều chỉnh cường độ làm mờ nền</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_step1_delay_header">Bước 1 · Trì hoãn hiển thị thành phần</string>
     <string name="presentation_batch_f_exp_delay_everything_title">Hoãn tất cả</string>
     <string name="presentation_batch_f_exp_delay_everything_subtitle">Giữ lại toàn bộ nội dung của trình phát cho đến khi nền bảng điều khiển mở rộng hoàn toàn.</string>

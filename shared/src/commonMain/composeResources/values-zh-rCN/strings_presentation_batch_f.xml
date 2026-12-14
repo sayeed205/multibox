@@ -92,7 +92,7 @@
     <string name="presentation_batch_f_exp_lyric_blur_subtitle">对非活动歌词施加景深模糊。</string>
     <string name="presentation_batch_f_exp_blur_strength">模糊强度</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">调节模糊效果的强弱。</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1f 倍</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$s 倍</string>
     <string name="presentation_batch_f_exp_step1_delay_header">第一步 · 选择需要延迟加载的项目</string>
     <string name="presentation_batch_f_exp_delay_everything_title">全部延迟</string>
     <string name="presentation_batch_f_exp_delay_everything_subtitle">等待播放面板完全展开后，再加载完整播放器内容。</string>

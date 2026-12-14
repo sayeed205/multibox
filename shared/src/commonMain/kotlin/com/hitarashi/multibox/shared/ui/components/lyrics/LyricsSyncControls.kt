@@ -30,6 +30,7 @@ import multibox.shared.generated.resources.presentation_batch_g_lyrics_offset_pl
 import multibox.shared.generated.resources.presentation_batch_g_lyrics_offset_seconds_fmt
 import multibox.shared.generated.resources.presentation_batch_g_lyrics_offset_zero
 import org.jetbrains.compose.resources.stringResource
+import com.hitarashi.multibox.shared.ui.util.formatFixedDecimal
 
 @Composable
 fun LyricsSyncControls(
@@ -71,7 +72,10 @@ fun LyricsSyncControls(
             text = if (offsetMillis == 0) {
                 stringResource(Res.string.presentation_batch_g_lyrics_offset_zero)
             } else {
-                stringResource(Res.string.presentation_batch_g_lyrics_offset_seconds_fmt, offsetMillis / 1000f)
+                stringResource(
+                    Res.string.presentation_batch_g_lyrics_offset_seconds_fmt,
+                    formatFixedDecimal(offsetMillis / 1000f, decimals = 1, signed = true)
+                )
             },
             onClick = { onOffsetChange(0) },
             weight = 1.3f,

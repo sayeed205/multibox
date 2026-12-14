@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.shared.ui.components.SmartImage
+import com.hitarashi.multibox.shared.ui.util.formatFixedDecimal
 import com.hitarashi.multibox.presentation.viewmodel.DeckState
 import com.hitarashi.multibox.shared.presentation.viewmodel.MashupViewModel
 import kotlinx.coroutines.launch
@@ -262,7 +263,13 @@ private fun DeckUi(
                 Column(modifier = Modifier.padding(top = 8.dp)) {
                     SliderControl(label = stringResource(Res.string.presentation_batch_d_mashup_volume), value = deckState.volume, onValueChange = onVolumeChange, valueRange = 0f..1f, enabled = deckState.song != null)
                     SliderControl(label = stringResource(Res.string.presentation_batch_d_mashup_speed), value = deckState.speed, onValueChange = onSpeedChange, valueRange = 0.5f..2f, steps = 14, enabled = deckState.song != null) {
-                        Text(text = stringResource(Res.string.presentation_batch_h_mashup_speed_multiplier, deckState.speed), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = stringResource(
+                                Res.string.presentation_batch_h_mashup_speed_multiplier,
+                                formatFixedDecimal(deckState.speed, decimals = 2)
+                            ),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }

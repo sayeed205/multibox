@@ -88,7 +88,7 @@
     <string name="presentation_batch_f_exp_lyric_blur_subtitle">Rozmaže neaktívne riadky textu efektom hĺbky ostrosti.</string>
     <string name="presentation_batch_f_exp_blur_strength">Intenzita rozmazania</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Upravte intenzitu rozmazania.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1f×</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$s×</string>
     <string name="presentation_batch_f_exp_step1_delay_header">Krok 1 · Vyberte, čo sa má načítať neskôr</string>
     <string name="presentation_batch_f_exp_delay_everything_title">Odložiť všetko</string>
     <string name="presentation_batch_f_exp_delay_everything_subtitle">Obsah prehrávača sa zobrazí až po úplnom rozbalení panela.</string>

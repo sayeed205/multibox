@@ -252,7 +252,7 @@
     <string name="presentation_batch_g_lyrics_offset_minus_point_one">−.1</string>
     <string name="presentation_batch_g_lyrics_offset_plus_half">+.5</string>
     <string name="presentation_batch_g_lyrics_offset_plus_point_one">+.1</string>
-    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$+.1fs</string>
+    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$ss</string>
     <string name="presentation_batch_g_lyrics_offset_zero">0s</string>
     <string name="presentation_batch_g_no">Nein</string>
     <string name="presentation_batch_g_player_cd_cloud_stream">Cloud-Stream</string>

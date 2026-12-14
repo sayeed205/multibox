@@ -72,6 +72,34 @@ class ComposeResourcesIntegrityTest {
         )
     }
 
+    @Test
+    fun noUnsupportedPrintfFormatSpecifiersInComposeResources() {
+        val composeResourcesDir = resolveComposeResourcesDir()
+        val badLines = mutableListOf<String>()
+        val unsupported = Regex("""%\d+\$(?:\d*0\d+d|[+\-]?\.\d+f)""")
+
+        composeResourcesDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("values") }
+            ?.sortedBy { it.name }
+            ?.forEach { valuesDir ->
+                valuesDir.listFiles()
+                    ?.filter { it.isFile && it.extension == "xml" }
+                    ?.sortedBy { it.name }
+                    ?.forEach { xmlFile ->
+                        xmlFile.readLines().forEachIndexed { idx, line ->
+                            if (unsupported.containsMatchIn(line)) {
+                                badLines += "${valuesDir.name}/${xmlFile.name}:${idx + 1}: ${line.trim()}"
+                            }
+                        }
+                    }
+            }
+
+        assertTrue(
+            badLines.isEmpty(),
+            "Compose Multiplatform resources do not format printf width/precision specifiers:\n${badLines.joinToString("\n")}"
+        )
+    }
+
     private fun resolveComposeResourcesDir(): File {
         val candidates = listOf(
             File("src/commonMain/composeResources"),

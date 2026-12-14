@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Aplicar también al cerrar el reproductor</string>
     <string name="presentation_batch_f_exp_blur_strength">Intensidad del desenfoque</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Ajusta la intensidad del efecto de desenfoque.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Cuánto colapso se requiere antes de que los marcadores de posición vuelvan a tomar el control.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Umbral de cierre</string>
     <string name="presentation_batch_f_exp_content_appears_at">El contenido aparece al %1$d%% de expansión</string>

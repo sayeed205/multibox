@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Bruk også ved lukking av spiller</string>
     <string name="presentation_batch_f_exp_blur_strength">Uskarphetsintensitet</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Juster intensiteten på uskarphetseffekten.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Hvor mye sammenfolding som kreves før plassholdere tar over igjen.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Lukke-terskel</string>
     <string name="presentation_batch_f_exp_content_appears_at">Innhold vises ved %1$d%% utvidelse</string>

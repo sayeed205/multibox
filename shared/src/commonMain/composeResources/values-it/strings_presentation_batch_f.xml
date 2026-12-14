@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Applica anche alla chiusura del player</string>
     <string name="presentation_batch_f_exp_blur_strength">Intensità sfocatura</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Regola l'intensità dell'effetto sfocatura.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Quanta chiusura è richiesta prima che i placeholder riprendano il controllo.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Soglia chiusura</string>
     <string name="presentation_batch_f_exp_content_appears_at">Contenuto visibile al %1$d%% di espansione</string>

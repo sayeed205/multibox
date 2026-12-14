@@ -252,7 +252,7 @@
     <string name="presentation_batch_g_lyrics_offset_minus_point_one">−.١</string>
     <string name="presentation_batch_g_lyrics_offset_plus_half">+.٥</string>
     <string name="presentation_batch_g_lyrics_offset_plus_point_one">+.١</string>
-    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$+.1f ث</string>
+    <string name="presentation_batch_g_lyrics_offset_seconds_fmt">%1$s ث</string>
     <string name="presentation_batch_g_lyrics_offset_zero">٠ ثانية</string>
     <string name="presentation_batch_g_no">لا</string>
     <string name="presentation_batch_g_player_cd_cloud_stream">بث سحابي</string>

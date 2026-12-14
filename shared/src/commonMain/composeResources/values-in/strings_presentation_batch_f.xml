@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Juga terapkan pada penutupan pemutar</string>
     <string name="presentation_batch_f_exp_blur_strength">Kekuatan Buram</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Sesuaikan intensitas efek buram.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Seberapa banyak lipatan yang diperlukan sebelum placeholder mengambil alih lagi.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Ambang batas penutupan</string>
     <string name="presentation_batch_f_exp_content_appears_at">Konten muncul pada ekspansi %1$d%%</string>

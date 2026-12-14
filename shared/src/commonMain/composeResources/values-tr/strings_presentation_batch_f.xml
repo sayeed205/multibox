@@ -43,7 +43,7 @@
     <string name="presentation_batch_f_exp_apply_on_close_title">Oynatıcı kapatıldığında da uygula</string>
     <string name="presentation_batch_f_exp_blur_strength">Bulanıklık Derecesi</string>
     <string name="presentation_batch_f_exp_blur_strength_subtitle">Bulanıklık efektinin yoğunluğunu ayarlar.</string>
-    <string name="presentation_batch_f_exp_blur_strength_value">%1$.1fx</string>
+    <string name="presentation_batch_f_exp_blur_strength_value">%1$sx</string>
     <string name="presentation_batch_f_exp_close_threshold_subtitle">Yer tutucuların tekrar devralması için ne kadar daraltma gerektiği.</string>
     <string name="presentation_batch_f_exp_close_threshold_title">Kapatma eşiği</string>
     <string name="presentation_batch_f_exp_content_appears_at">İçerik %1$d%% genişlemede görünür</string>
