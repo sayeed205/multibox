@@ -3,8 +3,12 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="listenbrainz_prefs.xml"/>
         <exclude domain="sharedpref" path="listenbrainz_prefs_plain.xml"/>
+        <exclude domain="sharedpref" path="listenbrainz_prefs_v1.xml"/>
 
         <exclude domain="file" path="datastore/settings.preferences_pb"/>
+        <exclude domain="file" path="datastore/multibox_telegram_credentials.preferences_pb"/>
+        <exclude domain="file" path="tdlib/"/>
+        <exclude domain="file" path="tdlib_files/"/>
         <exclude domain="file" path="metadata_recovery/"/>
 
         <exclude domain="sharedpref" path="crash_handler_prefs.xml"/>
@@ -12,9 +16,14 @@
     <device-transfer>
         <exclude domain="sharedpref" path="listenbrainz_prefs.xml"/>
         <exclude domain="sharedpref" path="listenbrainz_prefs_plain.xml"/>
+        <exclude domain="sharedpref" path="listenbrainz_prefs_v1.xml"/>
 
         <exclude domain="file" path="datastore/settings.preferences_pb"/>
+        <exclude domain="file" path="datastore/multibox_telegram_credentials.preferences_pb"/>
+        <exclude domain="file" path="tdlib/"/>
+        <exclude domain="file" path="tdlib_files/"/>
         <exclude domain="file" path="metadata_recovery/"/>
+
         <exclude domain="sharedpref" path="crash_handler_prefs.xml"/>
     </device-transfer>
 </data-extraction-rules>

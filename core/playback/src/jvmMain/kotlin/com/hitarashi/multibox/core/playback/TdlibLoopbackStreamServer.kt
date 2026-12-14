@@ -9,6 +9,8 @@ import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -60,6 +62,8 @@ class TdlibLoopbackStreamServer(
     private val log = Logger.withTag("TdlibLoopbackServer")
     private val lock = Any()
     private val running = AtomicBoolean(false)
+    private val sessionToken: String = ByteArray(24).also { SecureRandom().nextBytes(it) }
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
     @Volatile
     private var serverSocket: ServerSocket? = null
     @Volatile
@@ -97,7 +101,7 @@ class TdlibLoopbackStreamServer(
         val trimmed = uriOrPath.trim()
         val ref = TelegramStreamLocator.parse(trimmed) ?: return trimmed
         val activePort = startIfNeeded()
-        return "http://127.0.0.1:$activePort/tg/${ref.chatId}/${ref.messageId}?file=${ref.fileId}"
+        return "http://127.0.0.1:$activePort/tg/${ref.chatId}/${ref.messageId}?file=${ref.fileId}&token=$sessionToken"
     }
 
     fun close() {
@@ -139,9 +143,14 @@ class TdlibLoopbackStreamServer(
                 return
             }
 
-            val ref = parseHttpTarget(target)
-            if (ref == null) {
+            val parsed = parseHttpTarget(target)
+            if (parsed == null) {
                 writeSimpleStatus(output, "404 Not Found")
+                return
+            }
+            val (ref, providedToken) = parsed
+            if (!isTokenValid(providedToken)) {
+                writeSimpleStatus(output, "403 Forbidden")
                 return
             }
 
@@ -263,19 +272,31 @@ class TdlibLoopbackStreamServer(
         }
     }
 
-    private fun parseHttpTarget(target: String): TelegramStreamRef? {
+    private fun isTokenValid(providedToken: String?): Boolean {
+        if (providedToken.isNullOrEmpty()) return false
+        return MessageDigest.isEqual(
+            providedToken.encodeToByteArray(),
+            sessionToken.encodeToByteArray()
+        )
+    }
+
+    private fun parseHttpTarget(target: String): Pair<TelegramStreamRef, String?>? {
         val pathOnly = target.substringBefore('?')
         val query = target.substringAfter('?', "")
         val segments = pathOnly.trimStart('/').split('/')
         if (segments.size < 3 || segments[0] != "tg") return null
         val chatId = segments[1].toLongOrNull() ?: return null
         val messageId = segments[2].toLongOrNull() ?: return null
-        val fileId = query.split('&')
+        val params = query.split('&')
+        val fileId = params
             .firstOrNull { it.startsWith("file=") }
             ?.substringAfter("file=")
             ?.toIntOrNull()
             ?: 0
-        return TelegramStreamRef(chatId = chatId, messageId = messageId, fileId = fileId)
+        val token = params
+            .firstOrNull { it.startsWith("token=") }
+            ?.substringAfter("token=")
+        return TelegramStreamRef(chatId = chatId, messageId = messageId, fileId = fileId) to token
     }
 
     private fun readHttpHeaders(input: BufferedInputStream): Pair<String, Map<String, String>>? {

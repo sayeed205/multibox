@@ -401,11 +401,24 @@ class PlaybackStateHolder constructor(
         if (controller.isPlaying) {
             controller.pause()
         } else {
+            val activeSong = _stablePlayerState.value.currentSong
+            val isStartingRemote = activeSong != null &&
+                !isLocalSong(activeSong) &&
+                controller.playbackState != Player.STATE_READY
+            if (isStartingRemote) {
+                _stablePlayerState.update { it.copy(playWhenReady = true, isBuffering = true) }
+            }
             if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
                 controller.prepare()
             }
             controller.play()
         }
+    }
+
+    private fun isLocalSong(song: Song): Boolean {
+        if (song.isOfflineDownloaded) return true
+        val scheme = MediaItemBuilder.playbackUri(song).scheme?.lowercase()
+        return scheme != "tg" && scheme != "http" && scheme != "https"
     }
 
     fun seekTo(position: Long) {

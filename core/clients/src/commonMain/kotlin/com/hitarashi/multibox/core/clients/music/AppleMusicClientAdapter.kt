@@ -88,12 +88,13 @@ class AppleMusicClientAdapter internal constructor(
 
         val resolved = LinkedHashMap<String, AppleMusicTrackMetadata>(normalizedIds.size)
         val remaining = normalizedIds.toMutableSet()
-        val storefronts = resolveStorefrontCascade()
+        val storefronts = resolveStorefrontCascade().take(MAX_BATCH_STOREFRONTS)
         var anyServerResponse = false
         var lastError: IOException? = null
+        var abortCascade = false
 
         for (storefront in storefronts) {
-            if (remaining.isEmpty()) break
+            if (remaining.isEmpty() || abortCascade) break
             val chunks = remaining.toList().chunked(SONGS_BATCH_LIMIT)
             for (chunk in chunks) {
                 val chunkOutcome = fetchChunkAdaptive(storefront, chunk)
@@ -107,6 +108,10 @@ class AppleMusicClientAdapter internal constructor(
                     resolved[meta.trackId] = meta
                     remaining.remove(meta.trackId)
                 }
+                if (chunkOutcome.rateLimited) {
+                    abortCascade = true
+                    break
+                }
             }
         }
         if (resolved.isEmpty() && !anyServerResponse && lastError != null) {
@@ -118,7 +123,8 @@ class AppleMusicClientAdapter internal constructor(
     private data class AdaptiveChunkResult(
         val tracks: List<AppleMusicTrackMetadata>,
         val anySuccess: Boolean,
-        val lastError: IOException?
+        val lastError: IOException?,
+        val rateLimited: Boolean = false
     )
 
     private suspend fun fetchChunkAdaptive(
@@ -129,25 +135,40 @@ class AppleMusicClientAdapter internal constructor(
             val fetched = fetchChunkFromStorefront(storefront, ids)
             AdaptiveChunkResult(tracks = fetched, anySuccess = true, lastError = null)
         } catch (err: IOException) {
-            val retryable = (err as? AppleApiHttpException)?.code?.let { it in 500..599 || it == 429 } == true
-            if (!retryable || ids.size <= RETRY_SUB_CHUNK_SIZE) {
+            val code = (err as? AppleApiHttpException)?.code
+            if (code == 429) {
+                return AdaptiveChunkResult(
+                    tracks = emptyList(),
+                    anySuccess = false,
+                    lastError = err,
+                    rateLimited = true
+                )
+            }
+            val retryableServer5xx = code?.let { it in 500..599 } == true
+            if (!retryableServer5xx || ids.size <= RETRY_SUB_CHUNK_SIZE) {
                 AdaptiveChunkResult(tracks = emptyList(), anySuccess = false, lastError = err)
             } else {
                 val recovered = ArrayList<AppleMusicTrackMetadata>(ids.size)
                 var anySubSuccess = false
                 var subError: IOException? = null
+                var rateLimited = false
                 for (subChunk in ids.chunked(RETRY_SUB_CHUNK_SIZE)) {
                     try {
                         recovered += fetchChunkFromStorefront(storefront, subChunk)
                         anySubSuccess = true
                     } catch (subErr: IOException) {
                         subError = subErr
+                        if ((subErr as? AppleApiHttpException)?.code == 429) {
+                            rateLimited = true
+                            break
+                        }
                     }
                 }
                 AdaptiveChunkResult(
                     tracks = recovered,
                     anySuccess = anySubSuccess,
-                    lastError = subError ?: err
+                    lastError = subError ?: err,
+                    rateLimited = rateLimited
                 )
             }
         }
@@ -192,7 +213,7 @@ class AppleMusicClientAdapter internal constructor(
             .filter { it.length >= 3 }
             .toSet()
 
-        for (storefront in resolveStorefrontCascade()) {
+        for (storefront in resolveStorefrontCascade().take(MAX_SEARCH_STOREFRONTS)) {
             val candidates = runCatching { searchChunkFromStorefront(storefront, cleanedQuery) }
                 .getOrNull()
                 .orEmpty()
@@ -210,7 +231,7 @@ class AppleMusicClientAdapter internal constructor(
         val cleanedQuery = query.trim()
         if (cleanedQuery.isEmpty()) return@withContext AppleMusicCatalogSearchResults()
         val effectiveLimit = limit.coerceIn(1, 25)
-        for (storefront in resolveStorefrontCascade()) {
+        for (storefront in resolveStorefrontCascade().take(MAX_SEARCH_STOREFRONTS)) {
             val url = buildUrl(
                 "https://amp-api.music.apple.com/v1/catalog/$storefront/search",
                 "term" to cleanedQuery,
@@ -539,16 +560,17 @@ class AppleMusicClientAdapter internal constructor(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private const val TOKEN_CACHE_MS = 24L * 60L * 60L * 1000L
-        // Apple Music's amp-api periodically returns HTTP 500 for oversized 300-ID batches
-        // on regional storefronts; smaller batches with adaptive splitting prevent whole-batch loss.
-        const val SONGS_BATCH_LIMIT = 50
+        // Keep each batch bounded so amp-api `include=albums,artists` responses stay small and fast.
+        const val SONGS_BATCH_LIMIT = 25
         private const val RETRY_SUB_CHUNK_SIZE = 10
+        private const val MAX_BATCH_STOREFRONTS = 3
+        private const val MAX_SEARCH_STOREFRONTS = 2
         private const val SEARCH_RESULTS_LIMIT = 10
         private val ALTERNATE_EDIT_KEYWORDS = listOf("trending", "slowed", "reverb", "lofi", "karaoke", "sped up")
 
         private class AppleApiHttpException(val code: Int, message: String) : IOException(message)
 
-        private val FALLBACK_STOREFRONTS = listOf("us", "gb", "jp", "in", "ca", "au", "de")
+        private val FALLBACK_STOREFRONTS = listOf("us", "gb", "jp", "in")
         private val storefrontRegex = Regex("^[a-z]{2}$")
         private val catalogIdRegex = Regex("^[a-zA-Z0-9._-]{1,128}$")
         private val assetPathRegex = Regex("/assets/index[~._-][\\da-z_-]+\\.js", RegexOption.IGNORE_CASE)

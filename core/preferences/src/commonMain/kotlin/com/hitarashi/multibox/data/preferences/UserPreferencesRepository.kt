@@ -493,7 +493,7 @@ class UserPreferencesRepository(
     val playbackQueueSnapshotFlow: Flow<PlaybackQueueSnapshot?> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.PLAYBACK_QUEUE_SNAPSHOT]?.let { raw ->
-                    runCatching { json.decodeFromString<PlaybackQueueSnapshot>(raw) }.getOrNull()
+                    runCatching { json.decodeFromString<PlaybackQueueSnapshot>(raw).bounded() }.getOrNull()
                 }
             }.flowOn(Dispatchers.Default)
 
@@ -502,9 +502,9 @@ class UserPreferencesRepository(
     }
 
     suspend fun setPlaybackQueueSnapshot(snapshot: PlaybackQueueSnapshot?) {
-        val encodedSnapshot = snapshot?.takeIf { it.items.isNotEmpty() }?.let { nonEmptySnapshot ->
+        val encodedSnapshot = snapshot?.takeIf { it.items.isNotEmpty() }?.bounded()?.let { boundedSnapshot ->
             withContext(Dispatchers.Default) {
-                json.encodeToString(nonEmptySnapshot)
+                json.encodeToString(boundedSnapshot)
             }
         }
         dataStore.edit { preferences ->

@@ -45,6 +45,7 @@ class TdlibLoopbackStreamServerTest {
             try {
                 val url = server.resolvePlayableTarget("tg://chat/-10055/msg/77?file=12")
                 assertThat(url).startsWith("http://127.0.0.1:")
+                assertThat(url).contains("&token=")
 
                 val conn = URI(url).toURL().openConnection() as HttpURLConnection
                 conn.requestMethod = "GET"
@@ -54,6 +55,19 @@ class TdlibLoopbackStreamServerTest {
                 val body = conn.inputStream.readBytes().decodeToString()
                 assertThat(body).isEqualTo("ABCDEF")
                 conn.disconnect()
+
+                val unauthenticatedUrl = url.substringBefore("&token=")
+                val unauthConn = URI(unauthenticatedUrl).toURL().openConnection() as HttpURLConnection
+                unauthConn.requestMethod = "GET"
+                assertThat(unauthConn.responseCode).isEqualTo(403)
+                unauthConn.disconnect()
+
+                val wrongTokenConn = URI("$unauthenticatedUrl&token=invalid")
+                    .toURL()
+                    .openConnection() as HttpURLConnection
+                wrongTokenConn.requestMethod = "GET"
+                assertThat(wrongTokenConn.responseCode).isEqualTo(403)
+                wrongTokenConn.disconnect()
             } finally {
                 server.close()
             }

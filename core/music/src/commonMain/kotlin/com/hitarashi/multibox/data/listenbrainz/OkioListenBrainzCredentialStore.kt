@@ -59,6 +59,7 @@ class OkioListenBrainzCredentialStore(
         FileSystem.SYSTEM.write(path) {
             writeUtf8(payload)
         }
+        restrictCredentialFilePermissions(filePath)
     }
 
     override fun markAuthInvalid() {
@@ -81,6 +82,7 @@ class OkioListenBrainzCredentialStore(
         FileSystem.SYSTEM.write(path) {
             writeUtf8(payload)
         }
+        restrictCredentialFilePermissions(filePath)
     }
 
     override fun clear() {
@@ -100,3 +102,5 @@ class NoOpScrobbleFlushScheduler : ScrobbleFlushScheduler {
 
     override fun scheduleFlushAfter(delaySeconds: Long) = Unit
 }
+
+internal expect fun restrictCredentialFilePermissions(filePath: String)

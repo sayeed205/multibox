@@ -6,7 +6,9 @@ import androidx.media3.common.util.UnstableApi
 import com.hitarashi.multibox.core.playback.AudioPlaybackSnapshot
 import com.hitarashi.multibox.core.playback.AudioPlayerEngine
 import com.hitarashi.multibox.core.playback.PlaybackRepeatMode
+import com.hitarashi.multibox.data.model.PlaybackQueueSnapshot
 import com.hitarashi.multibox.data.model.Song
+import com.hitarashi.multibox.data.model.windowAroundIndex
 import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.service.player.DualPlayerEngine
 import com.hitarashi.multibox.utils.MediaItemBuilder
@@ -124,8 +126,12 @@ internal class AndroidAudioPlayerEngine(
             return
         }
 
-        val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
-        val selected = songs[safeIndex]
+        val clampedIndex = startIndex.coerceIn(0, songs.lastIndex)
+        val (boundedSongs, safeIndex) = songs.windowAroundIndex(
+            targetIndex = clampedIndex,
+            maxItems = PlaybackQueueSnapshot.MAX_ACTIVE_TIMELINE_ITEMS
+        )
+        val selected = boundedSongs[safeIndex]
         val clampedStartMs = startPositionMs.coerceAtLeast(0L)
         val isBufferingNow = playImmediately && !isLocalSong(selected)
 
@@ -145,7 +151,7 @@ internal class AndroidAudioPlayerEngine(
                 isLoadingLyrics = if (songChanged) true else current.isLoadingLyrics
             )
         }
-        queueFlow.value = songs
+        queueFlow.value = boundedSongs
 
         val controller = playbackStateHolder.mediaController ?: return
         if (controller.isPlaying || controller.playWhenReady) {
@@ -158,16 +164,16 @@ internal class AndroidAudioPlayerEngine(
             controller.play()
         }
 
-        if (songs.size > 1) {
+        if (boundedSongs.size > 1) {
             pendingQueueAttachJob = scope.launch {
                 val (before, after) = withContext(Dispatchers.Default) {
                     val beforeItems = if (safeIndex > 0) {
-                        songs.subList(0, safeIndex).map(MediaItemBuilder::build)
+                        boundedSongs.subList(0, safeIndex).map(MediaItemBuilder::build)
                     } else {
                         emptyList()
                     }
-                    val afterItems = if (safeIndex < songs.lastIndex) {
-                        songs.subList(safeIndex + 1, songs.size).map(MediaItemBuilder::build)
+                    val afterItems = if (safeIndex < boundedSongs.lastIndex) {
+                        boundedSongs.subList(safeIndex + 1, boundedSongs.size).map(MediaItemBuilder::build)
                     } else {
                         emptyList()
                     }

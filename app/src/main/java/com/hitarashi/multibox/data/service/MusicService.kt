@@ -1454,7 +1454,7 @@ class MusicService : MediaSessionService(), KoinComponent {
             playWhenReady = playWhenReady,
             repeatMode = safeRepeatMode,
             shuffleEnabled = shuffleEnabled,
-        )
+        ).bounded()
     }
 
     private fun buildPlaybackSnapshotItems(

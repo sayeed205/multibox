@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoordinator
 import com.hitarashi.multibox.presentation.components.external.ExternalPlayerOverlay
+import com.hitarashi.multibox.shared.ui.theme.MultiboxExpressiveTheme
 import com.hitarashi.multibox.ui.theme.MultiboxTheme
 import android.content.Intent.EXTRA_STREAM
 import androidx.media3.common.util.UnstableApi
@@ -61,11 +62,16 @@ class ExternalPlayerActivity : ComponentActivity(), KoinComponent {
                 themePreset = themePreset,
                 interfaceAppearance = interfaceAppearance
             ) {
-                ExternalPlayerOverlay(
-                    coordinator = playbackCoordinator,
-                    onDismiss = { finish() },
-                    onOpenFullPlayer = { openFullPlayer() }
-                )
+                MultiboxExpressiveTheme(
+                    darkTheme = useDarkTheme,
+                    useAmbientColorScheme = true
+                ) {
+                    ExternalPlayerOverlay(
+                        coordinator = playbackCoordinator,
+                        onDismiss = { finish() },
+                        onOpenFullPlayer = { openFullPlayer() }
+                    )
+                }
             }
         }
 

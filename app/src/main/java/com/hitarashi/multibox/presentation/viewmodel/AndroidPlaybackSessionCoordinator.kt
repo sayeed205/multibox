@@ -427,9 +427,7 @@ class AndroidPlaybackSessionCoordinator(
                 bufferingDebounceJob?.cancel()
                 if (playbackState == Player.STATE_BUFFERING) {
                     val activeSong = playbackStateHolder.stablePlayerState.value.currentSong
-                    val isImmediateRemoteBuffering = !playerCtrl.isPlaying &&
-                        activeSong != null &&
-                        !isLocalSong(activeSong)
+                    val isImmediateRemoteBuffering = activeSong != null && !isLocalSong(activeSong)
                     if (isImmediateRemoteBuffering) {
                         playbackStateHolder.updateStablePlayerState { it.copy(isBuffering = true) }
                     } else {

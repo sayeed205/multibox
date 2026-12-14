@@ -633,5 +633,47 @@ class MusicClientsTest {
         assertThat(station.isLive).isTrue()
     }
 
+    @Test(expected = IOException::class)
+    fun appleMusic_stopsCascadeImmediatelyOnRateLimit429WithoutSplitting() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        var requestCount = 0
+        val client = simpleClient {
+            requestCount++
+            429 to """{"errors":[{"status":"429"}]}"""
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "in" })
+        try {
+            adapter.fetchSongsByIds((1..25).map { it.toString() })
+        } finally {
+            assertThat(requestCount).isEqualTo(1)
+        }
+        Unit
+    }
+
+    @Test
+    fun appleMusic_capsStorefrontCascadeForMissingTrackIds() = runBlocking {
+        val memStore = object : AppleMusicDeveloperTokenStore {
+            override suspend fun getValidToken(nowMs: Long) = "eyJ.tok.sig"
+            override suspend fun saveToken(token: String, expiresAtMs: Long) = Unit
+            override suspend fun invalidateToken(token: String?) = Unit
+        }
+        val requestedUrls = mutableListOf<String>()
+        val client = simpleClient { req ->
+            requestedUrls += req.url.toString()
+            200 to """{"data":[]}"""
+        }
+
+        val adapter = AppleMusicClientAdapter(client, memStore, { "in" })
+        val result = adapter.fetchSongsByIds(listOf("999999999"))
+
+        assertThat(result).isEmpty()
+        assertThat(requestedUrls).hasSize(3)
+    }
+
     // endregion
 }
