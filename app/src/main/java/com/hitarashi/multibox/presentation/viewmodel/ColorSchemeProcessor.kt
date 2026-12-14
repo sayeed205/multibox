@@ -138,18 +138,14 @@ class ColorSchemeProcessor constructor(
                 loadBitmapForColorExtraction(albumArtUri, forceRefresh)
             } ?: return@traceAsyncSection null
 
-            val schemePair = try {
-                withContext(Dispatchers.Default) {
-                    val seed = extractSeedColor(
-                        bitmap = bitmap,
-                        config = com.hitarashi.multibox.ui.theme.ColorExtractionConfig(
-                            accuracyLevel = colorAccuracyLevel
-                        )
+            val schemePair = withContext(Dispatchers.Default) {
+                val seed = extractSeedColor(
+                    bitmap = bitmap,
+                    config = com.hitarashi.multibox.ui.theme.ColorExtractionConfig(
+                        accuracyLevel = colorAccuracyLevel
                     )
-                    generateColorSchemeFromSeed(seedColor = seed, paletteStyle = paletteStyle)
-                }
-            } finally {
-                bitmap.recycle()
+                )
+                generateColorSchemeFromSeed(seedColor = seed, paletteStyle = paletteStyle)
             }
 
             suspend fun cacheScheme(): ColorSchemePair {
@@ -188,15 +184,20 @@ class ColorSchemeProcessor constructor(
      */
     private suspend fun loadBitmapForColorExtraction(uri: String, skipCache: Boolean): Bitmap? {
         return try {
-            val cachePolicy = if (skipCache) CachePolicy.DISABLED else CachePolicy.ENABLED
-            val diskCachePolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) CachePolicy.DISABLED else cachePolicy
-            
+            val diskCachePolicy = if (skipCache || LocalArtworkUri.isLocalArtworkUri(uri)) {
+                CachePolicy.DISABLED
+            } else {
+                CachePolicy.ENABLED
+            }
+
             val request = ImageRequest.Builder(context)
                 .data(uri)
                 .allowHardware(false)
                 .size(Size(128, 128))
                 .bitmapConfig(Bitmap.Config.ARGB_8888)
-                .memoryCachePolicy(cachePolicy)
+                // Never read/write Coil's shared MemoryCache here: Batch palette generation would
+                // evict UI artwork, and Coil 3's toBitmap() can return the cached Bitmap directly.
+                .memoryCachePolicy(CachePolicy.DISABLED)
                 .diskCachePolicy(diskCachePolicy)
                 .build()
             
