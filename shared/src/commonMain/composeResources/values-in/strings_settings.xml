@@ -221,7 +221,7 @@
     <string name="setcat_lyrics_readability_section">Keterbacaan dan gerakan</string>
     <string name="setcat_lyrics_font_size_title">Ukuran lirik</string>
     <string name="setcat_lyrics_font_size_subtitle">Ukuran teks untuk lirik tersinkron dan biasa</string>
-    <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
+    <string name="setcat_lyrics_font_size_value">%1$s sp</string>
     <string name="setcat_lyrics_blur_requires_animated">Aktifkan Lirik Animasi di pengaturan Eksperimental untuk menggunakan efek ini.</string>
     <string name="setcat_reset_imported_lyrics_title">Reset Lirik yang Diimpor</string>
     <string name="setcat_restore_backup_section">Pulihkan Cadangan</string>
@@ -235,8 +235,6 @@
     <string name="setcat_smart_crossfade_title">Crossfade pintar</string>
     <string name="setcat_smooth_corners_subtitle">Gunakan sudut berbentuk kompleks yang secara efektif meningkatkan estetika tetapi mungkin memengaruhi performa pada perangkat berspesifikasi rendah</string>
     <string name="setcat_smooth_corners_title">Gunakan Sudut Halus</string>
-    <string name="setcat_show_scrollbar_title">Tampilkan Scrollbar</string>
-    <string name="setcat_show_scrollbar_subtitle">Menampilkan scrollbar samping pada daftar musik untuk navigasi cepat.</string>
     <string name="setcat_sync_full_rescan_label">Menjalankan pemindaian ulang penuh</string>
     <string name="setcat_sync_scanning">Sinkronisasi dan Pemindaian</string>
     <string name="setcat_tap_bg_closes_subtitle">Ketuk latar belakang yang kabur untuk menutup panel pemutar.</string>

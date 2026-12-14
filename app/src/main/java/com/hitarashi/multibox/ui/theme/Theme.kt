@@ -35,7 +35,6 @@ import androidx.core.graphics.ColorUtils
 
 val LocalMultiboxDarkTheme = staticCompositionLocalOf { false }
 val LocalMultiboxAmoledTheme = staticCompositionLocalOf { false }
-val LocalShowScrollbar = staticCompositionLocalOf { true }
 internal val LocalUseSystemFont = staticCompositionLocalOf { false }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

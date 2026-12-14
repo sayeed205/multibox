@@ -9,8 +9,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import com.hitarashi.multibox.data.preferences.NavBarStyle
-import com.hitarashi.multibox.presentation.viewmodel.PlayerSheetState
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 
 internal data class SheetVisualState(
@@ -24,6 +22,8 @@ internal data class SheetVisualState(
     val currentHorizontalPaddingEndPxProvider: () -> Float
 )
 
+private val FloatingPillCornerRadius = 32.dp
+
 @Composable
 internal fun rememberSheetVisualState(
     showPlayerContentArea: Boolean,
@@ -31,18 +31,10 @@ internal fun rememberSheetVisualState(
     collapsedStateHorizontalPaddingStart: Dp = collapsedStateHorizontalPadding,
     collapsedStateHorizontalPaddingEnd: Dp = collapsedStateHorizontalPadding,
     predictiveBackCollapseProgress: Float,
-    predictiveBackSwipeEdge: Int?,
-    currentSheetContentState: PlayerSheetState,
     playerContentExpansionFraction: Animatable<Float, AnimationVector1D>,
     containerHeight: Dp,
     currentSheetTranslationY: Animatable<Float, AnimationVector1D>,
-    sheetCollapsedTargetY: Float,
-    navBarStyle: String,
-    navBarCornerRadiusDp: Dp,
-    isNavBarHidden: Boolean,
-    isPlaying: Boolean,
-    hasCurrentSong: Boolean,
-    swipeDismissProgress: Float
+    sheetCollapsedTargetY: Float
 ): SheetVisualState {
     val density = LocalDensity.current
     val baseBottomPadding = remember(containerHeight, sheetCollapsedTargetY, density) {
@@ -82,111 +74,25 @@ internal fun rememberSheetVisualState(
         }
     }
 
-    val overallSheetTopCornerRadiusProvider: () -> Dp = remember(
+    val sheetCornerRadiusProvider: () -> Dp = remember(
         showPlayerContentArea,
-        playerContentExpansionFraction,
-        navBarStyle,
-        navBarCornerRadiusDp,
-        isNavBarHidden,
-        swipeDismissProgress,
-        currentSheetContentState
+        playerContentExpansionFraction
     ) {
         {
-            val collapsedCornerTarget = if (isNavBarHidden) {
-                32.dp
-            } else if (navBarStyle == NavBarStyle.DEFAULT) {
-                navBarCornerRadiusDp
-            } else if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-                32.dp
-            } else {
-                navBarCornerRadiusDp
-            }
-
-            val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgressState.value)
-            val expandedTarget = 0.dp
             if (showPlayerContentArea) {
-                lerp(collapsedCornerTarget, expandedTarget, effectiveFraction)
+                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgressState.value)
+                lerp(FloatingPillCornerRadius, 0.dp, effectiveFraction)
             } else {
-                if (navBarStyle == NavBarStyle.DEFAULT) {
-                    navBarCornerRadiusDp
-                } else if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-                    0.dp
-                } else if (isNavBarHidden) {
-                    60.dp
-                } else {
-                    navBarCornerRadiusDp
-                }
+                FloatingPillCornerRadius
             }
         }
     }
 
-    val isPlayingState = rememberUpdatedState(isPlaying)
-    val hasCurrentSongState = rememberUpdatedState(hasCurrentSong)
-    val playerContentActualBottomRadiusProvider: () -> Dp = remember(
-        navBarStyle,
-        showPlayerContentArea,
-        playerContentExpansionFraction,
-        swipeDismissProgress,
-        isNavBarHidden,
-        navBarCornerRadiusDp,
-        currentSheetContentState
-    ) {
-        {
-            val collapsedRadius = if (isNavBarHidden) {
-                32.dp
-            } else if (navBarStyle == NavBarStyle.DEFAULT) {
-                10.dp
-            } else if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-                32.dp
-            } else {
-                navBarCornerRadiusDp
-            }
-
-            val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgressState.value)
-            val calculatedNormally = if (showPlayerContentArea) {
-                lerp(collapsedRadius, 0.dp, effectiveFraction)
-            } else {
-                if (!isPlayingState.value || !hasCurrentSongState.value) {
-                    if (isNavBarHidden) {
-                        32.dp
-                    } else if (navBarStyle == NavBarStyle.DEFAULT) {
-                        10.dp
-                    } else {
-                        navBarCornerRadiusDp
-                    }
-                } else {
-                    collapsedRadius
-                }
-            }
-
-            if (isNavBarHidden) {
-                calculatedNormally
-            } else if (currentSheetContentState == PlayerSheetState.COLLAPSED &&
-                swipeDismissProgress > 0f &&
-                showPlayerContentArea &&
-                playerContentExpansionFraction.value < 0.01f
-            ) {
-                if (navBarStyle == NavBarStyle.DEFAULT) {
-                    lerp(10.dp, navBarCornerRadiusDp, swipeDismissProgress)
-                } else {
-                    val baseCollapsedRadius = if (isNavBarHidden) 32.dp else navBarCornerRadiusDp
-                    lerp(baseCollapsedRadius, navBarCornerRadiusDp, swipeDismissProgress)
-                }
-            } else {
-                calculatedNormally
-            }
-        }
+    val collapsedStateHorizontalPaddingStartPx = remember(collapsedStateHorizontalPaddingStart, density) {
+        with(density) { collapsedStateHorizontalPaddingStart.toPx() }
     }
-
-    val actualCollapsedStateHorizontalPaddingStart =
-        if (navBarStyle == NavBarStyle.FULL_WIDTH) 14.dp else collapsedStateHorizontalPaddingStart
-    val collapsedStateHorizontalPaddingStartPx = remember(actualCollapsedStateHorizontalPaddingStart, density) {
-        with(density) { actualCollapsedStateHorizontalPaddingStart.toPx() }
-    }
-    val actualCollapsedStateHorizontalPaddingEnd =
-        if (navBarStyle == NavBarStyle.FULL_WIDTH) 14.dp else collapsedStateHorizontalPaddingEnd
-    val collapsedStateHorizontalPaddingEndPx = remember(actualCollapsedStateHorizontalPaddingEnd, density) {
-        with(density) { actualCollapsedStateHorizontalPaddingEnd.toPx() }
+    val collapsedStateHorizontalPaddingEndPx = remember(collapsedStateHorizontalPaddingEnd, density) {
+        with(density) { collapsedStateHorizontalPaddingEnd.toPx() }
     }
 
     val currentHorizontalPaddingStartPxProvider: () -> Float = remember(
@@ -196,14 +102,16 @@ internal fun rememberSheetVisualState(
     ) {
         {
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgressState.value)
-                androidx.compose.ui.util.lerp(collapsedStateHorizontalPaddingStartPx, 0f, effectiveFraction)
+                androidx.compose.ui.util.lerp(
+                    collapsedStateHorizontalPaddingStartPx,
+                    0f,
+                    playerContentExpansionFraction.value
+                )
             } else {
                 collapsedStateHorizontalPaddingStartPx
             }
         }
     }
-
     val currentHorizontalPaddingEndPxProvider: () -> Float = remember(
         showPlayerContentArea,
         collapsedStateHorizontalPaddingEndPx,
@@ -211,8 +119,11 @@ internal fun rememberSheetVisualState(
     ) {
         {
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgressState.value)
-                androidx.compose.ui.util.lerp(collapsedStateHorizontalPaddingEndPx, 0f, effectiveFraction)
+                androidx.compose.ui.util.lerp(
+                    collapsedStateHorizontalPaddingEndPx,
+                    0f,
+                    playerContentExpansionFraction.value
+                )
             } else {
                 collapsedStateHorizontalPaddingEndPx
             }
@@ -224,8 +135,8 @@ internal fun rememberSheetVisualState(
         baseBottomPadding = baseBottomPadding,
         playerContentAreaHeightPxProvider = playerContentAreaHeightPxProvider,
         visualSheetTranslationYProvider = visualSheetTranslationYProvider,
-        overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
-        playerContentActualBottomRadiusProvider = playerContentActualBottomRadiusProvider,
+        overallSheetTopCornerRadiusProvider = sheetCornerRadiusProvider,
+        playerContentActualBottomRadiusProvider = sheetCornerRadiusProvider,
         currentHorizontalPaddingStartPxProvider = currentHorizontalPaddingStartPxProvider,
         currentHorizontalPaddingEndPxProvider = currentHorizontalPaddingEndPxProvider
     )

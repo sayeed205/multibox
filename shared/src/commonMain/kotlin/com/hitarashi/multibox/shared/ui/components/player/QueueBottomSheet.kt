@@ -95,15 +95,12 @@ import com.hitarashi.multibox.presentation.viewmodel.PlayerUiState
 import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SettingsViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.PlaybackSpeedUtils
 import com.hitarashi.multibox.shared.ui.components.QueuePlaylistSongItem
-import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -696,11 +693,7 @@ fun QueueBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(
                                 start = 0.dp,
-                                end = animatedScrollbarInset(
-                                    LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward),
-                                    26.dp,
-                                    0.dp
-                                ),
+                                end = 0.dp,
                                 bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 32.dp
                             )
                         ) {
@@ -795,17 +788,6 @@ fun QueueBottomSheet(
                                 }
                             }
                         }
-
-                        ExpressiveScrollBar(
-                            listState = listState,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(
-                                    top = 24.dp,
-                                    end = 14.dp,
-                                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp
-                                )
-                        )
                     }
                 }
             }

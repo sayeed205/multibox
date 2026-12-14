@@ -113,7 +113,6 @@ import com.hitarashi.multibox.shared.ui.components.DetailHeroMenuAction
 import com.hitarashi.multibox.shared.ui.components.DetailHeroPinnedActionsHeight
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
 import com.hitarashi.multibox.shared.ui.components.ExpressiveDropdownMenu
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.HeroPlayState
 import com.hitarashi.multibox.shared.ui.components.MediaDetailHero
 import com.hitarashi.multibox.shared.ui.components.OfflineModeFilterBanner
@@ -133,7 +132,6 @@ import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
 import com.hitarashi.multibox.shared.ui.shapes.RoundedStarShape
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
@@ -407,15 +405,6 @@ fun ArtistDetailScreen(
                             ).joinToString(" · ").ifBlank { null }
                         }
 
-                        val isScrollbarEnabled = LocalShowScrollbar.current
-                        val showScrollBar by remember(isScrollbarEnabled) {
-                            derivedStateOf {
-                                isScrollbarEnabled &&
-                                    collapseFraction > 0.95f &&
-                                    (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-                            }
-                        }
-
                         if (UseSharedArtistTopBarProbe) {
                             ArtistHeaderBackdrop(
                                 artistName = artist.name,
@@ -620,18 +609,6 @@ fun ArtistDetailScreen(
                                     )
                                 }
                             }
-                        }
-
-                        if (showScrollBar) {
-                            ExpressiveScrollBar(
-                                listState = lazyListState,
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(
-                                        top = minTopBarHeight + DetailHeroPinnedActionsHeight + 4.dp,
-                                        bottom = listBottomPadding
-                                    )
-                            )
                         }
 
                         val onShareArtistAction: () -> Unit = remember(artist.name, appleDetail, bridge) {

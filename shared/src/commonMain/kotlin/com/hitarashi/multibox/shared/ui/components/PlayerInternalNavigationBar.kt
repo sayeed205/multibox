@@ -1,34 +1,46 @@
 package com.hitarashi.multibox.shared.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.hitarashi.multibox.data.preferences.NavBarStyle
-import com.hitarashi.multibox.shared.ui.components.player.MiniPlayerBottomSpacer
-import com.hitarashi.multibox.shared.ui.components.player.scoped.CustomNavigationBarItem
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
-import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.time.TimeSource
 
 data class MultiboxNavDestination(
     val id: String,
@@ -36,10 +48,12 @@ data class MultiboxNavDestination(
     val symbol: MaterialSymbol
 )
 
-internal val NavBarContentHeight = 90.dp
-internal val NavBarCompactContentHeight = 64.dp
-internal val NavBarContentHeightFullWidth = NavBarContentHeight
-private val MainScreenBottomGradientExtraHeight = MiniPlayerHeight + MiniPlayerBottomSpacer + 8.dp
+internal val FloatingNavBarHeight = 64.dp
+private val FloatingNavItemHeight = 48.dp
+internal val FloatingNavBarShadow = 6.dp
+internal val FloatingNavBarVerticalPadding = 8.dp
+internal val FloatingNavBarOccupiedContentHeight =
+    FloatingNavBarHeight + FloatingNavBarVerticalPadding * 2
 internal val MaxNavigationBarBottomInset = 96.dp
 
 internal fun sanitizeNavigationBarBottomInset(systemNavBarInset: Dp): Dp {
@@ -63,165 +77,191 @@ internal fun calculatePlayerSheetCollapsedTargetY(
         .coerceIn(0f, maxTargetY)
 }
 
-internal fun resolveNavBarContentHeight(compactMode: Boolean): Dp =
-    if (compactMode) NavBarCompactContentHeight else NavBarContentHeight
-
-internal fun resolveMainScreenBottomGradientHeight(
-    compactMode: Boolean,
-    useNavigationRail: Boolean = false
-): Dp =
-    if (useNavigationRail) {
-        MiniPlayerHeight + MiniPlayerBottomSpacer + 24.dp
-    } else {
-        resolveNavBarContentHeight(compactMode) + MainScreenBottomGradientExtraHeight
-    }
-
-internal fun resolveNavBarSurfaceHeight(
-    navBarStyle: String,
-    systemNavBarInset: Dp,
-    compactMode: Boolean
-): Dp {
-    val contentHeight = resolveNavBarContentHeight(compactMode)
-    return if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-        contentHeight + systemNavBarInset
-    } else {
-        contentHeight
-    }
-}
-
 fun resolveNavBarOccupiedHeight(
     systemNavBarInset: Dp,
     compactMode: Boolean = false,
     useNavigationRail: Boolean = false
-): Dp = if (useNavigationRail) 0.dp else resolveNavBarContentHeight(compactMode) + systemNavBarInset
+): Dp = if (useNavigationRail) 0.dp else FloatingNavBarOccupiedContentHeight + systemNavBarInset
 
+/**
+ * Metrolist-style floating pill bottom navigation: primary destinations live inside a left
+ * circular-ended capsule while Search sits in an independent circular action button on the right.
+ */
 @Composable
-private fun PlayerInternalNavigationItemsRow(
+fun FloatingNavigationBar(
     destinations: List<MultiboxNavDestination>,
     selectedDestinationId: String?,
     onSelectDestination: (String) -> Unit,
     modifier: Modifier = Modifier,
-    navBarStyle: String,
-    compactMode: Boolean,
-    bottomBarPadding: Dp,
-    searchDestinationId: String,
-    onSearchIconDoubleTap: () -> Unit
+    searchDestinationId: String = "search",
+    onSearchIconDoubleTap: () -> Unit = {}
 ) {
-    val navBarInsetPadding = sanitizeNavigationBarBottomInset(
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    )
-    val innerRowPadding = (navBarInsetPadding - bottomBarPadding).coerceAtLeast(0.dp)
-    val latestSelectedId by rememberUpdatedState(selectedDestinationId)
-    val latestOnSelectDestination by rememberUpdatedState(onSelectDestination)
-    val latestOnSearchIconDoubleTap by rememberUpdatedState(onSearchIconDoubleTap)
-    val latestNavigationEnabled by rememberUpdatedState(selectedDestinationId != null)
-
-    val rowModifier = if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-        modifier
-            .fillMaxWidth()
-            .padding(top = 0.dp, bottom = innerRowPadding, start = 12.dp, end = 12.dp)
-    } else {
-        modifier
-            .padding(start = 10.dp, end = 10.dp, bottom = innerRowPadding)
-            .fillMaxWidth()
+    val pillItems = remember(destinations, searchDestinationId) {
+        destinations.filter { it.id != searchDestinationId }
     }
+    val searchItem = remember(destinations, searchDestinationId) {
+        destinations.firstOrNull { it.id == searchDestinationId }
+    }
+    val navigationEnabled = selectedDestinationId != null
+
     Row(
-        modifier = rowModifier,
-        horizontalArrangement = Arrangement.SpaceAround,
+        modifier = modifier
+            .wrapContentWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = FloatingNavBarVerticalPadding,
+                bottom = FloatingNavBarVerticalPadding
+            ),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        destinations.forEach { item ->
-            val isSelected = selectedDestinationId != null && selectedDestinationId == item.id
-            val selectedColor = MaterialTheme.colorScheme.primary
-            val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-            val indicatorColorFromTheme = MaterialTheme.colorScheme.secondaryContainer
-            val label = item.label
-
-            val iconLambda: @Composable () -> Unit = remember(item.symbol, label) {
-                {
-                    SymbolIcon(
-                        symbol = item.symbol,
-                        contentDescription = label,
-                        filled = false
-                    )
-                }
-            }
-            val selectedIconLambda: @Composable () -> Unit = remember(item.symbol, label) {
-                {
-                    SymbolIcon(
-                        symbol = item.symbol,
-                        contentDescription = label,
-                        filled = true
-                    )
-                }
-            }
-            val labelLambda: (@Composable () -> Unit)? = if (compactMode) {
-                null
-            } else {
-                remember(label) {
-                    { Text(label) }
-                }
-            }
-            val onClickLambda: () -> Unit = remember(item.id, searchDestinationId) {
-                click@{
-                    if (!latestNavigationEnabled) return@click
-
-                    val itemId = item.id
-                    val isSearchTab = itemId == searchDestinationId
-                    val isAlreadySelected = latestSelectedId == itemId
-
-                    if (isSearchTab) {
-                        if (!isAlreadySelected) {
-                            latestOnSelectDestination(itemId)
+        Surface(
+            modifier = Modifier
+                .wrapContentWidth()
+                .height(FloatingNavBarHeight),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = FloatingNavBarShadow
+        ) {
+            Row(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                pillItems.forEach { item ->
+                    val isSelected = navigationEnabled && item.id == selectedDestinationId
+                    FloatingNavigationItem(
+                        item = item,
+                        selected = isSelected,
+                        onClick = {
+                            if (navigationEnabled && !isSelected) {
+                                onSelectDestination(item.id)
+                            }
                         }
-                        latestOnSearchIconDoubleTap()
-                    } else if (!isAlreadySelected) {
-                        latestOnSelectDestination(itemId)
-                    }
+                    )
                 }
             }
-            CustomNavigationBarItem(
-                modifier = Modifier.weight(1f),
-                selected = isSelected,
-                onClick = onClickLambda,
-                enabled = selectedDestinationId != null,
-                compactMode = compactMode,
-                icon = iconLambda,
-                selectedIcon = selectedIconLambda,
-                label = labelLambda,
-                contentDescription = label,
-                alwaysShowLabel = true,
-                selectedIconColor = selectedColor,
-                unselectedIconColor = unselectedColor,
-                selectedTextColor = selectedColor,
-                unselectedTextColor = unselectedColor,
-                indicatorColor = indicatorColorFromTheme
+        }
+
+        if (searchItem != null) {
+            val isSearchSelected = navigationEnabled && searchItem.id == selectedDestinationId
+            val containerColor by animateColorAsState(
+                targetValue = if (isSearchSelected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                label = "floatingSearchContainer"
             )
+            val contentColor by animateColorAsState(
+                targetValue = if (isSearchSelected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                label = "floatingSearchContent"
+            )
+            Surface(
+                onClick = {
+                    if (!navigationEnabled) return@Surface
+                    if (!isSearchSelected) {
+                        onSelectDestination(searchItem.id)
+                    }
+                    onSearchIconDoubleTap()
+                },
+                modifier = Modifier.size(FloatingNavBarHeight),
+                shape = CircleShape,
+                color = containerColor,
+                contentColor = contentColor,
+                shadowElevation = FloatingNavBarShadow
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    SymbolIcon(
+                        symbol = searchItem.symbol,
+                        contentDescription = searchItem.label,
+                        tint = contentColor,
+                        filled = isSearchSelected
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-fun PlayerInternalNavigationBar(
-    destinations: List<MultiboxNavDestination>,
-    selectedDestinationId: String?,
-    onSelectDestination: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    navBarStyle: String,
-    compactMode: Boolean,
-    bottomBarPadding: Dp = 0.dp,
-    searchDestinationId: String = "search",
-    onSearchIconDoubleTap: () -> Unit = {}
+private fun FloatingNavigationItem(
+    item: MultiboxNavDestination,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    PlayerInternalNavigationItemsRow(
-        destinations = destinations,
-        selectedDestinationId = selectedDestinationId,
-        onSelectDestination = onSelectDestination,
-        navBarStyle = navBarStyle,
-        compactMode = compactMode,
-        bottomBarPadding = bottomBarPadding,
-        searchDestinationId = searchDestinationId,
-        onSearchIconDoubleTap = onSearchIconDoubleTap,
-        modifier = modifier
+    val indicatorColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0f)
+        },
+        label = "floatingItemIndicator"
     )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "floatingItemContent"
+    )
+
+    Row(
+        modifier = modifier
+            .height(FloatingNavItemHeight)
+            .clip(CircleShape)
+            .background(indicatorColor)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple()
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn() + expandHorizontally(
+                spring(dampingRatio = 0.9f, stiffness = 700f)
+            ),
+            exit = fadeOut() + shrinkHorizontally(
+                spring(dampingRatio = 0.9f, stiffness = 700f)
+            )
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SymbolIcon(
+                    symbol = item.symbol,
+                    contentDescription = null,
+                    tint = contentColor,
+                    filled = true
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+        }
+        Text(
+            text = item.label,
+            color = contentColor,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }

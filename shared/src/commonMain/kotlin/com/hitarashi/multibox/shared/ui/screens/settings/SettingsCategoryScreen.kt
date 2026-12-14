@@ -153,8 +153,6 @@ import multibox.shared.generated.resources.setcat_carousel_style_label
 import multibox.shared.generated.resources.setcat_choose_song
 import multibox.shared.generated.resources.setcat_collage_pattern_desc
 import multibox.shared.generated.resources.setcat_collage_pattern_label
-import multibox.shared.generated.resources.setcat_compact_mode_subtitle
-import multibox.shared.generated.resources.setcat_compact_mode_title
 import multibox.shared.generated.resources.setcat_create_backup
 import multibox.shared.generated.resources.setcat_crossfade_desc
 import multibox.shared.generated.resources.setcat_crossfade_duration
@@ -233,13 +231,6 @@ import multibox.shared.generated.resources.setcat_min_tracks_per_album
 import multibox.shared.generated.resources.setcat_min_tracks_per_artist
 import multibox.shared.generated.resources.setcat_mini_player_swipe_to_skip_subtitle
 import multibox.shared.generated.resources.setcat_mini_player_swipe_to_skip_title
-import multibox.shared.generated.resources.setcat_navbar_corner_subtitle
-import multibox.shared.generated.resources.setcat_navbar_corner_title
-import multibox.shared.generated.resources.setcat_navbar_style_default
-import multibox.shared.generated.resources.setcat_navbar_style_desc
-import multibox.shared.generated.resources.setcat_navbar_style_full_width
-import multibox.shared.generated.resources.setcat_navbar_style_label
-import multibox.shared.generated.resources.setcat_navigation_bar
 import multibox.shared.generated.resources.setcat_now_playing
 import multibox.shared.generated.resources.setcat_online_services
 import multibox.shared.generated.resources.setcat_persistent_shuffle_subtitle
@@ -271,8 +262,6 @@ import multibox.shared.generated.resources.setcat_show_player_file_info_subtitle
 import multibox.shared.generated.resources.setcat_show_player_file_info_title
 import multibox.shared.generated.resources.setcat_show_queue_history_subtitle
 import multibox.shared.generated.resources.setcat_show_queue_history_title
-import multibox.shared.generated.resources.setcat_show_scrollbar_subtitle
-import multibox.shared.generated.resources.setcat_show_scrollbar_title
 import multibox.shared.generated.resources.setcat_smart_crossfade_subtitle
 import multibox.shared.generated.resources.setcat_smart_crossfade_title
 import multibox.shared.generated.resources.setcat_smart_mix_history_action
@@ -443,7 +432,6 @@ import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.data.preferences.CarouselStyle
 import com.hitarashi.multibox.data.preferences.LaunchTab
 import com.hitarashi.multibox.data.preferences.LibraryNavigationMode
-import com.hitarashi.multibox.data.preferences.NavBarStyle
 import com.hitarashi.multibox.data.preferences.PreviousButtonBehavior
 import com.hitarashi.multibox.data.preferences.SwipeToQueueAction
 import com.hitarashi.multibox.data.preferences.ThemePreference
@@ -954,14 +942,6 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { SymbolIcon(symbol = MaterialSymbols.RoundedCorner, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_smooth_corners", highlightKey)
                                 )
-                                SwitchSettingItem(
-                                    title = stringResource(Res.string.setcat_show_scrollbar_title),
-                                    subtitle = stringResource(Res.string.setcat_show_scrollbar_subtitle),
-                                    checked = uiState.showScrollbar,
-                                    onCheckedChange = { settingsViewModel.setShowScrollbar(it) },
-                                    leadingIcon = { SymbolIcon(symbol = MaterialSymbols.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_show_scrollbar", highlightKey)
-                                )
                             }
 
                             SettingsSubsection(title = stringResource(Res.string.setcat_now_playing)) {
@@ -1025,41 +1005,6 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = { settingsViewModel.setCollageAutoRotate(it) },
                                     leadingIcon = { SymbolIcon(symbol = MaterialSymbols.Shuffle, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_collage_auto_rotate", highlightKey)
-                                )
-                            }
-
-                            SettingsSubsection(title = stringResource(Res.string.setcat_navigation_bar)) {
-                                ThemeSelectorItem(
-                                    label = stringResource(Res.string.setcat_navbar_style_label),
-                                    description = stringResource(Res.string.setcat_navbar_style_desc),
-                                    options = mapOf(
-                                        NavBarStyle.DEFAULT to stringResource(Res.string.setcat_navbar_style_default),
-                                        NavBarStyle.FULL_WIDTH to stringResource(Res.string.setcat_navbar_style_full_width)
-                                    ),
-                                    selectedKey = uiState.navBarStyle,
-                                    onSelectionChanged = { settingsViewModel.setNavBarStyle(it) },
-                                    leadingIcon = { SymbolIcon(symbol = MaterialSymbols.Style, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_navbar_style", highlightKey)
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(Res.string.setcat_compact_mode_title),
-                                    subtitle = stringResource(Res.string.setcat_compact_mode_subtitle),
-                                    checked = uiState.navBarCompactMode,
-                                    onCheckedChange = { settingsViewModel.setNavBarCompactMode(it) },
-                                    leadingIcon = {
-                                        SymbolIcon(symbol = MaterialSymbols.ViewQuilt,
-                                            null,
-                                            tint = MaterialTheme.colorScheme.secondary
-                                        )
-                                    },
-                                    modifier = Modifier.settingHighlight("item_appearance_navbar_compact", highlightKey)
-                                )
-                                SettingsItem(
-                                    title = stringResource(Res.string.setcat_navbar_corner_title),
-                                    subtitle = stringResource(Res.string.setcat_navbar_corner_subtitle),
-                                    leadingIcon = { SymbolIcon(symbol = MaterialSymbols.RoundedCorner, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    trailingIcon = { SymbolIcon(symbol = MaterialSymbols.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    onClick = { onNavigate(MultiboxNavKey.NavBarCornerRadius()) }
                                 )
                             }
 

@@ -33,7 +33,6 @@ import org.jetbrains.compose.resources.Font
 
 val LocalUseSystemFont = compositionLocalOf { false }
 val LocalMultiboxDarkTheme = compositionLocalOf { false }
-val LocalShowScrollbar = compositionLocalOf { true }
 val LocalMiniPlayerBottomClearance = compositionLocalOf { 0.dp }
 val LocalBundledFonts = staticCompositionLocalOf<BundledFonts?> { null }
 val LocalSymbolTextMeasurer = staticCompositionLocalOf<TextMeasurer?> { null }

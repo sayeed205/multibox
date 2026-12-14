@@ -235,8 +235,6 @@
     <string name="setcat_smart_mix_history_cleared">Historial de Smart Mix borrado</string>
     <string name="setcat_smooth_corners_subtitle">Esquinas con forma compleja que mejoran el aspecto; puede afectar al rendimiento en dispositivos modestos.</string>
     <string name="setcat_smooth_corners_title">Usar esquinas suaves</string>
-    <string name="setcat_show_scrollbar_title">Mostrar barra de desplazamiento</string>
-    <string name="setcat_show_scrollbar_subtitle">Muestra una barra de desplazamiento lateral en las listas de música para un desplazamiento rápido.</string>
     <string name="setcat_sync_full_rescan_label">Reescaneo completo en curso</string>
     <string name="setcat_sync_scanning">Sincronización y escaneo</string>
     <string name="setcat_tap_bg_closes_subtitle">Toca el fondo difuminado para cerrar el panel del reproductor.</string>

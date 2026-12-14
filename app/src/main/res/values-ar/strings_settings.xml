@@ -234,8 +234,6 @@
     <string name="setcat_smart_crossfade_subtitle">مطابقة مدة التداخل مع إيقاع الأغاني عندما تكون وسوم BPM الخاصة بها متوافقة.</string>
     <string name="setcat_smart_crossfade_title">التداخل الذكي (Smart Crossfade)</string>
     <string name="setcat_smooth_corners_subtitle">استخدام زوايا وحواف دائرية معقدة لتحسين الجمالية؛ قد يؤثر على الأداء في الأجهزة الضعيفة</string>
-    <string name="setcat_show_scrollbar_title">إظهار شريط التمرير</string>
-    <string name="setcat_show_scrollbar_subtitle">عرض شريط تمرير جانبي في قوائم الموسيقى للتمرير السريع</string>
     <string name="setcat_smooth_corners_title">حواف ناعمة ومرنة</string>
     <string name="setcat_sync_full_rescan_label">إجراء فحص كامل جديد</string>
     <string name="setcat_sync_scanning">المزامنة والفحص</string>

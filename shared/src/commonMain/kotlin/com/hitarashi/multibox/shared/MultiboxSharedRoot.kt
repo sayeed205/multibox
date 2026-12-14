@@ -88,24 +88,24 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.hitarashi.multibox.data.preferences.AppExperience
 import com.hitarashi.multibox.data.preferences.AppThemeMode
-import com.hitarashi.multibox.data.preferences.NavBarStyle
 import com.hitarashi.multibox.data.preferences.ThemePreferencesRepository
 import com.hitarashi.multibox.data.preferences.ThemePreset
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
-import com.hitarashi.multibox.data.preferences.sanitizeNavBarCornerRadius
 import com.hitarashi.multibox.shared.presentation.viewmodel.SetupPermissionsGateway
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.components.DismissUndoBar
+import com.hitarashi.multibox.shared.ui.components.FloatingNavBarOccupiedContentHeight
+import com.hitarashi.multibox.shared.ui.components.FloatingNavBarShadow
+import com.hitarashi.multibox.shared.ui.components.FloatingNavBarVerticalPadding
+import com.hitarashi.multibox.shared.ui.components.FloatingNavigationBar
 import com.hitarashi.multibox.shared.ui.components.MultiboxLoadingView
 import com.hitarashi.multibox.shared.ui.components.MultiboxNavDestination
-import com.hitarashi.multibox.shared.ui.components.PlayerInternalNavigationBar
 import com.hitarashi.multibox.shared.ui.components.calculatePlayerSheetCollapsedTargetY
 import com.hitarashi.multibox.shared.ui.components.player.DacVolumeHud
 import com.hitarashi.multibox.shared.ui.components.player.MiniPlayerBottomSpacer
 import com.hitarashi.multibox.shared.ui.components.player.UnifiedPlayerSheet
 import com.hitarashi.multibox.shared.ui.components.player.scoped.rememberDockedPlayerNavBarColorScheme
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
-import com.hitarashi.multibox.shared.ui.components.resolveNavBarSurfaceHeight
 import com.hitarashi.multibox.shared.ui.components.sanitizeNavigationBarBottomInset
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -141,7 +141,6 @@ import com.hitarashi.multibox.shared.ui.screens.settings.ExcludedDirectoriesScre
 import com.hitarashi.multibox.shared.ui.screens.settings.ExperimentalSettingsScreen
 import com.hitarashi.multibox.shared.ui.screens.settings.LicensesScreen
 import com.hitarashi.multibox.shared.ui.screens.settings.LyricsSettingsScreen
-import com.hitarashi.multibox.shared.ui.screens.settings.NavBarCornerRadiusScreen
 import com.hitarashi.multibox.shared.ui.screens.settings.PaletteStyleSettingsScreen
 import com.hitarashi.multibox.shared.ui.screens.settings.SettingsCategory
 import com.hitarashi.multibox.shared.ui.screens.settings.SettingsCategoryScreen
@@ -166,11 +165,9 @@ import com.hitarashi.multibox.shared.ui.screens.video.WatchCollectionScreen
 import com.hitarashi.multibox.shared.ui.screens.video.WatchHomeScreen
 import com.hitarashi.multibox.shared.ui.screens.video.WatchLibraryScreen
 import com.hitarashi.multibox.shared.ui.screens.video.WatchSearchScreen
-import com.hitarashi.multibox.shared.ui.shapes.NavBarShapeCache
 import com.hitarashi.multibox.shared.ui.theme.LocalMiniPlayerBottomClearance
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxAmoledTheme
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.MultiboxExpressiveTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -249,13 +246,7 @@ private fun MultiboxMainContainer(
 ) {
     val playerViewModel: SharedPlayerViewModel = koinViewModel()
     val activeExperience by userPreferencesRepository.activeExperienceFlow.collectAsStateWithLifecycle(initialValue = AppExperience.MUSIC)
-    val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
-    val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
-    val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
-    val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
-    val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val useSmoothCorners = playerConfig.useSmoothCorners
     val isMiniPlayerDismissing by playerViewModel.isMiniPlayerDismissing.collectAsStateWithLifecycle()
 
     val backStack = remember(initialKey) { mutableStateListOf<NavKey>(initialKey) }
@@ -390,20 +381,10 @@ private fun MultiboxMainContainer(
     val systemNavBarInset = sanitizeNavigationBarBottomInset(
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     )
-    val horizontalPadding = if (navBarStyle == NavBarStyle.DEFAULT) {
-        if (systemNavBarInset > 30.dp) 14.dp else systemNavBarInset
-    } else {
-        0.dp
-    }
-    val bottomBarPadding by animateDpAsState(
-        targetValue = if (navBarStyle == NavBarStyle.FULL_WIDTH) 0.dp else systemNavBarInset,
-        animationSpec = tween(400),
-        label = "BottomBarPadding"
-    )
-    val navBarHeight = resolveNavBarSurfaceHeight(navBarStyle, systemNavBarInset, navBarCompactMode)
-    val navBarOccupiedHeight by remember(systemNavBarInset, navBarCompactMode, useNavigationRail) {
+    val horizontalPadding = 16.dp
+    val navBarOccupiedHeight by remember(systemNavBarInset, useNavigationRail) {
         derivedStateOf {
-            resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
+            resolveNavBarOccupiedHeight(systemNavBarInset, useNavigationRail = useNavigationRail)
         }
     }
     val navBarVisibilityProgressState = animateFloatAsState(
@@ -412,28 +393,19 @@ private fun MultiboxMainContainer(
         label = "NavBarVisibilityProgress"
     )
     val navBarVisibilityProgress by navBarVisibilityProgressState
-    val visibleNavBarOccupiedHeight by remember(navBarOccupiedHeight, navBarVisibilityProgress) {
-        derivedStateOf { navBarOccupiedHeight * navBarVisibilityProgress }
-    }
-    val miniPlayerBottomMargin by remember(systemNavBarInset, visibleNavBarOccupiedHeight, useNavigationRail) {
+    val floatingPillTopMargin = FloatingNavBarOccupiedContentHeight - FloatingNavBarVerticalPadding + systemNavBarInset
+    val miniPlayerBottomMargin by remember(systemNavBarInset, floatingPillTopMargin, navBarVisibilityProgress, useNavigationRail) {
         derivedStateOf {
             if (useNavigationRail) {
                 systemNavBarInset
-            } else if (visibleNavBarOccupiedHeight > systemNavBarInset) {
-                visibleNavBarOccupiedHeight
             } else {
-                systemNavBarInset
+                lerp(systemNavBarInset, floatingPillTopMargin, navBarVisibilityProgress)
             }
         }
     }
     val shouldRenderNavigationBar by remember(shouldHideNavigationBar, navBarVisibilityProgress) {
         derivedStateOf {
             !shouldHideNavigationBar || navBarVisibilityProgress > 0.01f
-        }
-    }
-    val isNavBarEffectivelyHidden by remember(shouldHideNavigationBar, navBarVisibilityProgress, useNavigationRail) {
-        derivedStateOf {
-            useNavigationRail || (shouldHideNavigationBar && navBarVisibilityProgress <= 0.01f)
         }
     }
 
@@ -502,6 +474,7 @@ private fun MultiboxMainContainer(
                     metadata = ListDetailSceneStrategy.listPane()
                 ) {
                     LibraryScreen(
+                        paddingValuesParent = scaffoldPadding,
                         playerViewModel = playerViewModel,
                         onOpenAlbum = { navigate(MultiboxNavKey.AlbumDetail(it)) },
                         onOpenArtist = { navigate(MultiboxNavKey.ArtistDetail(it)) },
@@ -872,9 +845,6 @@ private fun MultiboxMainContainer(
                         highlightKey = key.highlightKey
                     )
                 }
-                entry<MultiboxNavKey.NavBarCornerRadius> {
-                    NavBarCornerRadiusScreen(onBack = ::popBack)
-                }
                 entry<MultiboxNavKey.DelimiterConfig> {
                     DelimiterConfigScreen(onBack = ::popBack)
                 }
@@ -916,10 +886,9 @@ private fun MultiboxMainContainer(
         )
     }
 
-    CompositionLocalProvider(LocalShowScrollbar provides showScrollbar) {
-        val railVisible = useNavigationRail && !shouldHideNavigationBar
+    val railVisible = useNavigationRail && !shouldHideNavigationBar
         val animatedRailContentCornerRadius by animateDpAsState(
-            targetValue = if (railVisible) navBarCornerRadius.dp else 0.dp,
+            targetValue = if (railVisible) 28.dp else 0.dp,
             animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
             label = "ScaffoldCornerRadiusForRail"
         )
@@ -1188,126 +1157,60 @@ private fun MultiboxMainContainer(
                     navigate(MultiboxNavKey.GenreDetail(genreId))
                 },
                 routeKey = currentKey,
-                isNavBarHidden = isNavBarEffectivelyHidden,
                 playerContentExpansionFraction = playerContentExpansionFraction
             )
 
             if (!useNavigationRail && shouldRenderNavigationBar) {
+                val showPlayerContentArea = showPlayerContentInitially && !shouldHideMiniPlayer
+                val activePlayerSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+                val themedAlbumArtUri by playerViewModel.currentThemedAlbumArtUri.collectAsStateWithLifecycle()
+                val currentSongForNavTheme by remember(playerViewModel) {
+                    playerViewModel.stablePlayerState
+                        .map { it.currentSong?.let { song -> song.id to song.albumArtUriString } }
+                        .distinctUntilChanged()
+                }.collectAsStateWithLifecycle(initialValue = null)
+                val navBarColorScheme = rememberDockedPlayerNavBarColorScheme(
+                    isMiniPlayerVisible = showPlayerContentArea && !isMiniPlayerDismissing,
+                    activePlayerSchemePair = activePlayerSchemePair,
+                    isDarkTheme = LocalMultiboxDarkTheme.current,
+                    playerThemePreference = playerConfig.playerThemePreference,
+                    currentSongId = currentSongForNavTheme?.first,
+                    currentSongArtUri = currentSongForNavTheme?.second,
+                    themedAlbumArtUri = themedAlbumArtUri,
+                    systemColorScheme = MaterialTheme.colorScheme,
+                    isAmoledTheme = LocalMultiboxAmoledTheme.current
+                )
+                var componentHeightPx by remember { mutableIntStateOf(0) }
+                val shadowOverflowPx = remember(density) {
+                    with(density) { (FloatingNavBarShadow * 4).toPx() }
+                }
+                val onSearchIconDoubleTap = remember(playerViewModel) {
+                    { playerViewModel.onSearchNavIconDoubleTapped() }
+                }
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                ) {
-                    val showPlayerContentArea = showPlayerContentInitially && !shouldHideMiniPlayer
-                    val activePlayerSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-                    val themedAlbumArtUri by playerViewModel.currentThemedAlbumArtUri.collectAsStateWithLifecycle()
-                    val currentSongForNavTheme by remember(playerViewModel) {
-                        playerViewModel.stablePlayerState
-                            .map { it.currentSong?.let { song -> song.id to song.albumArtUriString } }
-                            .distinctUntilChanged()
-                    }.collectAsStateWithLifecycle(initialValue = null)
-                    val navBarColorScheme = rememberDockedPlayerNavBarColorScheme(
-                        isMiniPlayerVisible = showPlayerContentArea,
-                        activePlayerSchemePair = activePlayerSchemePair,
-                        isDarkTheme = LocalMultiboxDarkTheme.current,
-                        playerThemePreference = playerConfig.playerThemePreference,
-                        currentSongId = currentSongForNavTheme?.first,
-                        currentSongArtUri = currentSongForNavTheme?.second,
-                        themedAlbumArtUri = themedAlbumArtUri,
-                        systemColorScheme = MaterialTheme.colorScheme,
-                        isAmoledTheme = LocalMultiboxAmoledTheme.current
-                    )
-                    val navBarElevation = 3.dp
-
-                    val animatedNavBarCornerRadius = animateDpAsState(
-                        targetValue = navBarCornerRadius.dp,
-                        animationSpec = tween(400),
-                        label = "NavBarCornerRadius"
-                    )
-
-                    val animatedDefaultTopCornerRadius = animateDpAsState(
-                        targetValue = if (showPlayerContentArea && !isMiniPlayerDismissing) 10.dp else navBarCornerRadius.dp,
-                        animationSpec = tween(400),
-                        label = "NavBarDefaultTopCornerRadius"
-                    )
-
-                    var componentHeightPx by remember { mutableIntStateOf(0) }
-                    val shadowOverflowPx = remember(navBarElevation, density) {
-                        with(density) { (navBarElevation * 8).toPx() }
-                    }
-                    val bottomBarPaddingPx = remember(bottomBarPadding, density) {
-                        with(density) { bottomBarPadding.toPx() }
-                    }
-                    val navBarElevationPx = remember(navBarElevation, density) {
-                        with(density) { navBarElevation.toPx() }
-                    }
-                    val navBarShapeCache = remember { NavBarShapeCache() }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(navBarOccupiedHeight)
-                            .clipToBounds()
-                    ) {
-                        val onSearchIconDoubleTap = remember(playerViewModel) {
-                            { playerViewModel.onSearchNavIconDoubleTapped() }
-                        }
-
-                        MaterialTheme(colorScheme = navBarColorScheme) {
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(bottom = bottomBarPadding)
-                                    .onSizeChanged { componentHeightPx = it.height }
-                                    .graphicsLayer {
-                                        val expansionHide = if (showPlayerContentArea) {
-                                            playerContentExpansionFraction.value.coerceIn(0f, 1f)
-                                        } else {
-                                            0f
-                                        }
-                                        val routeHide = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
-                                        val hideFraction = maxOf(expansionHide, routeHide)
-                                        translationY = (componentHeightPx + shadowOverflowPx + bottomBarPaddingPx) * hideFraction
-                                        alpha = 1f
-                                    }
-                                    .height(navBarHeight)
-                                    .padding(horizontal = horizontalPadding)
-                                    .graphicsLayer {
-                                        val fraction = playerContentExpansionFraction.value
-                                        val topDp = when {
-                                            navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
-                                            navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)
-                                            showPlayerContentArea -> if (fraction < 0.2f) {
-                                                lerp(navBarCornerRadius.dp, 26.dp, (fraction / 0.2f).coerceIn(0f, 1f))
-                                            } else {
-                                                26.dp
-                                            }
-                                            else -> navBarCornerRadius.dp
-                                        }
-                                        val bottomDp = when (navBarStyle) {
-                                            NavBarStyle.FULL_WIDTH -> 0.dp
-                                            else -> animatedNavBarCornerRadius.value
-                                        }
-                                        shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
-                                        clip = true
-                                        shadowElevation = navBarElevationPx
-                                    },
-                                color = MaterialTheme.colorScheme.surfaceContainer
-                            ) {
-                                PlayerInternalNavigationBar(
-                                    destinations = navDestinations,
-                                    selectedDestinationId = selectedDestId,
-                                    onSelectDestination = onSelectDestination,
-                                    navBarStyle = navBarStyle,
-                                    compactMode = navBarCompactMode,
-                                    bottomBarPadding = bottomBarPadding,
-                                    searchDestinationId = searchDestId,
-                                    onSearchIconDoubleTap = onSearchIconDoubleTap,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                        .onSizeChanged { componentHeightPx = it.height }
+                        .graphicsLayer {
+                            val expansionHide = if (showPlayerContentArea) {
+                                playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                            } else {
+                                0f
                             }
+                            val routeHide = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
+                            val hideFraction = maxOf(expansionHide, routeHide)
+                            translationY = (componentHeightPx + shadowOverflowPx) * hideFraction
                         }
+                ) {
+                    MaterialTheme(colorScheme = navBarColorScheme) {
+                        FloatingNavigationBar(
+                            destinations = navDestinations,
+                            selectedDestinationId = selectedDestId,
+                            onSelectDestination = onSelectDestination,
+                            searchDestinationId = searchDestId,
+                            onSearchIconDoubleTap = onSearchIconDoubleTap
+                        )
                     }
                 }
             }
@@ -1318,5 +1221,4 @@ private fun MultiboxMainContainer(
                 modifier = Modifier.align(Alignment.TopCenter)
             )
         }
-    }
 }

@@ -275,7 +275,6 @@ class UserPreferencesRepository(
 
         val IS_ALBUMS_LIST_VIEW = booleanPreferencesKey("is_albums_list_view")
         val IS_PLAYLISTS_GRID_VIEW = booleanPreferencesKey("is_playlists_grid_view")
-        val SHOW_SCROLLBAR = booleanPreferencesKey("show_scrollbar")
 
         val COLLAGE_PATTERN = stringPreferencesKey("collage_pattern")
         val COLLAGE_AUTO_ROTATE = booleanPreferencesKey("collage_auto_rotate")
@@ -992,17 +991,6 @@ class UserPreferencesRepository(
     suspend fun setPlaylistsGridView(isGrid: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.IS_PLAYLISTS_GRID_VIEW] = isGrid
-        }
-    }
-
-    val showScrollbarFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.SHOW_SCROLLBAR] ?: true
-        }
-
-    suspend fun setShowScrollbar(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SHOW_SCROLLBAR] = enabled
         }
     }
 

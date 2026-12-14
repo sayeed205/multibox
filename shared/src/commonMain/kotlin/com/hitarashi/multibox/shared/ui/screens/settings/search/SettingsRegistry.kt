@@ -53,8 +53,6 @@ import multibox.shared.generated.resources.setcat_carousel_style_desc
 import multibox.shared.generated.resources.setcat_carousel_style_label
 import multibox.shared.generated.resources.setcat_collage_pattern_desc
 import multibox.shared.generated.resources.setcat_collage_pattern_label
-import multibox.shared.generated.resources.setcat_compact_mode_subtitle
-import multibox.shared.generated.resources.setcat_compact_mode_title
 import multibox.shared.generated.resources.setcat_crossfade_desc
 import multibox.shared.generated.resources.setcat_crossfade_duration
 import multibox.shared.generated.resources.setcat_crossfade_label
@@ -120,10 +118,6 @@ import multibox.shared.generated.resources.setcat_min_tracks_per_album
 import multibox.shared.generated.resources.setcat_min_tracks_per_artist
 import multibox.shared.generated.resources.setcat_mini_player_swipe_to_skip_subtitle
 import multibox.shared.generated.resources.setcat_mini_player_swipe_to_skip_title
-import multibox.shared.generated.resources.setcat_navbar_corner_subtitle
-import multibox.shared.generated.resources.setcat_navbar_corner_title
-import multibox.shared.generated.resources.setcat_navbar_style_desc
-import multibox.shared.generated.resources.setcat_navbar_style_label
 import multibox.shared.generated.resources.setcat_persistent_shuffle_subtitle
 import multibox.shared.generated.resources.setcat_persistent_shuffle_title
 import multibox.shared.generated.resources.setcat_playback_speed
@@ -139,8 +133,6 @@ import multibox.shared.generated.resources.setcat_show_player_file_info_subtitle
 import multibox.shared.generated.resources.setcat_show_player_file_info_title
 import multibox.shared.generated.resources.setcat_show_queue_history_subtitle
 import multibox.shared.generated.resources.setcat_show_queue_history_title
-import multibox.shared.generated.resources.setcat_show_scrollbar_subtitle
-import multibox.shared.generated.resources.setcat_show_scrollbar_title
 import multibox.shared.generated.resources.setcat_smart_crossfade_subtitle
 import multibox.shared.generated.resources.setcat_smart_crossfade_title
 import multibox.shared.generated.resources.setcat_smart_mix_history_subtitle
@@ -649,18 +641,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("corners", "shape", "rounded", "squircle", "performance")
             ),
             SettingSpec(
-                id = "appearance_show_scrollbar",
-                itemKey = "item_appearance_show_scrollbar",
-                titleRes = Res.string.setcat_show_scrollbar_title,
-                subtitleRes = Res.string.setcat_show_scrollbar_subtitle,
-                category = SettingsCategory.APPEARANCE,
-                createNavigationKey = { MultiboxNavKey.SettingsCategory("appearance", it) },
-                type = SettingType.SWITCH,
-                keywordsStatic = listOf("scrollbar", "scroll", "fast scroll", "bar"),
-                getValue = { it.showScrollbar },
-                onToggle = { viewModel, checked -> viewModel.setShowScrollbar(checked) }
-            ),
-            SettingSpec(
                 id = "appearance_player_theme",
                 itemKey = "item_appearance_player_theme",
                 titleRes = Res.string.setcat_player_theme_label,
@@ -722,38 +702,6 @@ object SettingsRegistry {
                 keywordsStatic = listOf("rotate", "collage", "cycle", "shuffle patterns"),
                 getValue = { it.collageAutoRotate },
                 onToggle = { viewModel, checked -> viewModel.setCollageAutoRotate(checked) }
-            ),
-            SettingSpec(
-                id = "appearance_navbar_style",
-                itemKey = "item_appearance_navbar_style",
-                titleRes = Res.string.setcat_navbar_style_label,
-                subtitleRes = Res.string.setcat_navbar_style_desc,
-                category = SettingsCategory.APPEARANCE,
-                createNavigationKey = { MultiboxNavKey.SettingsCategory("appearance", it) },
-                type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("navbar", "navigation bar", "full width", "bottom bar")
-            ),
-            SettingSpec(
-                id = "appearance_navbar_compact",
-                itemKey = "item_appearance_navbar_compact",
-                titleRes = Res.string.setcat_compact_mode_title,
-                subtitleRes = Res.string.setcat_compact_mode_subtitle,
-                category = SettingsCategory.APPEARANCE,
-                createNavigationKey = { MultiboxNavKey.SettingsCategory("appearance", it) },
-                type = SettingType.SWITCH,
-                keywordsStatic = listOf("compact", "navbar", "icons", "height", "small"),
-                getValue = { it.navBarCompactMode },
-                onToggle = { viewModel, checked -> viewModel.setNavBarCompactMode(checked) }
-            ),
-            SettingSpec(
-                id = "appearance_navbar_corner",
-                itemKey = "item_appearance_navbar_corner",
-                titleRes = Res.string.setcat_navbar_corner_title,
-                subtitleRes = Res.string.setcat_navbar_corner_subtitle,
-                category = SettingsCategory.APPEARANCE,
-                createNavigationKey = { MultiboxNavKey.NavBarCornerRadius(highlightKey = it) },
-                type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("corner radius", "rounded", "navbar", "roundness")
             ),
             SettingSpec(
                 id = "appearance_immersive_lyrics",

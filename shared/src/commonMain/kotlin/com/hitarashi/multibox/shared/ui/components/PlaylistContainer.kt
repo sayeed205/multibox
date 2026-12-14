@@ -69,7 +69,6 @@ import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.shapes.SegmentedItemShapeDefaults
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
 import com.hitarashi.multibox.shared.ui.shapes.seamlessSelectionScale
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import com.hitarashi.multibox.shared.ui.util.formatSongCount
@@ -215,14 +214,6 @@ fun PlaylistItems(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
     val listState = rememberLazyListState()
-    val playlistFastScrollLabelProvider = remember(filteredPlaylists, currentSortOption) {
-        { index: Int ->
-            playlistFastScrollLabel(
-                playlist = filteredPlaylists.getOrNull(index),
-                sortOption = currentSortOption
-            )
-        }
-    }
     var lastHandledPlaylistSortKey by remember { mutableStateOf(currentSortOption?.storageKey) }
     var pendingPlaylistSortScrollReset by remember { mutableStateOf(false) }
 
@@ -245,11 +236,7 @@ fun PlaylistItems(
             modifier = Modifier
                 .padding(
                     start = 12.dp,
-                    end = animatedScrollbarInset(
-                        LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward),
-                        22.dp,
-                        12.dp
-                    ),
+                    end = 12.dp,
                     bottom = 6.dp
                 )
                 .fillMaxSize()
@@ -285,20 +272,6 @@ fun PlaylistItems(
                 )
             }
         }
-
-        val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
-        } else {
-            bottomBarHeight + 16.dp
-        }
-
-        ExpressiveScrollBar(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-            listState = listState,
-            dragLabelProvider = playlistFastScrollLabelProvider
-        )
     }
 }
 
@@ -331,15 +304,13 @@ private fun PlaylistGridItems(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        val showScrollbar = LocalShowScrollbar.current &&
-            (gridState.canScrollForward || gridState.canScrollBackward)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = if (isAddingToPlaylist) 130.dp else 150.dp),
             state = gridState,
             modifier = Modifier
                 .padding(
                     start = 12.dp,
-                    end = animatedScrollbarInset(showScrollbar, 22.dp, 12.dp),
+                    end = 12.dp,
                     bottom = 6.dp
                 )
                 .fillMaxSize()
@@ -375,18 +346,6 @@ private fun PlaylistGridItems(
                 )
             }
         }
-
-        val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
-        } else {
-            bottomBarHeight + 16.dp
-        }
-        ExpressiveScrollBar(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-            gridState = gridState
-        )
     }
 }
 

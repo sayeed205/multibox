@@ -91,7 +91,6 @@ import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSongOptionsShee
 import com.hitarashi.multibox.shared.ui.components.StatsOverviewCard
 import com.hitarashi.multibox.data.telegram.TelegramBackfillScope
 import com.hitarashi.multibox.shared.ui.components.TelegramBackfillStatusBanner
-import com.hitarashi.multibox.shared.ui.components.resolveMainScreenBottomGradientHeight
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
@@ -277,8 +276,6 @@ fun HomeScreen(
 
     val useNavigationRail = currentWindowAdaptiveInfoV2().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-    val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
-    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
     val bottomPadding = if (currentSong != null) MiniPlayerHeight else 0.dp
 
     var showOptionsBottomSheet by remember { mutableStateOf(false) }
@@ -744,25 +741,6 @@ fun HomeScreen(
             solidBackgroundAlpha = 0f,
             modifier = Modifier.align(Alignment.TopCenter)
         )
-
-        if (bottomGradientHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .height(bottomGradientHeight)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.2f to Color.Transparent,
-                                0.8f to MaterialTheme.colorScheme.surfaceContainerLowest,
-                                1.0f to MaterialTheme.colorScheme.surfaceContainerLowest
-                            )
-                        )
-                    )
-            )
-        }
     }
 
     if (showOptionsBottomSheet) {

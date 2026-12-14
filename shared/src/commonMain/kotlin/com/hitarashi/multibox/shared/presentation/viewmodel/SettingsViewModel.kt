@@ -492,12 +492,6 @@ open class SettingsViewModel(
                 _uiState.update { it.copy(replayGainUseAlbumGain = useAlbum) }
             }
         }
-
-        viewModelScope.launch {
-            userPreferencesRepository.showScrollbarFlow.collect { enabled ->
-                _uiState.update { it.copy(showScrollbar = enabled) }
-            }
-        }
     }
 
     protected fun setDirectoriesLoading(loading: Boolean) {
@@ -610,12 +604,6 @@ open class SettingsViewModel(
     fun setNavBarCompactMode(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setNavBarCompactMode(enabled)
-        }
-    }
-
-    fun setShowScrollbar(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setShowScrollbar(enabled)
         }
     }
 

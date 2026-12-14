@@ -101,7 +101,6 @@ import com.hitarashi.multibox.shared.ui.components.DetailHeroFloatingLayer
 import com.hitarashi.multibox.shared.ui.components.DetailHeroHeaderOverlap
 import com.hitarashi.multibox.shared.ui.components.DetailHeroPinnedActionsHeight
 import com.hitarashi.multibox.shared.ui.components.DetailSongsSummary
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.HeroPlayState
 import com.hitarashi.multibox.shared.ui.components.MediaDetailHero
 import com.hitarashi.multibox.shared.ui.components.OfflineModeFilterBanner
@@ -122,7 +121,6 @@ import com.hitarashi.multibox.shared.ui.screens.search.components.GenreTypograph
 import com.hitarashi.multibox.shared.ui.shapes.RoundedStarShape
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import com.hitarashi.multibox.shared.ui.theme.withInterfaceFont
@@ -459,14 +457,6 @@ fun AlbumDetailScreen(
                         .nestedScroll(nestedScrollConnection)
                 ) {
                     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-                    val showScrollBar =
-                        LocalShowScrollbar.current &&
-                            collapseFraction > 0.95f &&
-                            (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-                    val scrollbarInset by animateDpAsState(
-                        targetValue = if (showScrollBar) 8.dp else 0.dp,
-                        label = "albumScrollbarInset"
-                    )
 
                     if (UseSharedCollapsibleTopBarProbe) {
                         AlbumHeaderBackdrop(
@@ -611,7 +601,7 @@ fun AlbumDetailScreen(
                                             onPlayWork = workOwnedSongs.takeIf { it.isNotEmpty() }?.let { playable ->
                                                 { playerViewModel.showAndPlaySong(playable.first(), playable) }
                                             },
-                                            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp, end = scrollbarInset)
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
                                         )
                                     }
                                 }
@@ -629,14 +619,13 @@ fun AlbumDetailScreen(
                                     if (ownedSong != null) {
                                         val highlightModifier = if (entry.isHighlighted) {
                                             Modifier
-                                                .padding(end = scrollbarInset)
                                                 .border(
                                                     width = 2.dp,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     shape = itemShape
                                                 )
                                         } else {
-                                            Modifier.padding(end = scrollbarInset)
+                                            Modifier
                                         }
                                         val movementSong = remember(ownedSong, entry.movementName, entry.movementNumber) {
                                             if (!entry.movementName.isNullOrBlank()) {
@@ -683,8 +672,7 @@ fun AlbumDetailScreen(
                                             shape = itemShape,
                                             onClick = {
                                                 playerViewModel.sendToast("\"${entry.title}\" is not in your library yet")
-                                            },
-                                            modifier = Modifier.padding(end = scrollbarInset)
+                                            }
                                         )
                                     }
                                 }
@@ -699,18 +687,6 @@ fun AlbumDetailScreen(
                                 )
                             }
                         }
-                    }
-
-                    if (showScrollBar) {
-                        ExpressiveScrollBar(
-                            listState = lazyListState,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(
-                                    top = minTopBarHeight + DetailHeroPinnedActionsHeight + 4.dp,
-                                    bottom = fabBottomPadding + 80.dp
-                                )
-                        )
                     }
 
                     if (UseSharedCollapsibleTopBarProbe) {

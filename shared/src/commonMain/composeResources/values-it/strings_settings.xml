@@ -221,7 +221,7 @@
     <string name="setcat_lyrics_readability_section">Leggibilità e movimento</string>
     <string name="setcat_lyrics_font_size_title">Dimensione testi</string>
     <string name="setcat_lyrics_font_size_subtitle">Dimensione del testo per testi sincronizzati e semplici</string>
-    <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
+    <string name="setcat_lyrics_font_size_value">%1$s sp</string>
     <string name="setcat_lyrics_blur_requires_animated">Attiva Testi animati nelle impostazioni Sperimentale per usare questo effetto.</string>
     <string name="setcat_reset_imported_lyrics_title">Reimposta testi importati</string>
     <string name="setcat_restore_backup_section">Ripristina backup</string>
@@ -235,8 +235,6 @@
     <string name="setcat_smart_crossfade_title">Crossfade intelligente</string>
     <string name="setcat_smooth_corners_subtitle">Usa angoli a forma complessa che migliorano l'estetica ma possono influire sulle prestazioni su dispositivi di fascia bassa</string>
     <string name="setcat_smooth_corners_title">Usa angoli morbidi</string>
-    <string name="setcat_show_scrollbar_title">Mostra barra di scorrimento</string>
-    <string name="setcat_show_scrollbar_subtitle">Mostra la barra di scorrimento laterale sulle liste di musica per uno scorrimento rapido</string>
     <string name="setcat_sync_full_rescan_label">Scansione completa in corso</string>
     <string name="setcat_sync_scanning">Sincronizzazione e scansione</string>
     <string name="setcat_tap_bg_closes_subtitle">Tocca lo sfondo sfocato per chiudere il foglio del player.</string>

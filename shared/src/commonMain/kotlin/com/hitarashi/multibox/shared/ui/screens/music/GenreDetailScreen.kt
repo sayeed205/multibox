@@ -88,7 +88,6 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.UNKNOWN_GENRE_ID
 import com.hitarashi.multibox.shared.presentation.viewmodel.decodePercentEncoded
 import com.hitarashi.multibox.shared.ui.components.AutoScrollingTextOnDemand
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.ExpressiveTopBarContent
 import com.hitarashi.multibox.shared.ui.components.GenreSortBottomSheet
 import com.hitarashi.multibox.shared.ui.components.MultiSelectionBottomSheet
@@ -99,7 +98,6 @@ import com.hitarashi.multibox.shared.ui.components.SelectionActionRow
 import com.hitarashi.multibox.shared.ui.components.SelectionCountPill
 import com.hitarashi.multibox.shared.ui.components.SmartImage
 import com.hitarashi.multibox.shared.ui.components.SmartImageCompactListTargetSize
-import com.hitarashi.multibox.shared.ui.components.extractFastScrollGlyph
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -110,7 +108,6 @@ import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
 import com.hitarashi.multibox.shared.ui.theme.GenreThemeColor
 import com.hitarashi.multibox.shared.ui.theme.GenreThemeUtils
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.util.formatSongCount
 import com.hitarashi.multibox.utils.GenreParser
@@ -213,14 +210,6 @@ fun GenreDetailScreen(
             1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
         }
     }
-    val isScrollbarEnabled = LocalShowScrollbar.current
-    val showScrollBar by remember(isScrollbarEnabled) {
-        derivedStateOf {
-            isScrollbarEnabled &&
-                collapseFraction > 0.95f &&
-                (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-        }
-    }
 
     val nestedScrollConnection = remember(minTopBarHeightPx, maxTopBarHeightPx) {
         object : NestedScrollConnection {
@@ -292,15 +281,6 @@ fun GenreDetailScreen(
     }
     val genreDisplayName = themeGenre?.name ?: uiState.genre?.name ?: initialDisplayName
     val genreShuffleLabel = stringResource(Res.string.presentation_batch_b_genre_shuffle_label, genreDisplayName)
-    val genreFastScrollLabelProvider = remember(uiState.flattenedItems, uiState.sortOption) {
-        { index: Int ->
-            genreFastScrollLabel(
-                items = uiState.flattenedItems,
-                index = index,
-                sortOption = uiState.sortOption
-            )
-        }
-    }
 
     var showSortSheet by remember { mutableStateOf(false) }
     var showSongOptionsSheet by remember { mutableStateOf<Song?>(null) }
@@ -351,7 +331,7 @@ fun GenreDetailScreen(
                 contentPadding = PaddingValues(
                     top = minTopBarHeight + 8.dp,
                     start = 8.dp,
-                    end = if (showScrollBar) 24.dp else 8.dp,
+                    end = 8.dp,
                     bottom = fabBottomPadding + 148.dp
                 ),
                 modifier = Modifier
@@ -434,19 +414,6 @@ fun GenreDetailScreen(
                         }
                     }
                 }
-            }
-
-            if (showScrollBar) {
-                ExpressiveScrollBar(
-                    listState = lazyListState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(
-                            top = minTopBarHeight + 12.dp,
-                            bottom = fabBottomPadding + 112.dp
-                        ),
-                    dragLabelProvider = genreFastScrollLabelProvider
-                )
             }
 
             GenreCollapsibleTopBar(
@@ -642,47 +609,6 @@ fun GenreDetailScreen(
         }
     }
 }
-
-private fun genreFastScrollLabel(
-    items: List<GenreDetailListItem>,
-    index: Int,
-    sortOption: SortOption
-): String? {
-    if (items.isEmpty()) return null
-    val clampedIndex = index.coerceIn(0, items.lastIndex)
-    for (candidateIndex in clampedIndex downTo 0) {
-        val label = items[candidateIndex].fastScrollLabel(sortOption)
-        if (!label.isNullOrBlank()) return label
-    }
-    return null
-}
-
-private fun GenreDetailListItem.fastScrollLabel(sortOption: SortOption): String? =
-    when (sortOption) {
-        SortOption.ARTIST -> when (this) {
-            is GenreDetailListItem.ArtistHeader -> extractFastScrollGlyph(artistName)
-            is GenreDetailListItem.AlbumHeader -> extractFastScrollGlyph(album.songs.firstOrNull()?.artist)
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.artist)
-            is GenreDetailListItem.Spacer,
-            is GenreDetailListItem.Divider -> null
-        }
-
-        SortOption.ALBUM -> when (this) {
-            is GenreDetailListItem.ArtistHeader -> null
-            is GenreDetailListItem.AlbumHeader -> extractFastScrollGlyph(album.name)
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.album)
-            is GenreDetailListItem.Spacer,
-            is GenreDetailListItem.Divider -> null
-        }
-
-        SortOption.TITLE -> when (this) {
-            is GenreDetailListItem.ArtistHeader -> null
-            is GenreDetailListItem.AlbumHeader -> null
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.title)
-            is GenreDetailListItem.Spacer,
-            is GenreDetailListItem.Divider -> null
-        }
-    }
 
 @Composable
 private fun GenreCollapsibleTopBar(

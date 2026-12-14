@@ -4,12 +4,10 @@ package com.hitarashi.multibox.shared.ui.components
 
 import com.hitarashi.multibox.shared.presentation.viewmodel.DirectoryEntry
 import com.hitarashi.multibox.shared.presentation.viewmodel.StorageInfo
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
 import com.hitarashi.multibox.shared.ui.screens.music.TabAnimation
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -475,8 +473,7 @@ fun FileExplorerContent(
                                         )
                                     ),
                                 contentPadding = PaddingValues(
-                                    bottom = 24.dp + extraBottomPadding,
-                                    end = animatedScrollbarInset(LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward), 24.dp, 0.dp)
+                                    bottom = 24.dp + extraBottomPadding
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 state = listState
@@ -511,16 +508,6 @@ fun FileExplorerContent(
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             )
-                        )
-                )
-                
-                ExpressiveScrollBar(
-                    listState = activeListState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(
-                            top = 6.dp, 
-                            bottom = 88.dp
                         )
                 )
             }
@@ -631,8 +618,7 @@ private fun AllFoldersList(
                 .fillMaxSize()
                 .clip(RoundedCornerShape(topEnd = 20.dp, topStart = 20.dp)),
             contentPadding = PaddingValues(
-                bottom = 24.dp + extraBottomPadding,
-                end = animatedScrollbarInset(LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward), 24.dp, 0.dp)
+                bottom = 24.dp + extraBottomPadding
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             state = listState

@@ -110,7 +110,6 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewMode
 import com.hitarashi.multibox.shared.ui.components.AutoScrollingText
 import com.hitarashi.multibox.shared.ui.components.DetailSongSelectionControls
 import com.hitarashi.multibox.shared.ui.components.DetailSongSelectionControlsHeight
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.LibrarySortBottomSheet
 import com.hitarashi.multibox.shared.ui.components.OfflineModeFilterBanner
 import com.hitarashi.multibox.shared.ui.components.PlaylistBottomSheet
@@ -123,7 +122,6 @@ import com.hitarashi.multibox.shared.ui.components.SwipeToQueueBox
 import com.hitarashi.multibox.shared.ui.components.TightWrapText
 import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
 import com.hitarashi.multibox.shared.ui.components.collectWindowItems
-import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.formatMovementTitle
 import com.hitarashi.multibox.shared.ui.components.rememberCreateFilePickerLauncher
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
@@ -135,7 +133,6 @@ import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
 import com.hitarashi.multibox.shared.ui.selection.DetailSongSelection
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import com.hitarashi.multibox.shared.ui.util.formatDuration
@@ -859,19 +856,11 @@ fun PlaylistDetailScreen(
                                 )
                                 .background(color = MaterialTheme.colorScheme.surfaceContainerHigh),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = run {
-                                val scrollbarEnd = animatedScrollbarInset(
-                                    LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward),
-                                    24.dp,
-                                    0.dp
-                                )
-                                PaddingValues(
-                                    top = 12.dp,
-                                    bottom = listBottomPadding +
-                                        if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp,
-                                    end = scrollbarEnd
-                                )
-                            }
+                            contentPadding = PaddingValues(
+                                top = 12.dp,
+                                bottom = listBottomPadding +
+                                    if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp
+                            )
                         ) {
                             items(
                                 localReorderableEntries,
@@ -1019,17 +1008,6 @@ fun PlaylistDetailScreen(
                             }
                         }
 
-                        ExpressiveScrollBar(
-                            listState = listState,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(
-                                    bottom = selectionBottomPadding +
-                                        if (isSelectionMode) DetailSongSelectionControlsHeight else if (hasCurrentSong) 4.dp else 0.dp,
-                                    end = 14.dp,
-                                    top = 18.dp
-                                )
-                        )
                         DetailSongSelectionControls(
                             selection = selection,
                             visibleSongs = { visibleSongs.value },

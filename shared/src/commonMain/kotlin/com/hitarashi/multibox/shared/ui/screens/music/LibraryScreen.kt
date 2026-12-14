@@ -144,7 +144,6 @@ import com.hitarashi.multibox.shared.ui.components.ReorderTabsSheet
 import com.hitarashi.multibox.shared.ui.components.SelectionActionRow
 import com.hitarashi.multibox.shared.ui.components.ToggleSegmentButton
 import com.hitarashi.multibox.shared.ui.components.rememberOpenFilePickerLauncher
-import com.hitarashi.multibox.shared.ui.components.resolveMainScreenBottomGradientHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -205,6 +204,7 @@ private const val LibraryCompactTitleWidthMax = 100f
 
 @Composable
 fun LibraryScreen(
+    paddingValuesParent: PaddingValues = PaddingValues(),
     playerViewModel: SharedPlayerViewModel,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -428,10 +428,12 @@ fun LibraryScreen(
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val useNavigationRail = currentWindowAdaptiveInfoV2().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-    val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
+    val bottomBarHeightDp = maxOf(
+        resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail),
+        paddingValuesParent.calculateBottomPadding()
+    )
     val headerContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val hasCurrentSong = stablePlayerState.currentSong != null && stablePlayerState.currentSong != Song.emptySong()
-    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
 
     val gradientColors = listOf(
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -461,6 +463,7 @@ fun LibraryScreen(
     ) {
         Scaffold(
             modifier = Modifier.background(brush = gradientBrush),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 Column(
                     modifier = Modifier.background(headerContainerColor)
@@ -607,7 +610,7 @@ fun LibraryScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerScaffoldPadding)
+                    .padding(top = innerScaffoldPadding.calculateTopPadding())
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     AnimatedContent(
@@ -977,25 +980,6 @@ fun LibraryScreen(
 
                 if (isSyncing && playerUiState.isLoadingInitialSongs) {
                     LibrarySyncOverlay(syncProgress = syncProgress)
-                }
-
-                if (bottomGradientHeight > 0.dp) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .height(bottomGradientHeight)
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Transparent,
-                                        0.2f to Color.Transparent,
-                                        0.8f to MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        1.0f to MaterialTheme.colorScheme.surfaceContainerLowest
-                                    )
-                                )
-                            )
-                    )
                 }
             }
         }

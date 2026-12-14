@@ -177,7 +177,7 @@
     <string name="setcat_lyrics_readability_section">Legibilidad y movimiento</string>
     <string name="setcat_lyrics_font_size_title">Tamaño de las letras</string>
     <string name="setcat_lyrics_font_size_subtitle">Tamaño del texto para letras sincronizadas y sin sincronizar</string>
-    <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
+    <string name="setcat_lyrics_font_size_value">%1$s sp</string>
     <string name="setcat_lyrics_blur_requires_animated">Activa Letras animadas en los ajustes de Experimental para usar este efecto.</string>
     <string name="setcat_maintenance">Mantenimiento</string>
     <string name="setcat_min_song_duration">Duración mínima de canción</string>
@@ -235,8 +235,6 @@
     <string name="setcat_smart_mix_history_cleared">Historial de Smart Mix borrado</string>
     <string name="setcat_smooth_corners_subtitle">Esquinas con forma compleja que mejoran el aspecto; puede afectar al rendimiento en dispositivos modestos.</string>
     <string name="setcat_smooth_corners_title">Usar esquinas suaves</string>
-    <string name="setcat_show_scrollbar_title">Mostrar barra de desplazamiento</string>
-    <string name="setcat_show_scrollbar_subtitle">Muestra una barra de desplazamiento lateral en las listas de música para un desplazamiento rápido.</string>
     <string name="setcat_sync_full_rescan_label">Reescaneo completo en curso</string>
     <string name="setcat_sync_scanning">Sincronización y escaneo</string>
     <string name="setcat_tap_bg_closes_subtitle">Toca el fondo difuminado para cerrar el panel del reproductor.</string>

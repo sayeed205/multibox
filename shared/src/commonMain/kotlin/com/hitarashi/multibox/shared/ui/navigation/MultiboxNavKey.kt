@@ -92,7 +92,6 @@ sealed interface MultiboxNavKey : NavKey {
     @Serializable data class PaletteStyle(val highlightKey: String? = null) : MultiboxNavKey
     @Serializable data class Experimental(val highlightKey: String? = null) : MultiboxNavKey
     @Serializable data class LyricsSettings(val highlightKey: String? = null) : MultiboxNavKey
-    @Serializable data class NavBarCornerRadius(val highlightKey: String? = null) : MultiboxNavKey
     @Serializable data class ArtistSettings(val highlightKey: String? = null) : MultiboxNavKey
     @Serializable data object DelimiterConfig : MultiboxNavKey
     @Serializable data object WordDelimiterConfig : MultiboxNavKey
@@ -148,7 +147,6 @@ val MultiboxNavSavedStateConfig = SavedStateConfiguration {
             subclass(MultiboxNavKey.PaletteStyle::class)
             subclass(MultiboxNavKey.Experimental::class)
             subclass(MultiboxNavKey.LyricsSettings::class)
-            subclass(MultiboxNavKey.NavBarCornerRadius::class)
             subclass(MultiboxNavKey.ArtistSettings::class)
             subclass(MultiboxNavKey.DelimiterConfig::class)
             subclass(MultiboxNavKey.WordDelimiterConfig::class)

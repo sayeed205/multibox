@@ -160,7 +160,6 @@ import com.hitarashi.multibox.data.preferences.CollagePattern
 import com.hitarashi.multibox.data.preferences.CarouselStyle
 import com.hitarashi.multibox.data.preferences.LaunchTab
 import com.hitarashi.multibox.data.preferences.LibraryNavigationMode
-import com.hitarashi.multibox.data.preferences.NavBarStyle
 import com.hitarashi.multibox.data.preferences.PreviousButtonBehavior
 import com.hitarashi.multibox.data.preferences.SwipeToQueueAction
 import com.hitarashi.multibox.data.preferences.ThemePreference

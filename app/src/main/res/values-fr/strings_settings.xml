@@ -235,8 +235,6 @@
     <string name="setcat_smart_crossfade_title">Fondu enchaîné intelligent</string>
     <string name="setcat_smooth_corners_subtitle">Utilise des formes d\'angles complexes pour une meilleure esthétique, mais peut affecter les performances sur les appareils bas de gamme</string>
     <string name="setcat_smooth_corners_title">Utiliser des angles lisses</string>
-    <string name="setcat_show_scrollbar_title">Afficher la barre de défilement</string>
-    <string name="setcat_show_scrollbar_subtitle">Afficher la barre de défilement latérale sur les listes de musique pour un défilement rapide</string>
     <string name="setcat_sync_full_rescan_label">Analyse complète en cours</string>
     <string name="setcat_sync_scanning">Synchronisation et analyse</string>
     <string name="setcat_tap_bg_closes_subtitle">Appuyez sur l\'arrière-plan flou pour fermer la feuille du lecteur.</string>

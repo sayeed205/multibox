@@ -74,14 +74,10 @@ import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.presentation.viewmodel.ColorSchemePair
 import com.hitarashi.multibox.presentation.viewmodel.PlaylistUiState
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.PlaylistContainer
 import com.hitarashi.multibox.shared.ui.components.ShimmerBox
 import com.hitarashi.multibox.shared.ui.components.SmartImage
-import com.hitarashi.multibox.shared.ui.components.albumFastScrollLabel
 import com.hitarashi.multibox.shared.ui.components.albumTitleMarquee
-import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
-import com.hitarashi.multibox.shared.ui.components.artistFastScrollLabel
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.screens.search.components.GenreTypography
@@ -91,7 +87,6 @@ import com.hitarashi.multibox.shared.ui.shapes.getSegmentedGridItemShape
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
 import com.hitarashi.multibox.shared.ui.shapes.seamlessSelectionScale
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
 import com.hitarashi.multibox.shared.ui.theme.withInterfaceFont
@@ -135,15 +130,6 @@ fun LibraryAlbumsTab(
     val listState = rememberRestoredLazyListState(albums)
     val dummyListState = rememberLazyListState()
     val dummyGridState = rememberLazyGridState()
-
-    val albumFastScrollLabelProvider = remember(albums, currentAlbumSortOption) {
-        { index: Int ->
-            albumFastScrollLabel(
-                album = if (index in 0 until albums.itemCount) albums.peek(index) else null,
-                sortOption = currentAlbumSortOption
-            )
-        }
-    }
 
     ResetScrollOnSortChange(
         sortKey = currentAlbumSortOption.storageKey,
@@ -262,11 +248,7 @@ fun LibraryAlbumsTab(
                             modifier = Modifier
                                 .padding(
                                     start = 12.dp,
-                                    end = animatedScrollbarInset(
-                                        LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward),
-                                        22.dp,
-                                        12.dp
-                                    ),
+                                    end = 12.dp,
                                     bottom = 6.dp
                                 )
                                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
@@ -308,25 +290,6 @@ fun LibraryAlbumsTab(
                                 }
                             }
                         }
-
-                        val hasActiveSong by remember(playerViewModel) {
-                            playerViewModel.stablePlayerState
-                                .map { it.currentSong != null && it.currentSong != Song.emptySong() }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
-                        val bottomPadding = if (hasActiveSong) {
-                            bottomBarHeight + MiniPlayerHeight + 16.dp
-                        } else {
-                            bottomBarHeight + 16.dp
-                        }
-
-                        ExpressiveScrollBar(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                            listState = activeListState,
-                            dragLabelProvider = albumFastScrollLabelProvider
-                        )
                     }
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -335,11 +298,7 @@ fun LibraryAlbumsTab(
                             modifier = Modifier
                                 .padding(
                                     start = 12.dp,
-                                    end = animatedScrollbarInset(
-                                        LocalShowScrollbar.current && (activeGridState.canScrollForward || activeGridState.canScrollBackward),
-                                        22.dp,
-                                        12.dp
-                                    ),
+                                    end = 12.dp,
                                     bottom = 6.dp
                                 )
                                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
@@ -392,25 +351,6 @@ fun LibraryAlbumsTab(
                                 }
                             }
                         }
-
-                        val hasActiveSong by remember(playerViewModel) {
-                            playerViewModel.stablePlayerState
-                                .map { it.currentSong != null && it.currentSong != Song.emptySong() }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
-                        val bottomPadding = if (hasActiveSong) {
-                            bottomBarHeight + MiniPlayerHeight + 16.dp
-                        } else {
-                            bottomBarHeight + 16.dp
-                        }
-
-                        ExpressiveScrollBar(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                            gridState = activeGridState,
-                            dragLabelProvider = albumFastScrollLabelProvider
-                        )
                     }
                 }
             }
@@ -435,14 +375,6 @@ fun LibraryArtistsTab(
 ) {
     val listState = rememberRestoredLazyListState(artists)
     val dummyListState = rememberLazyListState()
-    val artistFastScrollLabelProvider = remember(artists, currentArtistSortOption) {
-        { index: Int ->
-            artistFastScrollLabel(
-                artist = if (index in 0 until artists.itemCount) artists.peek(index) else null,
-                sortOption = currentArtistSortOption
-            )
-        }
-    }
 
     ResetScrollOnSortChange(
         sortKey = currentArtistSortOption.storageKey,
@@ -513,11 +445,7 @@ fun LibraryArtistsTab(
                     modifier = Modifier
                         .padding(
                             start = 12.dp,
-                            end = animatedScrollbarInset(
-                                LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward),
-                                22.dp,
-                                12.dp
-                            ),
+                            end = 12.dp,
                             bottom = 6.dp
                         )
                         .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
@@ -553,25 +481,6 @@ fun LibraryArtistsTab(
                         }
                     }
                 }
-
-                val hasActiveSong by remember(playerViewModel) {
-                    playerViewModel.stablePlayerState
-                        .map { it.currentSong != null && it.currentSong != Song.emptySong() }
-                        .distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = false)
-                val bottomPadding = if (hasActiveSong) {
-                    bottomBarHeight + MiniPlayerHeight + 16.dp
-                } else {
-                    bottomBarHeight + 16.dp
-                }
-
-                ExpressiveScrollBar(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                    listState = activeListState,
-                    dragLabelProvider = artistFastScrollLabelProvider
-                )
             }
         }
     }

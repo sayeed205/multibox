@@ -235,8 +235,6 @@
     <string name="setcat_smart_crossfade_title">Crossfade intelligente</string>
     <string name="setcat_smooth_corners_subtitle">Usa angoli a forma complessa che migliorano l\'estetica ma possono influire sulle prestazioni su dispositivi di fascia bassa</string>
     <string name="setcat_smooth_corners_title">Usa angoli morbidi</string>
-    <string name="setcat_show_scrollbar_title">Mostra barra di scorrimento</string>
-    <string name="setcat_show_scrollbar_subtitle">Mostra la barra di scorrimento laterale sulle liste di musica per uno scorrimento rapido</string>
     <string name="setcat_sync_full_rescan_label">Scansione completa in corso</string>
     <string name="setcat_sync_scanning">Sincronizzazione e scansione</string>
     <string name="setcat_tap_bg_closes_subtitle">Tocca lo sfondo sfocato per chiudere il foglio del player.</string>

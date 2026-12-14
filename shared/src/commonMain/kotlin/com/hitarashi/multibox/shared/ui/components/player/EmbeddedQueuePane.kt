@@ -74,7 +74,6 @@ import com.hitarashi.multibox.presentation.viewmodel.PlayerUiState
 import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SettingsViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.PlaybackSpeedUtils
 import com.hitarashi.multibox.shared.ui.components.QueuePlaylistSongItem
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
@@ -560,13 +559,6 @@ fun EmbeddedQueuePane(
                             }
                         }
                     }
-
-                    ExpressiveScrollBar(
-                        listState = listState,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(top = 16.dp, end = 4.dp, bottom = 16.dp)
-                    )
 
                     val isTimerActiveDerived = remember {
                         derivedStateOf { activeTimerValueDisplay.value != null }

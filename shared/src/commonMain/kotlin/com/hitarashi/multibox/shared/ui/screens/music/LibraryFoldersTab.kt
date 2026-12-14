@@ -62,9 +62,7 @@ import com.hitarashi.multibox.data.model.Song
 import com.hitarashi.multibox.data.model.SortOption
 import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.PlaylistArtCollage
-import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -72,7 +70,6 @@ import com.hitarashi.multibox.shared.ui.selection.dragToSelect
 import com.hitarashi.multibox.shared.ui.selection.rememberDragToSelectState
 import com.hitarashi.multibox.shared.ui.shapes.SegmentedItemShapeDefaults
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
@@ -460,11 +457,7 @@ fun LibraryFoldersTab(
                             modifier = Modifier
                                 .padding(
                                     start = 12.dp,
-                                    end = animatedScrollbarInset(
-                                        LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward),
-                                        22.dp,
-                                        12.dp
-                                    )
+                                    end = 12.dp
                                 )
                                 .fillMaxSize()
                                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
@@ -523,19 +516,6 @@ fun LibraryFoldersTab(
                                 )
                             }
                         }
-
-                        val bottomPadding = if (hasCurrentSong) {
-                            bottomBarHeight + MiniPlayerHeight + 16.dp
-                        } else {
-                            bottomBarHeight + 16.dp
-                        }
-
-                        ExpressiveScrollBar(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                            listState = listState
-                        )
                     }
                 }
             }
@@ -589,8 +569,6 @@ private fun FolderPlaylistGrid(
     onFolderClick: (MusicFolder) -> Unit
 ) {
     val gridState = rememberLazyGridState()
-    val showScrollbar = LocalShowScrollbar.current &&
-        (gridState.canScrollForward || gridState.canScrollBackward)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -599,7 +577,7 @@ private fun FolderPlaylistGrid(
             modifier = Modifier
                 .padding(
                     start = 12.dp,
-                    end = animatedScrollbarInset(showScrollbar, 22.dp, 12.dp),
+                    end = 12.dp,
                     bottom = 6.dp
                 )
                 .fillMaxSize()
@@ -612,18 +590,6 @@ private fun FolderPlaylistGrid(
                 FolderPlaylistGridItem(folder = folder, onClick = { onFolderClick(folder) })
             }
         }
-
-        val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
-        } else {
-            bottomBarHeight + 16.dp
-        }
-        ExpressiveScrollBar(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-            gridState = gridState
-        )
     }
 }
 

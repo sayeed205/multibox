@@ -138,7 +138,6 @@ import com.hitarashi.multibox.shared.ui.components.PlaylistMultiSelectionBottomS
 import com.hitarashi.multibox.shared.ui.components.RecentlyPlayedSongOptionsSheet
 import com.hitarashi.multibox.shared.ui.components.SelectionActionRow
 import com.hitarashi.multibox.shared.ui.components.SelectionCountPill
-import com.hitarashi.multibox.shared.ui.components.resolveMainScreenBottomGradientHeight
 import com.hitarashi.multibox.shared.ui.components.resolveNavBarOccupiedHeight
 import com.hitarashi.multibox.shared.ui.components.SmartImage
 import com.hitarashi.multibox.shared.ui.components.SmartImageListTargetSize
@@ -219,7 +218,6 @@ fun SearchScreen(
     val useNavigationRail = currentWindowAdaptiveInfoV2().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
     var showPlaylistPickerSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<ImmutableList<Song>>(persistentListOf()) }
     val haptic = LocalHapticFeedback.current
@@ -769,25 +767,6 @@ fun SearchScreen(
                     }
                 }
             }
-        }
-
-        if (bottomGradientHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .height(bottomGradientHeight)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.2f to Color.Transparent,
-                                0.8f to MaterialTheme.colorScheme.surfaceContainerLowest,
-                                1.0f to MaterialTheme.colorScheme.surfaceContainerLowest
-                            )
-                        )
-                    )
-            )
         }
     }
 

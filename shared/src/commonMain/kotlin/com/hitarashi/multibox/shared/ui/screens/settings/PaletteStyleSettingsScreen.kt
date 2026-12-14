@@ -17,8 +17,6 @@ import com.hitarashi.multibox.shared.ui.components.ChangelogBottomSheet
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.shared.ui.components.MultiboxArtwork
-import com.hitarashi.multibox.shared.ui.components.PlayerInternalNavigationBar
-import com.hitarashi.multibox.shared.ui.components.MultiboxNavDestination
 import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 import com.hitarashi.multibox.shared.ui.components.player.PlaybackSpeedControls
 import com.hitarashi.multibox.shared.ui.components.player.MasterOutputGainSheet

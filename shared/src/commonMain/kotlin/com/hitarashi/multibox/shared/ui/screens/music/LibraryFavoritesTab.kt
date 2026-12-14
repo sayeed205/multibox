@@ -27,17 +27,13 @@ import com.hitarashi.multibox.data.model.SortOption
 import com.hitarashi.multibox.data.model.StorageFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.components.EnhancedSongListItem
-import com.hitarashi.multibox.shared.ui.components.ExpressiveScrollBar
 import com.hitarashi.multibox.shared.ui.components.ViewportListEnrichmentEffect
 import com.hitarashi.multibox.shared.ui.components.collectWindowItems
-import com.hitarashi.multibox.shared.ui.components.animatedScrollbarInset
 import com.hitarashi.multibox.shared.ui.components.rememberSwipeToQueue
-import com.hitarashi.multibox.shared.ui.components.songFastScrollLabel
 import com.hitarashi.multibox.shared.ui.selection.dragToSelect
 import com.hitarashi.multibox.shared.ui.selection.rememberDragToSelectState
 import com.hitarashi.multibox.shared.ui.shapes.SegmentedItemShapeDefaults
 import com.hitarashi.multibox.shared.ui.shapes.getSegmentedItemShape
-import com.hitarashi.multibox.shared.ui.theme.LocalShowScrollbar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -69,14 +65,6 @@ fun LibraryFavoritesTab(
     val swipeToQueue = rememberSwipeToQueue(playerViewModel)
     val dragSelectSongAt: (Int) -> Song? = remember(favoriteSongs) {
         { index -> if (index in 0 until favoriteSongs.itemCount) favoriteSongs.peek(index) else null }
-    }
-    val favoriteFastScrollLabelProvider = remember(favoriteSongs, sortOption) {
-        { index: Int ->
-            songFastScrollLabel(
-                song = if (index in 0 until favoriteSongs.itemCount) favoriteSongs.peek(index) else null,
-                sortOption = sortOption
-            )
-        }
     }
     val currentSongId by remember(playerViewModel) {
         playerViewModel.stablePlayerState
@@ -183,11 +171,7 @@ fun LibraryFavoritesTab(
                     .align(Alignment.TopCenter)
                     .padding(
                         start = 12.dp,
-                        end = animatedScrollbarInset(
-                            LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward),
-                            22.dp,
-                            12.dp
-                        ),
+                        end = 12.dp,
                         bottom = 6.dp
                     )
                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
@@ -246,20 +230,6 @@ fun LibraryFavoritesTab(
                     }
                 }
             }
-
-            val bottomPadding = if (hasCurrentSong) {
-                bottomBarHeight + MiniPlayerHeight + 16.dp
-            } else {
-                bottomBarHeight + 16.dp
-            }
-
-            ExpressiveScrollBar(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                listState = listState,
-                dragLabelProvider = favoriteFastScrollLabelProvider
-            )
         }
     }
 }
