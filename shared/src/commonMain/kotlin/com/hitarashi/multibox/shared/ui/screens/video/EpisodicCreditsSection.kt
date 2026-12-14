@@ -61,12 +61,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.hitarashi.multibox.core.model.media.MediaCreditPerson
 import com.hitarashi.multibox.core.model.media.MediaCreditsBundle
@@ -215,7 +218,7 @@ private fun CreditsPersonRail(
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(
                 items = visiblePeople,
@@ -235,8 +238,6 @@ private fun EpisodicCreditPersonCard(
     person: MediaCreditPerson,
     onClick: () -> Unit
 ) {
-    val isDark = LocalMultiboxDarkTheme.current
-    val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -244,66 +245,98 @@ private fun EpisodicCreditPersonCard(
         animationSpec = tween(durationMillis = 120),
         label = "personCardScale"
     )
+    val cardShape = AbsoluteSmoothCornerShape(16.dp, 60)
+    val imageUrl = person.headshotUrl ?: person.characterImageUrl
+    var failed by remember(imageUrl) { mutableStateOf(false) }
+    val hasArtwork = !imageUrl.isNullOrBlank() && !failed
+    val roleText = person.displaySubtitle()
 
-    Column(
+    Box(
         modifier = Modifier
-            .width(108.dp)
+            .width(136.dp)
+            .aspectRatio(2f / 3f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(AbsoluteSmoothCornerShape(18.dp, 60))
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.78f)
-                .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(0.8.dp, imageOutline, AbsoluteSmoothCornerShape(14.dp, 60)),
-            contentAlignment = Alignment.Center
-        ) {
-            val imageUrl = person.headshotUrl ?: person.characterImageUrl
-            var failed by remember(imageUrl) { mutableStateOf(false) }
-            if (!imageUrl.isNullOrBlank() && !failed) {
-                AsyncImage(
-                    model = imageUrl,
-                    contentDescription = person.name,
-                    contentScale = ContentScale.Crop,
-                    onError = { failed = true },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                SymbolIcon(
-                    symbol = MaterialSymbols.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+        if (hasArtwork) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = person.name,
+                contentScale = ContentScale.Crop,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to Color.Black.copy(alpha = 0.56f),
+                            1.0f to Color.Black.copy(alpha = 0.90f)
+                        )
+                    )
+            )
+        } else {
+            SymbolIcon(
+                symbol = MaterialSymbols.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 32.dp)
+                    .size(44.dp)
+            )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = person.name,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 16.sp,
+                    shadow = if (hasArtwork) {
+                        Shadow(color = Color.Black.copy(alpha = 0.65f), blurRadius = 4f)
+                    } else {
+                        null
+                    }
+                ),
+                color = if (hasArtwork) Color.White else MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val roleText = person.displaySubtitle()
             if (roleText.isNotEmpty()) {
                 Text(
                     text = roleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        shadow = if (hasArtwork) {
+                            Shadow(color = Color.Black.copy(alpha = 0.65f), blurRadius = 4f)
+                        } else {
+                            null
+                        }
+                    ),
+                    color = if (hasArtwork) {
+                        Color.White.copy(alpha = 0.84f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -323,35 +356,16 @@ private fun CreditsRailPlaceholder(title: String) {
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             userScrollEnabled = false
         ) {
             items(4) {
-                Column(
+                ShimmerBox(
                     modifier = Modifier
-                        .width(108.dp)
-                        .padding(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.78f)
-                            .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                    )
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.8f)
-                            .height(12.dp)
-                            .clip(CircleShape)
-                    )
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.55f)
-                            .height(10.dp)
-                            .clip(CircleShape)
-                    )
-                }
+                        .width(136.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                )
             }
         }
     }
@@ -455,8 +469,7 @@ private fun CreditsFullListBottomSheet(
                             modifier = Modifier
                                 .size(width = 48.dp, height = 60.dp)
                                 .clip(AbsoluteSmoothCornerShape(12.dp, 60))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(0.8.dp, imageOutline, AbsoluteSmoothCornerShape(12.dp, 60)),
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center
                         ) {
                             val imageUrl = person.headshotUrl ?: person.characterImageUrl

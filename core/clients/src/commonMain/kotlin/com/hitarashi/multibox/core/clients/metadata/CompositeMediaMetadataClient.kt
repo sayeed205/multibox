@@ -43,13 +43,15 @@ class CompositeMediaMetadataClient(
                 VideoMediaType.SHOW -> resolveShow(ids, seasonsNeeded)
             } ?: return@runCatching null
 
-            val effectiveIds = MediaExternalIds(
-                tmdb = primary.tmdbId,
-                imdb = primary.imdbId,
-                anilist = primary.anilistId,
-                mal = primary.malId,
-                tvdb = primary.tvdbId
-            ).mergeWith(ids)
+            val effectiveIds = ids.mergeWith(
+                MediaExternalIds(
+                    tmdb = primary.tmdbId,
+                    imdb = primary.imdbId,
+                    anilist = primary.anilistId,
+                    mal = primary.malId,
+                    tvdb = primary.tvdbId
+                )
+            )
 
             val (traktSupplement, webSupplement) = coroutineScope {
                 val traktDef = async {
@@ -287,10 +289,15 @@ class CompositeMediaMetadataClient(
         } else {
             null
         }
-            val effectiveTvdb = ids.tvdb?.takeIf { it.isNotBlank() }
+        val effectiveTvdb = ids.tvdb?.takeIf { it.isNotBlank() }
         if (aniMeta != null) {
+            val expectedIds = MediaExternalIds(
+                anilist = aniMeta.anilistId ?: ids.anilist,
+                mal = aniMeta.malId ?: ids.mal
+            )
             if (effectiveTvdb != null) {
                 val skyhook = sonarrAdapter.resolve(effectiveTvdb, ids)
+                    ?.takeIf { isConsistentAnimeCandidate(expectedIds, it) }
                 if (skyhook != null) {
                     val sanitizedAni = sanitizeSupplementAgainstCanonical(
                         type = VideoMediaType.ANIME,
@@ -319,14 +326,32 @@ class CompositeMediaMetadataClient(
                         ),
                         providerRatings = (aniMeta.providerRatings + skyhook.providerRatings)
                             .distinctBy { it.provider },
-                        artworkOptions = (skyhook.artworkOptions + aniMeta.artworkOptions)
+                        artworkOptions = (aniMeta.artworkOptions + skyhook.artworkOptions)
                             .distinctBy { "${it.kind.wireValue}|${it.url}" }
                     )
                 }
             }
             return aniMeta
         }
-        return resolveShow(ids, seasonsNeeded)
+        val fallback = resolveShow(ids, seasonsNeeded) ?: return null
+        return fallback.takeIf { isConsistentAnimeCandidate(ids, it) }
+    }
+
+    private fun isConsistentAnimeCandidate(
+        requestedIds: MediaExternalIds,
+        candidate: ResolvedMediaMetadata
+    ): Boolean {
+        val reqAni = requestedIds.anilist?.trim()?.takeIf { it.isNotEmpty() }
+        val candAni = candidate.anilistId?.trim()?.takeIf { it.isNotEmpty() }
+        if (reqAni != null && candAni != null && reqAni != candAni) {
+            return false
+        }
+        val reqMal = requestedIds.mal?.trim()?.takeIf { it.isNotEmpty() }
+        val candMal = candidate.malId?.trim()?.takeIf { it.isNotEmpty() }
+        if (reqMal != null && candMal != null && reqMal != candMal) {
+            return false
+        }
+        return true
     }
 
     internal data class SeasonSanitizedLayer(

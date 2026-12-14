@@ -210,4 +210,58 @@ class PersonCreditsRepositoryTest {
             .isEqualTo("Updated bio after new release")
         coVerify(exactly = 1) { dao.upsertPersonProfileCache(any()) }
     }
+
+    @Test
+    fun `ensureCreditsLoaded invalidates cached credits older than repaired title metadata`() = runTest {
+        val now = System.currentTimeMillis()
+        val staleBundle = MediaCreditsBundle(
+            cast = listOf(
+                MediaCreditPerson(
+                    personKey = "trakt:1",
+                    ids = MediaPersonIds(trakt = "1"),
+                    name = "Aina Suzuki",
+                    roleOrJob = "Shizuka Gozen"
+                )
+            )
+        )
+        val freshBundle = MediaCreditsBundle(
+            cast = listOf(
+                MediaCreditPerson(
+                    personKey = "trakt:2",
+                    ids = MediaPersonIds(trakt = "2"),
+                    name = "Natsuki Hanae",
+                    roleOrJob = "Tanjiro Kamado"
+                )
+            )
+        )
+
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val creditsClient = mockk<MediaCreditsClient>()
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+        }
+        coEvery { dao.getCreditsCache("anilist:101922", MediaCreditScopes.SERIES_SCOPE) } returns MediaCreditsCacheEntity(
+            titleKey = "anilist:101922",
+            scopeKey = MediaCreditScopes.SERIES_SCOPE,
+            bundleJson = MediaCreditsBundle.encode(staleBundle),
+            fetchedAt = now - 60_000L
+        )
+        coEvery { dao.getTitleByKey("anilist:101922") } returns MediaTitleEntity(
+            titleKey = "anilist:101922",
+            mediaType = "anime",
+            title = "Demon Slayer: Kimetsu no Yaiba",
+            metadataFetchedAt = now - 1_000L
+        )
+        coEvery { creditsClient.getTitleCredits(VideoMediaType.ANIME, any()) } returns Result.success(freshBundle)
+
+        val repo = PersonCreditsRepository(
+            mediaCatalogDao = dao,
+            userPreferencesRepository = prefs,
+            creditsClient = creditsClient
+        )
+
+        val resolved = repo.ensureCreditsLoaded("anilist:101922", MediaCreditScopes.SERIES_SCOPE)!!
+        assertThat(resolved.cast.single().name).isEqualTo("Natsuki Hanae")
+        coVerify(exactly = 1) { dao.upsertCreditsCache(any()) }
+    }
 }

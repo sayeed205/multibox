@@ -65,6 +65,7 @@ import com.hitarashi.multibox.data.video.VideoDownloadManager
 import com.hitarashi.multibox.data.video.VideoEpisodeListEntry
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.shared.presentation.viewmodel.VideoDetailViewModel
+import com.hitarashi.multibox.shared.ui.theme.LocalMiniPlayerBottomClearance
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.coroutines.launch
 
@@ -202,10 +203,11 @@ fun VideoSeasonDetailScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val miniPlayerClearance = LocalMiniPlayerBottomClearance.current
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 36.dp + navBottom),
+                                contentPadding = PaddingValues(bottom = 36.dp + navBottom + miniPlayerClearance),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 item(key = "season_hero_header") {

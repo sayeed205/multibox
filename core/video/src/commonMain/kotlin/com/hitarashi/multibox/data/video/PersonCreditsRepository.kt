@@ -81,14 +81,18 @@ class PersonCreditsRepository(
         val previewCacheKey = "$titleKey|$scopeKey"
         val previewCached = previewStateStore.onlinePreviewCreditsFlow.value[previewCacheKey]
         val now = Clock.System.now().toEpochMilliseconds()
-        val isFresh = cached != null && cachedBundle != null && (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
+        val titleEntity = mediaCatalogDao.getTitleByKey(titleKey)
+        val cachedMatchesTitleRevision = (titleEntity?.metadataFetchedAt ?: 0L) <= (cached?.fetchedAt ?: 0L)
+        val isFresh = cached != null &&
+            cachedBundle != null &&
+            cachedMatchesTitleRevision &&
+            (now - cached.fetchedAt) < CREDITS_CACHE_TTL_MS
         if (!forceRefresh && (isFresh || previewCached != null)) {
             return@withContext cachedBundle ?: previewCached
         }
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) {
             return@withContext cachedBundle ?: previewCached
         }
-        val titleEntity = mediaCatalogDao.getTitleByKey(titleKey)
         val previewTitle = previewStateStore.titlePreviews.currentModel(titleKey)?.title
         val effectiveEntity = titleEntity ?: previewTitle ?: return@withContext cachedBundle ?: previewCached
         val type = VideoMediaType.fromWire(effectiveEntity.mediaType) ?: return@withContext cachedBundle ?: previewCached

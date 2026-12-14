@@ -170,7 +170,7 @@ fun EpisodicTrackSelectorsSection(
             }
             add(
                 TrackSelectorRowSpec(
-                    label = "Video Version",
+                    label = "Video Track",
                     icon = MaterialSymbols.HighQuality,
                     options = videoOptions,
                     onSelect = onSelectVideoQuality

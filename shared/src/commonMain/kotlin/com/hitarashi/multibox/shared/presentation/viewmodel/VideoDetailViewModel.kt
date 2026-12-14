@@ -294,7 +294,7 @@ open class VideoDetailViewModel(
             media.extras.filter { it.episode.seasonNumber == activeSeason }
         }
         val focused = when {
-            fixedEpisode != null -> fixedEpisode
+            fixedEpisodeKey != null -> fixedEpisode
             fixedSeasonNumber != null -> selectedSummary?.primaryEpisode ?: seasonEpisodes.firstOrNull()
             else -> nextUp ?: seasonEpisodes.firstOrNull()
         }

@@ -117,6 +117,7 @@ import com.hitarashi.multibox.shared.ui.screens.video.episodicHeroPullRevealBrus
 import com.hitarashi.multibox.shared.ui.screens.video.providerVisualSpec
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingChapterFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingDetailViewModel
+import com.hitarashi.multibox.shared.ui.theme.LocalMiniPlayerBottomClearance
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import kotlin.math.roundToInt
 
@@ -231,9 +232,13 @@ fun ReadingDetailScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val miniPlayerClearance = LocalMiniPlayerBottomClearance.current
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = 96.dp, bottom = 104.dp + navBottom),
+                            contentPadding = PaddingValues(
+                                top = 96.dp,
+                                bottom = maxOf(104.dp, 36.dp + miniPlayerClearance) + navBottom
+                            ),
                             verticalArrangement = Arrangement.Top,
                             modifier = Modifier.fillMaxSize()
                         ) {

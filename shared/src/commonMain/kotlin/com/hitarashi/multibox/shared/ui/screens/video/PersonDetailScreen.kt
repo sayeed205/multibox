@@ -79,6 +79,7 @@ import com.hitarashi.multibox.core.model.media.VideoMediaType
 import com.hitarashi.multibox.shared.ui.components.ConnectedToggleButtonRow
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import com.hitarashi.multibox.shared.presentation.viewmodel.PersonDetailViewModel
+import com.hitarashi.multibox.shared.ui.theme.LocalMiniPlayerBottomClearance
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.datetime.TimeZone
@@ -200,10 +201,11 @@ fun PersonDetailScreen(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val miniPlayerClearance = LocalMiniPlayerBottomClearance.current
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 36.dp + navBottom)
+                        contentPadding = PaddingValues(bottom = 36.dp + navBottom + miniPlayerClearance)
                     ) {
                         item(key = "person_hero_header") {
                             Row(

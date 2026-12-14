@@ -1250,4 +1250,89 @@ class VideoCatalogRepositoryTest {
         coVerify(exactly = 1) { resolver.resolveMedia(VideoMediaType.MOVIE, MediaExternalIds(tmdb = "2"), any()) }
         coVerify(exactly = 0) { resolver.resolveMedia(VideoMediaType.MOVIE, MediaExternalIds(tmdb = "1"), any()) }
     }
+
+    @Test
+    fun `ensureLatestEnrichment repairs corrupted canonical anilist row before re-hydrating`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val bindingStore = mockk<TelegramBotBindingStore>(relaxed = true) {
+            every { observeBotBinding() } returns flowOf(null)
+        }
+        val resolver = mockk<MediaMetadataClient>(relaxed = true)
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { offlineModeEnabledFlow } returns flowOf(false)
+            coEvery { isTitleEnrichedAtLatest("anilist:101922") } returns true
+        }
+        val corrupted = MediaTitleEntity(
+            titleKey = "anilist:101922",
+            mediaType = "anime",
+            title = "Onigiri",
+            anilistId = "21612",
+            tvdbId = "306846",
+            metadataFetchedAt = 999L
+        )
+        coEvery { dao.getTitleByKey("anilist:101922") } returns corrupted
+        coEvery {
+            resolver.resolveMedia(VideoMediaType.ANIME, MediaExternalIds(anilist = "101922"), any())
+        } returns Result.success(
+            ResolvedMediaMetadata(
+                title = "Demon Slayer: Kimetsu no Yaiba",
+                anilistId = "101922",
+                malId = "38000"
+            )
+        )
+        val savedTitles = slot<List<MediaTitleEntity>>()
+        coEvery { dao.upsertTitlesWithTokens(capture(savedTitles)) } returns Unit
+
+        val repo = VideoCatalogRepository(
+            telegramChannelFeedGateway = mockk(relaxed = true),
+            telegramFileStreamGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            botBindingStore = bindingStore,
+            metadataClient = resolver,
+            userPreferencesRepository = prefs,
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        assertThat(repo.ensureLatestEnrichment("anilist:101922")).isTrue()
+        assertThat(savedTitles.captured.single().title).isEqualTo("Demon Slayer: Kimetsu no Yaiba")
+        assertThat(savedTitles.captured.single().anilistId).isEqualTo("101922")
+        assertThat(savedTitles.captured.single().tvdbId).isNull()
+    }
+
+    @Test
+    fun `observeTitle keeps audio and subtitle languages grouped together`() = runTest {
+        val dao = mockk<MediaCatalogDao>(relaxed = true)
+        val ep = MediaEpisodeEntity("k|s1e1", "k", 1, 1, "Ep 1")
+        val relation = MediaTitleWithEpisodesRelation(
+            title = MediaTitleEntity("k", "movie", "Test Movie"),
+            episodes = listOf(ep),
+            streams = listOf(
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "video", null, telegramChatId = -1L, telegramMessageId = 1L, fileId = 1, uniqueFileId = "u1", fileName = "v1.mkv"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "audio", "eng", fileSizeBytes = 500L, telegramChatId = -1L, telegramMessageId = 2L, fileId = 2, uniqueFileId = "u2", fileName = "a2.mka"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "audio", "hin", fileSizeBytes = 400L, telegramChatId = -1L, telegramMessageId = 3L, fileId = 3, uniqueFileId = "u3", fileName = "a3.mka"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "audio", "eng", fileSizeBytes = 300L, telegramChatId = -1L, telegramMessageId = 4L, fileId = 4, uniqueFileId = "u4", fileName = "a4.mka"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "audio", "eng", fileSizeBytes = 200L, telegramChatId = -1L, telegramMessageId = 5L, fileId = 5, uniqueFileId = "u5", fileName = "a5.mka"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "sub", "fre", qualityLabel = "SDH", telegramChatId = -1L, telegramMessageId = 6L, fileId = 6, uniqueFileId = "u6", fileName = "s6.mks"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "sub", "hin", qualityLabel = "Full", telegramChatId = -1L, telegramMessageId = 7L, fileId = 7, uniqueFileId = "u7", fileName = "s7.mks"),
+                TelegramMediaStreamEntity("k|s1e1", "k", "movie", 1, 1, "sub", "fre", qualityLabel = "Full", telegramChatId = -1L, telegramMessageId = 8L, fileId = 8, uniqueFileId = "u8", fileName = "s8.mks")
+            ),
+            progress = emptyList()
+        )
+        every { dao.observeTitleWithDetails("k") } returns flowOf(relation)
+
+        val repo = VideoCatalogRepository(
+            telegramChannelFeedGateway = mockk(relaxed = true),
+            telegramFileStreamGateway = mockk(relaxed = true),
+            mediaCatalogDao = dao,
+            botBindingStore = mockk(relaxed = true) { every { observeBotBinding() } returns flowOf(null) },
+            metadataClient = mockk(relaxed = true),
+            userPreferencesRepository = mockk(relaxed = true) { every { offlineModeEnabledFlow } returns flowOf(false) },
+            scrobbleCoordinator = mockk(relaxed = true)
+        )
+
+        val group = repo.observeTitle("k").first()!!.episodes.single()
+        assertThat(group.audioStreams.map { it.lang }).containsExactly("eng", "eng", "eng", "hin").inOrder()
+        assertThat(group.subtitleStreams.map { "${it.lang}:${it.qualityLabel}" })
+            .containsExactly("fre:Full", "fre:SDH", "hin:Full").inOrder()
+    }
 }

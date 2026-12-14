@@ -743,6 +743,14 @@ class VideoCatalogRepository(
         onProgress: suspend (completed: Int, total: Int) -> Unit = { _, _ -> }
     ): Int = withContext(platformIoDispatcher) {
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext 0
+        val corrupted = runCatching { mediaCatalogDao.getAllTitles() }.getOrDefault(emptyList())
+            .mapNotNull { row -> repairCorruptedCanonicalEntityOrNull(row) }
+        if (corrupted.isNotEmpty()) {
+            runCatching {
+                mediaCatalogDao.upsertTitlesWithTokens(corrupted)
+                corrupted.forEach { mediaCatalogDao.deleteCreditsCacheForTitle(it.titleKey) }
+            }
+        }
         val pending = mediaCatalogDao.getTitlesPendingMetadata()
         if (pending.isEmpty()) return@withContext 0
 
@@ -835,7 +843,9 @@ class VideoCatalogRepository(
 
     suspend fun refreshTitleMetadata(titleKey: String): Boolean = withContext(platformIoDispatcher) {
         if (userPreferencesRepository.offlineModeEnabledFlow.first()) return@withContext false
-        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
+        val raw = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
+        val entity = repairCorruptedCanonicalEntityOrNull(raw) ?: raw
+        runCatching { mediaCatalogDao.deleteCreditsCacheForTitle(titleKey) }
         hydrateTitleEntity(entity)
     }
 
@@ -843,14 +853,54 @@ class VideoCatalogRepository(
         if (titleKey.isBlank() || userPreferencesRepository.offlineModeEnabledFlow.first()) {
             return@withContext false
         }
-        if (userPreferencesRepository.isTitleEnrichedAtLatest(titleKey)) {
+        val raw = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
+        val repaired = repairCorruptedCanonicalEntityOrNull(raw)
+        if (repaired != null) {
+            runCatching { mediaCatalogDao.deleteCreditsCacheForTitle(titleKey) }
+        }
+        if (repaired == null && userPreferencesRepository.isTitleEnrichedAtLatest(titleKey)) {
             return@withContext false
         }
-        val entity = mediaCatalogDao.getTitleByKey(titleKey) ?: return@withContext false
-        hydrateTitleEntity(entity)
+        hydrateTitleEntity(repaired ?: raw)
     }
 
-    private suspend fun hydrateTitleEntity(entity: MediaTitleEntity): Boolean {
+    private fun repairCorruptedCanonicalEntityOrNull(entity: MediaTitleEntity): MediaTitleEntity? {
+        if (!entity.titleKey.startsWith("anilist:")) return null
+        val canonicalAni = entity.titleKey.removePrefix("anilist:").trim()
+        if (canonicalAni.isEmpty() || entity.anilistId.isNullOrBlank() || entity.anilistId == canonicalAni) {
+            return null
+        }
+        return entity.copy(
+            originalTitle = null,
+            overview = null,
+            releaseYear = null,
+            endYear = null,
+            posterUrl = null,
+            backdropUrl = null,
+            bannerUrl = null,
+            logoUrl = null,
+            thumbUrl = null,
+            genresJson = "[]",
+            rating = null,
+            ratingsJson = "[]",
+            artworkOptionsJson = "[]",
+            seasonsJson = "[]",
+            status = null,
+            totalEpisodes = null,
+            tmdbId = null,
+            imdbId = null,
+            anilistId = canonicalAni,
+            malId = null,
+            tvdbId = null,
+            kitsuId = null,
+            shikimoriId = null,
+            bangumiId = null,
+            metadataFetchedAt = 0L
+        )
+    }
+
+    private suspend fun hydrateTitleEntity(rawEntity: MediaTitleEntity): Boolean {
+        val entity = repairCorruptedCanonicalEntityOrNull(rawEntity) ?: rawEntity
         val now = System.currentTimeMillis()
         val type = VideoMediaType.fromWire(entity.mediaType) ?: return false
         val ids = entity.toExternalIds()
@@ -862,13 +912,14 @@ class VideoCatalogRepository(
             .toSet()
 
         val meta = metadataClient.resolveMedia(type, ids, seasonsNeeded).getOrNull() ?: return false
-        val mergedIds = MediaExternalIds(
-            tmdb = meta.tmdbId ?: entity.tmdbId,
-            imdb = meta.imdbId ?: entity.imdbId,
-            anilist = meta.anilistId ?: entity.anilistId,
-            mal = meta.malId ?: entity.malId,
-            tvdb = meta.tvdbId ?: entity.tvdbId
-        ).mergeWith(ids)
+        val metaIds = MediaExternalIds(
+            tmdb = meta.tmdbId,
+            imdb = meta.imdbId,
+            anilist = meta.anilistId,
+            mal = meta.malId,
+            tvdb = meta.tvdbId
+        )
+        val mergedIds = ids.mergeWith(metaIds)
         val updatedTitle = entity.copy(
             title = meta.title,
             originalTitle = meta.originalTitle ?: entity.originalTitle,
@@ -1337,25 +1388,45 @@ class VideoCatalogRepository(
             .filter { ep -> streamsByEp[ep.episodeKey].orEmpty().isNotEmpty() }
             .map { ep ->
                 val epStreams = streamsByEp[ep.episodeKey].orEmpty()
+                val rawAudio = epStreams.filter { it.kind == MediaStreamKind.AUDIO.wireValue }
+                val maxNonCommentarySizeByLang = rawAudio
+                    .groupBy { it.lang.orEmpty().trim().lowercase() }
+                    .mapValues { (_, list) ->
+                        list.filterNot { VideoStreamPresenter.isCommentaryStream(it) }
+                            .maxOfOrNull { it.fileSizeBytes }
+                            ?: list.maxOfOrNull { it.fileSizeBytes }
+                            ?: 0L
+                    }
+                val rawSubs = epStreams.filter { it.kind == MediaStreamKind.SUBTITLE.wireValue }
+                val maxSubGroupPriorityByLang = rawSubs
+                    .groupBy { it.lang.orEmpty().trim().lowercase() }
+                    .mapValues { (_, list) ->
+                        list.any { !VideoStreamPresenter.isCommentaryStream(it) }
+                    }
                 MediaEpisodeGroup(
                     episode = ep,
                     videoStreams = epStreams.filter { it.kind == MediaStreamKind.VIDEO.wireValue },
-                    audioStreams = epStreams
-                        .filter { it.kind == MediaStreamKind.AUDIO.wireValue }
-                        .sortedWith(
-                            compareBy<TelegramMediaStreamEntity> { VideoStreamPresenter.isCommentaryStream(it) }
-                                .thenByDescending { it.fileSizeBytes }
-                                .thenBy { it.telegramMessageId }
-                        ),
-                    subtitleStreams = epStreams
-                        .filter { it.kind == MediaStreamKind.SUBTITLE.wireValue }
-                        .sortedWith(
-                            compareBy<TelegramMediaStreamEntity> { VideoStreamPresenter.isCommentaryStream(it) }
-                                .thenByDescending { it.lang.equals("en", ignoreCase = true) || it.lang.equals("eng", ignoreCase = true) }
-                                .thenBy { VideoStreamPresenter.isHearingImpairedLabel(it.qualityLabel) }
-                                .thenBy { it.lang.orEmpty().lowercase() }
-                                .thenBy { it.telegramMessageId }
-                        ),
+                    audioStreams = rawAudio.sortedWith(
+                        compareBy<TelegramMediaStreamEntity> { VideoStreamPresenter.isCommentaryStream(it) }
+                            .thenByDescending {
+                                maxNonCommentarySizeByLang[it.lang.orEmpty().trim().lowercase()] ?: 0L
+                            }
+                            .thenBy { it.lang.orEmpty().trim().lowercase() }
+                            .thenByDescending { it.fileSizeBytes }
+                            .thenBy { it.telegramMessageId }
+                    ),
+                    subtitleStreams = rawSubs.sortedWith(
+                        compareBy<TelegramMediaStreamEntity> { VideoStreamPresenter.isCommentaryStream(it) }
+                            .thenByDescending {
+                                it.lang.equals("en", ignoreCase = true) || it.lang.equals("eng", ignoreCase = true)
+                            }
+                            .thenByDescending {
+                                maxSubGroupPriorityByLang[it.lang.orEmpty().trim().lowercase()] ?: false
+                            }
+                            .thenBy { it.lang.orEmpty().trim().lowercase() }
+                            .thenBy { VideoStreamPresenter.isHearingImpairedLabel(it.qualityLabel) }
+                            .thenBy { it.telegramMessageId }
+                    ),
                     progress = progressByEp[ep.episodeKey]
                 )
             }

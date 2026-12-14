@@ -249,6 +249,9 @@ interface MediaCatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCreditsCache(item: MediaCreditsCacheEntity)
 
+    @Query("DELETE FROM media_credits_cache WHERE title_key = :titleKey")
+    suspend fun deleteCreditsCacheForTitle(titleKey: String)
+
     @Query("DELETE FROM media_credits_cache WHERE title_key NOT IN (SELECT DISTINCT title_key FROM media_titles)")
     suspend fun deleteOrphanCreditsCache()
 
