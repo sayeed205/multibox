@@ -1,12 +1,11 @@
 package com.hitarashi.multibox.di
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
@@ -69,8 +68,6 @@ import com.hitarashi.multibox.data.listenbrainz.WorkManagerScrobbleFlushSchedule
 import com.hitarashi.multibox.data.network.lyrics.KtorLrcLibApiService
 import com.hitarashi.multibox.data.network.lyrics.LrcLibApiService
 import com.hitarashi.multibox.core.model.dsp.DspLogger
-import com.hitarashi.multibox.core.model.dsp.EqualizerSettingsStore
-import com.hitarashi.multibox.core.model.dsp.UsbDacPreferences
 import com.hitarashi.multibox.core.model.telegram.TelegramFileStreamGateway
 import com.hitarashi.multibox.core.playback.AudioPlaybackSnapshot
 import com.hitarashi.multibox.core.playback.AudioPlayerEngine
@@ -78,7 +75,6 @@ import com.hitarashi.multibox.core.playback.PlaybackRepeatMode
 import com.hitarashi.multibox.core.playback.VideoPlaybackSnapshot
 import com.hitarashi.multibox.core.playback.VideoPlayerEngine
 import com.hitarashi.multibox.data.applemusic.AndroidAppleMusicStorefrontProvider
-import com.hitarashi.multibox.data.applemusic.TelegramAutoDownloadCoordinator
 import com.hitarashi.multibox.data.applemusic.TelegramStreamCacheManager
 import com.hitarashi.multibox.data.backup.AppDataBackupManager
 import com.hitarashi.multibox.data.backup.BackupManager
@@ -122,7 +118,6 @@ import com.hitarashi.multibox.data.repository.ArtistImageGateway
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.data.repository.LyricsRepository
 import com.hitarashi.multibox.data.repository.LyricsRepositoryImpl
-import com.hitarashi.multibox.data.repository.MusicRepository
 import com.hitarashi.multibox.data.service.MusicService
 import com.hitarashi.multibox.data.service.SleepTimerSession
 import com.hitarashi.multibox.data.service.player.DualPlayerEngine
@@ -130,6 +125,7 @@ import com.hitarashi.multibox.data.service.player.TransitionController
 import com.hitarashi.multibox.data.telegram.TelegramCatalogBackfillCoordinator
 import com.hitarashi.multibox.data.telegram.TelegramCatalogBackfillWorker
 import com.hitarashi.multibox.data.update.AppReleaseSource
+import com.hitarashi.multibox.data.update.AppUpdateGateway
 import com.hitarashi.multibox.data.update.AppUpdateManager
 import com.hitarashi.multibox.data.update.UpdateCheckScheduler
 import com.hitarashi.multibox.data.usb.UsbDirectDacManager
@@ -137,6 +133,7 @@ import com.hitarashi.multibox.data.video.MediaEpisodeGroup
 import com.hitarashi.multibox.data.video.MediaTitleWithStreams
 import com.hitarashi.multibox.data.video.ResolvedPlaybackBundle
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
+import com.hitarashi.multibox.data.worker.LibrarySyncGateway
 import com.hitarashi.multibox.data.worker.LocalLibraryChangeTracker
 import com.hitarashi.multibox.data.worker.SyncManager
 import com.hitarashi.multibox.presentation.navigation.MainIntentRouter
@@ -146,8 +143,10 @@ import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaybackSessionCoord
 import com.hitarashi.multibox.presentation.viewmodel.AndroidPlaylistPlatformGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidSettingsPlatformGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidSetupPermissionsGateway
+import com.hitarashi.multibox.presentation.viewmodel.AndroidUsbDacGateway
 import com.hitarashi.multibox.presentation.viewmodel.AndroidVideoMediaSourceBuilder
 import com.hitarashi.multibox.presentation.viewmodel.ArtworkColorSchemeProvider
+import com.hitarashi.multibox.presentation.viewmodel.AudioOutputGateway
 import com.hitarashi.multibox.presentation.viewmodel.AudioOutputStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.ColorSchemeProcessor
 import com.hitarashi.multibox.presentation.viewmodel.ConnectivityStateHolder
@@ -155,11 +154,24 @@ import com.hitarashi.multibox.presentation.viewmodel.ExternalMediaStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.PlaybackStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.SleepTimerStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.ThemeStateHolder
+import com.hitarashi.multibox.presentation.viewmodel.UsbDacGateway
 import com.hitarashi.multibox.presentation.viewmodel.VideoPlayerUiState
 import com.hitarashi.multibox.presentation.viewmodel.exts.DeckController
-import com.hitarashi.multibox.shared.di.AndroidPlatformGatewayHolder
-import com.hitarashi.multibox.shared.di.AndroidPlaybackDelegateHolder
+import com.hitarashi.multibox.shared.di.AndroidVideoPlatformDelegate
+import com.hitarashi.multibox.shared.di.AudioBpmReader
+import com.hitarashi.multibox.shared.di.BackfillWorkerScheduler
+import com.hitarashi.multibox.shared.di.VideoOrientationController
+import com.hitarashi.multibox.shared.di.VideoSurfaceRenderer
+import com.hitarashi.multibox.shared.di.sharedFoundationModules
+import com.hitarashi.multibox.shared.presentation.viewmodel.BackupTransferTextProvider
+import com.hitarashi.multibox.shared.presentation.viewmodel.DefaultSmartMixTextProvider
+import com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncGateway
+import com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncStateSnapshot
 import com.hitarashi.multibox.shared.presentation.viewmodel.MashupDeckControllerFactory
+import com.hitarashi.multibox.shared.presentation.viewmodel.PlaylistPlatformGateway
+import com.hitarashi.multibox.shared.presentation.viewmodel.SettingsPlatformGateway
+import com.hitarashi.multibox.shared.presentation.viewmodel.SetupPermissionsGateway
+import com.hitarashi.multibox.shared.presentation.viewmodel.SmartMixTextProvider
 import com.hitarashi.multibox.shared.presentation.viewmodel.SystemVolumeGateway
 import com.hitarashi.multibox.shared.ui.platform.PlatformLocaleBridge
 import com.hitarashi.multibox.utils.AppLocaleManager
@@ -192,7 +204,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.Dns
@@ -200,379 +211,366 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.logging.HttpLoggingInterceptor
-import org.koin.core.Koin
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
-private const val ANDROID_USER_AGENT = "Multibox/1.0 (Android; Music Player)"
+private const val ANDROID_USER_AGENT = "Multibox/0.0.1 (Android; Music Player)"
 
 /**
- * Pure Koin Android application module providing Android-specific DataStore/Room, OkHttp/Coil,
- * MediaStore library/sync, Media3 playback/service, WorkManager workers, and BuildConfig keys.
+ * Builds the full Koin module graph for the Android app with explicit platform modules and no
+ * runtime overrides or mutable delegate holders.
  */
 @OptIn(UnstableApi::class)
-fun androidAppKoinModule(application: Application): Module = module {
+fun androidKoinModules(application: Application): List<Module> {
     val appContext: Context = application.applicationContext
 
-    single<Context> { appContext }
-    single { application }
-    single { application as MultiboxApplication }
-    single<DispatcherProvider> { DefaultDispatcherProvider() }
-    single { Gson() }
-    single {
-        Json {
-            isLenient = true
-            ignoreUnknownKeys = true
-            coerceInputValues = true
-        }
-    }
-    single { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-    single { WorkManager.getInstance(appContext) }
-    single {
-        SessionToken(
-            appContext,
-            ComponentName(appContext, MusicService::class.java)
-        )
-    }
-
-    // DataStore & Room
-    single<DataStore<Preferences>> { appContext.dataStore }
-    single { MixPreferences(dataStore = appContext.smartMixDataStore) }
-    single<MultiboxDatabase> {
-        createMultiboxDatabase(
-            context = appContext,
-            name = "multibox_database",
-            fallbackToDestructiveMigration = BuildConfig.DEBUG
-        )
-    }
-
-    // Networking & Coil
-    single<OkHttpClient> { createStandardOkHttpClient(appContext) }
-    single<OkHttpClient>(named("fast")) { createFastOkHttpClient() }
-    single<HttpClient>(named("clientsKtor")) { createClientsKtorHttpClient(get()) }
-    single { LocalArtworkCoilFetcher.Factory() }
-    single {
-        ImageLoader.Builder(appContext)
-            .okHttpClient(get<OkHttpClient>())
-            .dispatcher(Dispatchers.Default)
-            .allowHardware(true)
-            .memoryCache { MemoryCache.Builder(appContext).maxSizeBytes(40 * 1024 * 1024).build() }
-            .diskCache { DiskCache.Builder().directory(appContext.cacheDir.resolve("image_cache")).maxSizeBytes(100L * 1024 * 1024).build() }
-            .respectCacheHeaders(false)
-            .build()
-    }
-    single<LrcLibApiService> { KtorLrcLibApiService(createKtorClientFromOkHttp(get(named("fast")))) }
-    single<LyricsRepository> {
-        LyricsRepositoryImpl(
-            lyricsStorageRootDir = File(appContext.filesDir, "lyrics").absolutePath,
-            lrcLibApiService = get(),
-            lyricsDao = get(),
-            appleCatalogDao = get(),
-            httpClient = createKtorClientFromOkHttp(get(named("fast"))),
-            userPreferencesRepository = get(),
-            remoteDisabledMessage = appContext.getString(R.string.lyrics_remote_disabled),
-            networkErrorMessage = appContext.getString(R.string.lyrics_network_error)
-        )
-    }
-
-    // BuildConfig / Android API Client Providers
-    single<AppleMusicStorefrontProvider> { AndroidAppleMusicStorefrontProvider(appContext) }
-    single { MusicBrainzUserAgentProvider { "Multibox/${BuildConfig.VERSION_NAME} (https://github.com/sayeed205/multibox)" } }
-    single { TraktClientIdProvider { BuildConfig.TRAKT_CLIENT_ID } }
-    single { SimklClientIdProvider { BuildConfig.SIMKL_CLIENT_ID } }
-    single { MdblistClientIdProvider { BuildConfig.MDBLIST_CLIENT_ID } }
-    single { AniListClientIdProvider { BuildConfig.ANILIST_CLIENT_ID } }
-    single { MalClientIdProvider { BuildConfig.MAL_CLIENT_ID } }
-    single {
-        ShikimoriOAuthCredentialsProvider {
-            ProviderOAuthCredentials(BuildConfig.SHIKIMORI_CLIENT_ID, BuildConfig.SHIKIMORI_CLIENT_SECRET)
-        }
-    }
-    single {
-        BangumiOAuthCredentialsProvider {
-            ProviderOAuthCredentials(BuildConfig.BANGUMI_CLIENT_ID, BuildConfig.BANGUMI_CLIENT_SECRET)
-        }
-    }
-    single { ComicVineApiKeyProvider { BuildConfig.COMICVINE_API_KEY } }
-    single {
-        MetronCredentialsProvider {
-            MetronCredentials(BuildConfig.METRON_USERNAME, BuildConfig.METRON_PASSWORD)
-        }
-    }
-    single<ListenBrainzCredentialStore> { AndroidListenBrainzCredentialStore(appContext) }
-    single<ScrobbleFlushScheduler> { WorkManagerScrobbleFlushScheduler(get()) }
-
-    // Android DSP
-    single { PlayerLogBuffer() }
-    single { DspLogger { message -> get<PlayerLogBuffer>().logDac(message) } }
-    single<UsbDacPreferences> {
-        val prefs: UserPreferencesRepository = get()
-        object : UsbDacPreferences {
-            override val exclusiveUsbAudioEnabledFlow: Flow<Boolean> = prefs.exclusiveUsbAudioEnabledFlow
-        }
-    }
-    single<EqualizerSettingsStore> {
-        val repo: EqualizerPreferencesRepository = get()
-        object : EqualizerSettingsStore {
-            override val equalizerEnabledFlow: Flow<Boolean> = repo.equalizerEnabledFlow
-            override val equalizerPresetFlow: Flow<String> = repo.equalizerPresetFlow
-            override val equalizerCustomBandsFlow: Flow<List<Int>> = repo.equalizerCustomBandsFlow
-            override val bassBoostEnabledFlow: Flow<Boolean> = repo.bassBoostEnabledFlow
-            override val bassBoostStrengthFlow: Flow<Int> = repo.bassBoostStrengthFlow
-            override val virtualizerEnabledFlow: Flow<Boolean> = repo.virtualizerEnabledFlow
-            override val virtualizerStrengthFlow: Flow<Int> = repo.virtualizerStrengthFlow
-            override val loudnessEnhancerEnabledFlow: Flow<Boolean> = repo.loudnessEnhancerEnabledFlow
-            override val loudnessEnhancerStrengthFlow: Flow<Int> = repo.loudnessEnhancerStrengthFlow
-            override suspend fun findCustomPresetBandLevels(presetName: String): List<Int>? =
-                repo.customPresetsFlow.first().find { it.name == presetName }?.bandLevels
-        }
-    }
-    single { UsbDirectDacManager(context = get(), preferences = get(), scope = get(), logBuffer = get()) }
-    single { ExternalAudioEffectSession(context = get()) }
-
-    // Artist Images & Track Metadata
-    single { LocalLibraryChangeTracker() }
-    single {
-        ArtistImageRepository(
-            musicDao = get(),
-            userPreferencesRepository = get(),
-            context = appContext
-        )
-    }
-    single<ArtistImageGateway> { get<ArtistImageRepository>() }
-    single { SongMetadataEditor(appContext, get(), get()) }
-    single { ReplayGainManager() }
-    single { TrackBpmRepository() }
-    single { MediaControllerFactory() }
-    single { MediaMapper(appContext) }
-    single { ImageCacheManager(appContext) }
-    single { TelegramStreamCacheManager(appContext, get(), get()) }
-
-    // Playlists / NLP / Telegram Coordinators
-    single<ConceptTableLoader> { AndroidConceptTableLoader(appContext) }
-    single<ArtistGenreLoader> { AndroidArtistGenreLoader(appContext) }
-    single {
-        NlpPlaylistGenerator(
-            musicRepository = get(),
-            dailyMixManager = get(),
-            playlistPreferencesRepository = get(),
-            mixPreferences = get(),
-            conceptTableLoader = get(),
-            artistGenreLoader = get(),
-            readAudioBpm = TagBpmReader::readBpm
-        )
-    }
-    single {
-        TelegramAutoDownloadCoordinator(
-            userPreferencesRepository = get(),
-            telegramDownloadManager = get(),
-            musicRepository = get(),
-            isUnmeteredNetwork = { hasUnmeteredInternet(appContext) }
-        )
-    }
-    single {
-        TelegramCatalogBackfillCoordinator(
-            bindingStore = get(),
-            syncDao = get(),
-            userPreferencesRepository = get(),
-            videoCatalogRepository = get(),
-            readingsRepository = get(),
-            appleCatalogRepository = get(),
-            scheduleWorker = { forceRestart ->
-                val request = OneTimeWorkRequestBuilder<TelegramCatalogBackfillWorker>()
-                    .setConstraints(
-                        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-                    )
-                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                    .build()
-                get<WorkManager>().enqueueUniqueWork(
-                    TelegramCatalogBackfillWorker.WORK_NAME,
-                    if (forceRestart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-                    request
-                )
-            },
-            cancelWorker = {
-                get<WorkManager>().cancelUniqueWork(TelegramCatalogBackfillWorker.WORK_NAME)
-            }
-        )
-    }
-
-    // Playback Engine & State Holders
-    single { DualPlayerEngine(appContext, get(), get(), get(), get()) }
-    single { TransitionController(get(), get(), get(), get()) }
-    single { SleepTimerSession() }
-    single { PlaybackStateHolder(get(), get(), get(), appContext) }
-    single { AudioOutputStateHolder(appContext, get()) }
-    single { ColorSchemeProcessor(appContext, get()) }
-    single {
-        val processor: ColorSchemeProcessor = get()
-        val themePrefs: ThemePreferencesRepository = get()
-        ArtworkColorSchemeProvider { artUrl ->
-            val style = themePrefs.albumArtPaletteStyleFlow.first()
-            val accuracy = AlbumArtColorAccuracy.clamp(themePrefs.albumArtColorAccuracyFlow.first())
-            processor.getOrGenerateColorScheme(
-                albumArtUri = artUrl,
-                paletteStyle = style,
-                colorAccuracyLevel = accuracy
+    val databaseModule = module {
+        single<MultiboxDatabase> {
+            createMultiboxDatabase(
+                context = appContext,
+                name = "multibox_database",
+                fallbackToDestructiveMigration = BuildConfig.DEBUG
             )
         }
     }
-    single { ThemeStateHolder(get(), get()) }
-    single { ConnectivityStateHolder(appContext) }
-    single { SleepTimerStateHolder(appContext, get()) }
-    single { ExternalMediaStateHolder(appContext) }
 
-    // Sync, M3U, Updates, Backup & Diagnostics
-    single { SyncManager(appContext, get(), get()) }
-    single { M3uManager(appContext, get()) }
-    single { M3uSyncRepository(appContext, get(), get(), get(), get(), get()) }
-    single { M3uSyncCoordinator(get(), get(), get(), get()) }
-    single { AppReleaseSource(get()) }
-    single { AppUpdateManager(appContext, get(), get(), get(), get()) }
-    single { UpdateCheckScheduler(get(), get(), get()) }
-    single<BackupFileValidator> { AndroidBackupFileValidator(appContext, get()) }
-    single {
-        BackupManager(
-            context = appContext,
-            backupWriter = get(),
-            backupReader = get(),
-            restorePlanner = get(),
-            restoreExecutor = get(),
-            validationPipeline = get(),
-            backupHistoryRepository = get(),
-            handlers = get(named("backupHandlers"))
-        )
+    val preferencesModule = module {
+        single<DataStore<Preferences>> { appContext.dataStore }
+        single { MixPreferences(dataStore = appContext.smartMixDataStore) }
     }
-    single { AppDataBackupManager(appContext, get(), get(), get(), get(), get(), get(), get()) }
-    single { DebugPerformanceReportCollector(appContext, get(), get(), get(), get()) }
-    single { AdvancedPerformanceDiagnosticsController(get()) }
-    single {
-        FolderArtworkSettingsCoordinator(
-            context = appContext,
-            preferences = get(),
-            imageCacheManager = get(),
-            artistImageRepository = get(),
-            syncManager = get(),
-            colorSchemeProcessorProvider = { get() }
-        )
-    }
-    single { AppShortcutManager(appContext, get()) }
-    single { MainIntentRouter() }
-    single<PlatformLocaleBridge> {
-        object : PlatformLocaleBridge {
-            override fun currentLanguageTag(): String = AppLocaleManager.currentLanguageTag(appContext)
-            override fun applyLanguage(languageTag: String) {
-                AppLocaleManager.applyLanguage(appContext, languageTag)
+
+    val clientsCredentialsModule = module {
+        single<AppleMusicStorefrontProvider> { AndroidAppleMusicStorefrontProvider(appContext) }
+        single { MusicBrainzUserAgentProvider { "Multibox/${BuildConfig.VERSION_NAME} (https://github.com/sayeed205/multibox)" } }
+        single { TraktClientIdProvider { BuildConfig.TRAKT_CLIENT_ID } }
+        single { SimklClientIdProvider { BuildConfig.SIMKL_CLIENT_ID } }
+        single { MdblistClientIdProvider { BuildConfig.MDBLIST_CLIENT_ID } }
+        single { AniListClientIdProvider { BuildConfig.ANILIST_CLIENT_ID } }
+        single { MalClientIdProvider { BuildConfig.MAL_CLIENT_ID } }
+        single {
+            ShikimoriOAuthCredentialsProvider {
+                ProviderOAuthCredentials(BuildConfig.SHIKIMORI_CLIENT_ID, BuildConfig.SHIKIMORI_CLIENT_SECRET)
+            }
+        }
+        single {
+            BangumiOAuthCredentialsProvider {
+                ProviderOAuthCredentials(BuildConfig.BANGUMI_CLIENT_ID, BuildConfig.BANGUMI_CLIENT_SECRET)
+            }
+        }
+        single { ComicVineApiKeyProvider { BuildConfig.COMICVINE_API_KEY } }
+        single {
+            MetronCredentialsProvider {
+                MetronCredentials(BuildConfig.METRON_USERNAME, BuildConfig.METRON_PASSWORD)
             }
         }
     }
 
-    single {
-        AndroidPlaybackSessionCoordinator(
-            context = appContext,
-            musicRepository = get(),
-            userPreferencesRepository = get(),
-            syncManager = get(),
-            dualPlayerEngine = get(),
-            listeningStatsTracker = get(),
-            dailyMixStateHolder = get(),
-            playbackStateHolder = get(),
-            connectivityStateHolder = get(),
-            sleepTimerStateHolder = get(),
-            searchStateHolder = get(),
-            libraryStateHolder = get(),
-            externalMediaStateHolder = get(),
-            themeStateHolder = get(),
-            usbDirectDacManager = get(),
-            audioPlayerEngine = get(),
-            sessionToken = get(),
-            mediaControllerFactory = get(),
-            dispatchers = get(),
-            mediaMapper = get()
-        )
-    }
-}
-
-@OptIn(UnstableApi::class)
-fun wireAndroidKoinGateways(koin: Koin, application: Application) {
-    val appContext: Context = application.applicationContext
-    val gatewayHolder = koin.get<AndroidPlatformGatewayHolder>()
-    gatewayHolder.librarySyncDelegate = koin.get<SyncManager>()
-    gatewayHolder.artistImageDelegate = koin.get<ArtistImageRepository>()
-    gatewayHolder.appUpdateDelegate = koin.get<AppUpdateManager>()
-    gatewayHolder.systemVolumeDelegate = object : SystemVolumeGateway {
-        private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
-        override fun getVolumePercent(): Float {
-            val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            return if (max > 0) current.toFloat() / max.toFloat() else 0.5f
-        }
-
-        override fun setVolumePercent(percent: Float) {
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val target = (percent * max).roundToInt().coerceIn(0, max)
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    val lyricsPlatformModule = module {
+        single<LrcLibApiService> { KtorLrcLibApiService(createKtorClientFromOkHttp(get(named("fast")))) }
+        single<LyricsRepository> {
+            LyricsRepositoryImpl(
+                lyricsStorageRootDir = File(appContext.filesDir, "lyrics").absolutePath,
+                lrcLibApiService = get(),
+                lyricsDao = get(),
+                appleCatalogDao = get(),
+                httpClient = createKtorClientFromOkHttp(get(named("fast"))),
+                userPreferencesRepository = get(),
+                remoteDisabledMessage = appContext.getString(R.string.lyrics_remote_disabled),
+                networkErrorMessage = appContext.getString(R.string.lyrics_network_error)
+            )
         }
     }
-    gatewayHolder.audioOutputDelegate = koin.get<AudioOutputStateHolder>()
-    gatewayHolder.backupDelegate = AndroidBackupGateway(koin.get<BackupManager>())
-    gatewayHolder.setupPermissionsDelegate = AndroidSetupPermissionsGateway(appContext)
-    gatewayHolder.backupTransferTextDelegate = AndroidBackupTransferTextProvider(appContext)
-    gatewayHolder.settingsPlatformDelegate = AndroidSettingsPlatformGateway(
-        context = appContext,
-        colorSchemeProcessor = koin.get(),
-        folderArtworkSettingsCoordinator = koin.get()
-    )
-    gatewayHolder.playlistPlatformDelegate = AndroidPlaylistPlatformGateway(appContext, koin.get<M3uManager>())
-    gatewayHolder.m3uSyncDelegate = object : com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncGateway {
-        private val repo = koin.get<M3uSyncRepository>()
-        override val state: StateFlow<com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncStateSnapshot> =
-            repo.state.map { s ->
-                com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncStateSnapshot(
-                    isEnabled = s.enabled,
-                    treeDisplayName = s.treeUri?.substringAfterLast('/')?.substringAfterLast(':')?.ifBlank { s.treeUri },
-                    isSyncing = s.isSyncing,
-                    lastSyncedAtEpochMs = s.lastSyncEpochMillis,
-                    lastError = s.error,
-                    lastReportChanged = s.lastReport?.changed,
-                    lastReportConflicts = s.lastReport?.conflicts?.size ?: 0,
-                    lastReportUnresolved = s.lastReport?.unresolvedEntries ?: 0
+
+    val musicPlatformModule = module {
+        single<ListenBrainzCredentialStore> { AndroidListenBrainzCredentialStore(appContext) }
+        single<ScrobbleFlushScheduler> { WorkManagerScrobbleFlushScheduler(get()) }
+    }
+
+    val syncPlatformModule = module {
+        single<ConceptTableLoader> { AndroidConceptTableLoader(appContext) }
+        single<ArtistGenreLoader> { AndroidArtistGenreLoader(appContext) }
+        single {
+            val workManager: WorkManager = get()
+            object : BackfillWorkerScheduler {
+                override fun schedule(forceRestart: Boolean) {
+                    val request = OneTimeWorkRequestBuilder<TelegramCatalogBackfillWorker>()
+                        .setConstraints(
+                            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                        )
+                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        .build()
+                    workManager.enqueueUniqueWork(
+                        TelegramCatalogBackfillWorker.WORK_NAME,
+                        if (forceRestart) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                        request
+                    )
+                }
+
+                override fun cancel() {
+                    workManager.cancelUniqueWork(TelegramCatalogBackfillWorker.WORK_NAME)
+                }
+            }
+        }
+        single { AudioBpmReader { path -> TagBpmReader.readBpm(path) } }
+    }
+
+    val playbackModule = module {
+        single<AudioPlayerEngine> {
+            AndroidAudioPlayerEngineAdapter(
+                playbackStateHolder = get(),
+                dualPlayerEngine = get(),
+                musicRepository = get()
+            )
+        }
+        single {
+            AndroidVideoPlayerEngineAdapter(
+                context = appContext,
+                telegramGateway = get<TelegramFileStreamGateway>()
+            )
+        }
+        single<VideoPlayerEngine> { get<AndroidVideoPlayerEngineAdapter>() }
+        single<AndroidVideoPlatformDelegate> { get<AndroidVideoPlayerEngineAdapter>() }
+        single {
+            VideoSurfaceRenderer { modifier ->
+                AndroidExoVideoSurface(videoAdapter = get(), modifier = modifier)
+            }
+        }
+        single<VideoOrientationController> {
+            object : VideoOrientationController {
+                override fun applyVideoOrientation(activity: Activity, landscape: Boolean) =
+                    PhoneOrientationPolicy.applyVideoOrientation(activity, landscape)
+
+                override fun exitVideoOrientation(activity: Activity) =
+                    PhoneOrientationPolicy.exitVideoOrientation(activity)
+            }
+        }
+    }
+
+    val gatewaysModule = module {
+        single<LibrarySyncGateway> { get<SyncManager>() }
+        single<ArtistImageGateway> { get<ArtistImageRepository>() }
+        single<AppUpdateGateway> { get<AppUpdateManager>() }
+        single<SystemVolumeGateway> {
+            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            object : SystemVolumeGateway {
+                override fun getVolumePercent(): Float {
+                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    return if (max > 0) current.toFloat() / max.toFloat() else 0.5f
+                }
+
+                override fun setVolumePercent(percent: Float) {
+                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val target = (percent * max).roundToInt().coerceIn(0, max)
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                }
+            }
+        }
+        single<SmartMixTextProvider> { DefaultSmartMixTextProvider }
+        single<AudioOutputGateway> { get<AudioOutputStateHolder>() }
+        single<com.hitarashi.multibox.data.backup.BackupGateway> { AndroidBackupGateway(get()) }
+        single<SetupPermissionsGateway> { AndroidSetupPermissionsGateway(appContext) }
+        single<BackupTransferTextProvider> { AndroidBackupTransferTextProvider(appContext) }
+        single<SettingsPlatformGateway> {
+            AndroidSettingsPlatformGateway(
+                context = appContext,
+                colorSchemeProcessor = get(),
+                folderArtworkSettingsCoordinator = get()
+            )
+        }
+        single<PlaylistPlatformGateway> { AndroidPlaylistPlatformGateway(appContext, get<M3uManager>()) }
+        single<M3uSyncGateway> {
+            val repo: M3uSyncRepository = get()
+            val scope: CoroutineScope = get()
+            object : M3uSyncGateway {
+                override val state: StateFlow<M3uSyncStateSnapshot> =
+                    repo.state.map { s ->
+                        M3uSyncStateSnapshot(
+                            isEnabled = s.enabled,
+                            treeDisplayName = s.treeUri?.substringAfterLast('/')?.substringAfterLast(':')?.ifBlank { s.treeUri },
+                            isSyncing = s.isSyncing,
+                            lastSyncedAtEpochMs = s.lastSyncEpochMillis,
+                            lastError = s.error,
+                            lastReportChanged = s.lastReport?.changed,
+                            lastReportConflicts = s.lastReport?.conflicts?.size ?: 0,
+                            lastReportUnresolved = s.lastReport?.unresolvedEntries ?: 0
+                        )
+                    }.stateIn(scope, SharingStarted.Eagerly, M3uSyncStateSnapshot())
+
+                override suspend fun configure(treeUri: String) {
+                    repo.configure(Uri.parse(treeUri))
+                }
+
+                override suspend fun syncNow() {
+                    repo.syncNow()
+                }
+
+                override suspend fun disable() {
+                    repo.disable()
+                }
+            }
+        }
+        single { MashupDeckControllerFactory { DeckController(application) } }
+        single<UsbDacGateway> { AndroidUsbDacGateway(usbDirectDacManager = get(), scope = get()) }
+        single {
+            val processor: ColorSchemeProcessor = get()
+            val themePrefs: ThemePreferencesRepository = get()
+            ArtworkColorSchemeProvider { artUrl ->
+                val style = themePrefs.albumArtPaletteStyleFlow.first()
+                val accuracy = AlbumArtColorAccuracy.clamp(themePrefs.albumArtColorAccuracyFlow.first())
+                processor.getOrGenerateColorScheme(
+                    albumArtUri = artUrl,
+                    paletteStyle = style,
+                    colorAccuracyLevel = accuracy
                 )
-            }.stateIn(koin.get<CoroutineScope>(), SharingStarted.Eagerly, com.hitarashi.multibox.shared.presentation.viewmodel.M3uSyncStateSnapshot())
-
-        override suspend fun configure(treeUri: String) {
-            repo.configure(Uri.parse(treeUri))
-        }
-
-        override suspend fun syncNow() {
-            repo.syncNow()
-        }
-
-        override suspend fun disable() {
-            repo.disable()
+            }
         }
     }
-    gatewayHolder.mashupDeckFactoryDelegate = MashupDeckControllerFactory { DeckController(application) }
 
-    val playbackHolder = koin.get<AndroidPlaybackDelegateHolder>()
-    playbackHolder.audioDelegate = AndroidAudioPlayerEngineAdapter(
-        playbackStateHolder = koin.get(),
-        dualPlayerEngine = koin.get(),
-        musicRepository = koin.get()
-    )
-    val videoAdapter = AndroidVideoPlayerEngineAdapter(
-        context = appContext,
-        telegramGateway = koin.get<TelegramFileStreamGateway>()
-    )
-    playbackHolder.videoDelegate = videoAdapter
-    playbackHolder.videoPlatformDelegate = videoAdapter
-    playbackHolder.applyVideoOrientation = PhoneOrientationPolicy::applyVideoOrientation
-    playbackHolder.exitVideoOrientation = PhoneOrientationPolicy::exitVideoOrientation
-    playbackHolder.videoSurfaceRenderer = { modifier ->
-        AndroidExoVideoSurface(videoAdapter = videoAdapter, modifier = modifier)
+    val androidSupportModule = module {
+        single<Context> { appContext }
+        single { application }
+        single { application as MultiboxApplication }
+        single { Gson() }
+        single { WorkManager.getInstance(appContext) }
+        single {
+            SessionToken(
+                appContext,
+                ComponentName(appContext, MusicService::class.java)
+            )
+        }
+
+        // Networking & Coil
+        single<OkHttpClient> { createStandardOkHttpClient(appContext) }
+        single<OkHttpClient>(named("fast")) { createFastOkHttpClient() }
+        single<HttpClient>(named("clientsKtor")) { createClientsKtorHttpClient(get()) }
+        single { LocalArtworkCoilFetcher.Factory() }
+        single {
+            ImageLoader.Builder(appContext)
+                .okHttpClient(get<OkHttpClient>())
+                .dispatcher(Dispatchers.Default)
+                .allowHardware(true)
+                .memoryCache { MemoryCache.Builder(appContext).maxSizeBytes(40 * 1024 * 1024).build() }
+                .diskCache { DiskCache.Builder().directory(appContext.cacheDir.resolve("image_cache")).maxSizeBytes(100L * 1024 * 1024).build() }
+                .respectCacheHeaders(false)
+                .build()
+        }
+
+        // Android DSP
+        single { PlayerLogBuffer() }
+        single { DspLogger { message -> get<PlayerLogBuffer>().logDac(message) } }
+        single { UsbDirectDacManager(context = get(), preferences = get(), scope = get(), logBuffer = get()) }
+        single { ExternalAudioEffectSession(context = get()) }
+
+        // Artist Images & Track Metadata
+        single { LocalLibraryChangeTracker() }
+        single {
+            ArtistImageRepository(
+                musicDao = get(),
+                userPreferencesRepository = get(),
+                context = appContext
+            )
+        }
+        single { SongMetadataEditor(appContext, get(), get()) }
+        single { ReplayGainManager() }
+        single { TrackBpmRepository() }
+        single { MediaControllerFactory() }
+        single { MediaMapper(appContext) }
+        single { ImageCacheManager(appContext) }
+        single { TelegramStreamCacheManager(appContext, get(), get()) }
+
+        // Playback Engine & State Holders
+        single { DualPlayerEngine(appContext, get(), get(), get(), get()) }
+        single { TransitionController(get(), get(), get(), get()) }
+        single { SleepTimerSession() }
+        single { PlaybackStateHolder(get(), get(), get(), appContext) }
+        single { AudioOutputStateHolder(appContext, get()) }
+        single { ColorSchemeProcessor(appContext, get()) }
+        single { ThemeStateHolder(get(), get()) }
+        single { ConnectivityStateHolder(appContext) }
+        single { SleepTimerStateHolder(appContext, get()) }
+        single { ExternalMediaStateHolder(appContext) }
+
+        // Sync, M3U, Updates, Backup & Diagnostics
+        single { SyncManager(appContext, get(), get()) }
+        single { M3uManager(appContext, get()) }
+        single { M3uSyncRepository(appContext, get(), get(), get(), get(), get()) }
+        single { M3uSyncCoordinator(get(), get(), get(), get()) }
+        single { AppReleaseSource(get()) }
+        single { AppUpdateManager(appContext, get(), get(), get(), get()) }
+        single { UpdateCheckScheduler(get(), get(), get()) }
+        single<BackupFileValidator> { AndroidBackupFileValidator(appContext, get()) }
+        single {
+            BackupManager(
+                context = appContext,
+                backupWriter = get(),
+                backupReader = get(),
+                restorePlanner = get(),
+                restoreExecutor = get(),
+                validationPipeline = get(),
+                backupHistoryRepository = get(),
+                handlers = get(named("backupHandlers"))
+            )
+        }
+        single { AppDataBackupManager(appContext, get(), get(), get(), get(), get(), get(), get()) }
+        single { DebugPerformanceReportCollector(appContext, get(), get(), get(), get()) }
+        single { AdvancedPerformanceDiagnosticsController(get()) }
+        single {
+            FolderArtworkSettingsCoordinator(
+                context = appContext,
+                preferences = get(),
+                imageCacheManager = get(),
+                artistImageRepository = get(),
+                syncManager = get(),
+                colorSchemeProcessorProvider = { get() }
+            )
+        }
+        single { AppShortcutManager(appContext, get()) }
+        single { MainIntentRouter() }
+        single<PlatformLocaleBridge> {
+            object : PlatformLocaleBridge {
+                override fun currentLanguageTag(): String = AppLocaleManager.currentLanguageTag(appContext)
+                override fun applyLanguage(languageTag: String) {
+                    AppLocaleManager.applyLanguage(appContext, languageTag)
+                }
+            }
+        }
+
+        single {
+            AndroidPlaybackSessionCoordinator(
+                context = appContext,
+                musicRepository = get(),
+                userPreferencesRepository = get(),
+                syncManager = get(),
+                dualPlayerEngine = get(),
+                playbackStateHolder = get(),
+                connectivityStateHolder = get(),
+                sleepTimerStateHolder = get(),
+                libraryStateHolder = get(),
+                externalMediaStateHolder = get(),
+                themeStateHolder = get(),
+                usbDirectDacManager = get(),
+                audioPlayerEngine = get(),
+                sessionToken = get(),
+                mediaControllerFactory = get(),
+                dispatchers = get(),
+                mediaMapper = get()
+            )
+        }
     }
+
+    return sharedFoundationModules(
+        databaseModule = databaseModule,
+        preferencesModule = preferencesModule,
+        clientsCredentialsModule = clientsCredentialsModule,
+        lyricsPlatformModule = lyricsPlatformModule,
+        musicPlatformModule = musicPlatformModule,
+        syncPlatformModule = syncPlatformModule,
+        playbackModule = playbackModule,
+        gatewaysModule = gatewaysModule,
+        extraModules = listOf(androidSupportModule)
+    )
 }
 
 private fun createStandardOkHttpClient(context: Context): OkHttpClient {
@@ -634,15 +632,6 @@ private fun createHttpLoggingInterceptor(): HttpLoggingInterceptor = HttpLogging
     redactHeader("X-Emby-Token")
     redactHeader("X-Emby-Authorization")
     redactHeader("X-MediaBrowser-Token")
-}
-
-private fun hasUnmeteredInternet(context: Context): Boolean {
-    val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
-        as? ConnectivityManager ?: return false
-    val network = connectivityManager.activeNetwork ?: return false
-    val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 }
 
 private class AndroidAudioPlayerEngineAdapter(

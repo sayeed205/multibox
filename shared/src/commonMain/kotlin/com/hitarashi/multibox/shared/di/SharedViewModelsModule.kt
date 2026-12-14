@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.shared.di
 
-import com.hitarashi.multibox.presentation.viewmodel.ArtworkColorSchemeProvider
 import com.hitarashi.multibox.shared.presentation.viewmodel.AccountOverviewViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.AccountsViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.AlbumDetailViewModel
@@ -60,8 +59,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val sharedViewModelsModule: Module = module {
-    single { ArtworkColorSchemeProvider { null } }
-
     viewModel {
         AccountOverviewViewModel(
             telegramAuthGateway = get(),
@@ -471,7 +468,8 @@ val sharedViewModelsModule: Module = module {
             equalizerManager = get(),
             telegramDownloadManager = get(),
             appleCatalogRepository = get(),
-            colorSchemeProvider = get()
+            colorSchemeProvider = get(),
+            usbDacGateway = get()
         )
     }
 

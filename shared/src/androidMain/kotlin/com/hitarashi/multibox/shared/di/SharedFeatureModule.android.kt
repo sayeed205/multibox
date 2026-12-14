@@ -70,31 +70,4 @@ internal actual fun platformBackupModule(): Module = module {
             json = get()
         )
     }
-    single<BackupFileValidator> {
-        val context: Context = get()
-        val formatDetector: BackupFormatDetector = get()
-        val fileValidator = FileBackupFileValidator(formatDetector)
-        BackupFileValidator { uriString ->
-            if (uriString.startsWith("content://")) {
-                val stream = context.contentResolver.openInputStream(Uri.parse(uriString))
-                if (stream == null) {
-                    BackupValidationResult.Invalid(
-                        listOf(ValidationError(code = "UNREADABLE_FILE", message = "Cannot open backup file."))
-                    )
-                } else {
-                    val format = stream.use { formatDetector.detect(formatDetector.readHeader(it)) }
-                    if (format == BackupFormatDetector.Format.UNKNOWN) {
-                        BackupValidationResult.Invalid(
-                            listOf(ValidationError(code = "UNKNOWN_FORMAT", message = "Unrecognized backup file format."))
-                        )
-                    } else {
-                        BackupValidationResult.Valid
-                    }
-                }
-            } else {
-                val path = uriString.removePrefix("file://")
-                fileValidator.validate(path)
-            }
-        }
-    }
 }

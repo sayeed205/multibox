@@ -68,6 +68,7 @@ import com.hitarashi.multibox.data.backup.restore.RestorePlanner
 import com.hitarashi.multibox.data.backup.validation.ValidationPipeline
 import com.hitarashi.multibox.data.database.MultiboxDatabase
 import com.hitarashi.multibox.data.database.createInMemoryMultiboxDatabase
+import com.hitarashi.multibox.data.preferences.MixPreferences
 import com.hitarashi.multibox.data.listenbrainz.ListenBrainzRepository
 import com.hitarashi.multibox.data.listenbrainz.ScrobbleManager
 import com.hitarashi.multibox.data.musicbrainz.MusicBrainzRepository
@@ -87,6 +88,7 @@ import com.hitarashi.multibox.data.video.PersonCreditsRepository
 import com.hitarashi.multibox.data.video.TraktAuthCoordinator
 import com.hitarashi.multibox.data.video.VideoCatalogRepository
 import com.hitarashi.multibox.data.video.VideoDownloadManager
+import com.hitarashi.multibox.shared.di.SharedNetworkStatus
 import com.hitarashi.multibox.shared.di.SharedPlatformPaths
 import com.hitarashi.multibox.shared.di.sharedFoundationModules
 import java.io.File
@@ -110,24 +112,41 @@ class SharedPhase5KoinTest {
         val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
         val prefsFile = File(tempRoot, "test_prefs.preferences_pb")
 
-        val testOverrides = module {
+        val testDbModule = module {
             single<MultiboxDatabase> { createInMemoryMultiboxDatabase() }
+        }
+        val testPrefsModule = module {
             single<DataStore<Preferences>> {
                 PreferenceDataStoreFactory.createWithPath(
                     produceFile = { prefsFile.absolutePath.toPath() }
                 )
             }
             single {
+                MixPreferences(
+                    dataStore = PreferenceDataStoreFactory.createWithPath(
+                        produceFile = { File(tempRoot, "smart_mix.preferences_pb").absolutePath.toPath() }
+                    )
+                )
+            }
+        }
+        val testFeatureModule = module {
+            single {
                 SharedPlatformPaths(
                     filesDirPath = filesDir.absolutePath,
                     cacheDirPath = cacheDir.absolutePath
                 )
             }
+            single { SharedNetworkStatus { true } }
         }
 
         val app = koinApplication {
-            allowOverride(true)
-            modules(sharedFoundationModules() + testOverrides)
+            modules(
+                sharedFoundationModules(
+                    databaseModule = testDbModule,
+                    preferencesModule = testPrefsModule,
+                    featureModule = testFeatureModule
+                )
+            )
         }
         try {
             val koin = app.koin

@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
 
     private val playbackCoordinator: AndroidPlaybackSessionCoordinator by inject()
     private val mainViewModel: MainViewModel by inject()
+    private val searchStateHolder: com.hitarashi.multibox.shared.presentation.viewmodel.SearchStateHolder by inject()
     private var isUIVisiblyReady = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     private val userPreferencesRepository: UserPreferencesRepository by inject()
@@ -448,7 +449,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
                                 )
                                 is com.hitarashi.multibox.core.model.applemusic.AppleMusicLinkTarget.Search -> {
                                     if (target.query.isNotBlank()) {
-                                        playbackCoordinator.performSearch(target.query)
+                                        searchStateHolder.performSearch(target.query)
                                     }
                                     MultiboxNavKey.Search
                                 }

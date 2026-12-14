@@ -71,7 +71,7 @@ class AppModuleHttpHeadersTest {
             request = request
         )
         assertThat(forwardedDefault.header("User-Agent"))
-            .isEqualTo("Multibox/1.0 (Android; Music Player)")
+            .isEqualTo("Multibox/0.0.1 (Android; Music Player)")
         assertThat(forwardedDefault.header("Accept")).isNull()
 
         val forwardedFast = executeCapturingHeaders(
@@ -79,7 +79,17 @@ class AppModuleHttpHeadersTest {
             request = request
         )
         assertThat(forwardedFast.header("User-Agent"))
-            .isEqualTo("Multibox/1.0 (Android; Music Player)")
+            .isEqualTo("Multibox/0.0.1 (Android; Music Player)")
         assertThat(forwardedFast.header("Accept")).isEqualTo("application/json")
+    }
+
+    @Test
+    fun `androidKoinModules registers cleanly without override definitions`() {
+        val mockApp = io.mockk.mockk<android.app.Application>(relaxed = true)
+        io.mockk.every { mockApp.applicationContext } returns mockApp
+        val koinApp = org.koin.dsl.koinApplication {
+            modules(androidKoinModules(mockApp))
+        }
+        koinApp.close()
     }
 }

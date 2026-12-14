@@ -2,6 +2,7 @@ package com.hitarashi.multibox.shared.ui.components.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.keyframes
@@ -147,7 +148,8 @@ fun UnifiedPlayerSheetV2(
     collapsedStateHorizontalPaddingEnd: Dp = collapsedStateHorizontalPadding,
     hideMiniPlayer: Boolean = false,
     isNavBarHidden: Boolean = false,
-    containerWidth: Dp = Dp.Unspecified
+    containerWidth: Dp = Dp.Unspecified,
+    playerContentExpansionFraction: Animatable<Float, AnimationVector1D> = remember { Animatable(0f) }
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -269,7 +271,6 @@ fun UnifiedPlayerSheetV2(
         derivedStateOf { infrequentPlayerState.currentSong != null }
     }
 
-    val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
     val sheetAnimationSpec = remember {

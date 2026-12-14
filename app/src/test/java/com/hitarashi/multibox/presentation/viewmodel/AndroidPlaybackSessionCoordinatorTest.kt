@@ -47,12 +47,9 @@ class AndroidPlaybackSessionCoordinatorTest {
     private val userPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true)
     private val syncManager: SyncManager = mockk(relaxed = true)
     private val dualPlayerEngine: DualPlayerEngine = mockk(relaxed = true)
-    private val listeningStatsTracker: ListeningStatsTracker = mockk(relaxed = true)
-    private val dailyMixStateHolder: DailyMixStateHolder = mockk(relaxed = true)
     private val playbackStateHolder: PlaybackStateHolder = mockk(relaxed = true)
     private val connectivityStateHolder: ConnectivityStateHolder = mockk(relaxed = true)
     private val sleepTimerStateHolder: SleepTimerStateHolder = mockk(relaxed = true)
-    private val searchStateHolder: SearchStateHolder = mockk(relaxed = true)
     private val libraryStateHolder: LibraryStateHolder = mockk(relaxed = true)
     private val externalMediaStateHolder: ExternalMediaStateHolder = mockk(relaxed = true)
     private val themeStateHolder: ThemeStateHolder = mockk(relaxed = true)
@@ -92,12 +89,9 @@ class AndroidPlaybackSessionCoordinatorTest {
             userPreferencesRepository = userPreferencesRepository,
             syncManager = syncManager,
             dualPlayerEngine = dualPlayerEngine,
-            listeningStatsTracker = listeningStatsTracker,
-            dailyMixStateHolder = dailyMixStateHolder,
             playbackStateHolder = playbackStateHolder,
             connectivityStateHolder = connectivityStateHolder,
             sleepTimerStateHolder = sleepTimerStateHolder,
-            searchStateHolder = searchStateHolder,
             libraryStateHolder = libraryStateHolder,
             externalMediaStateHolder = externalMediaStateHolder,
             themeStateHolder = themeStateHolder,
@@ -138,14 +132,12 @@ class AndroidPlaybackSessionCoordinatorTest {
     }
 
     @Test
-    fun `transport and search helpers delegate cleanly`() {
+    fun `transport helpers delegate cleanly`() {
         coordinator.playPause()
         coordinator.seekTo(12_345L)
-        coordinator.performSearch("sam smith")
 
         verify { audioPlayerEngine.playPause() }
         verify { audioPlayerEngine.seekTo(12_345L) }
-        verify { searchStateHolder.performSearch("sam smith") }
     }
 
     private fun testSong(id: String) = Song(

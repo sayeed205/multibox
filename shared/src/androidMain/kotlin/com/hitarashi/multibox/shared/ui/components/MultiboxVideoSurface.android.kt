@@ -6,10 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.hitarashi.multibox.shared.di.AndroidPlaybackDelegateHolder
+import com.hitarashi.multibox.shared.di.VideoSurfaceRenderer
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
-import org.koin.compose.koinInject
+import org.koin.compose.getKoin
 
 @Composable
 actual fun MultiboxVideoSurface(
@@ -19,14 +19,13 @@ actual fun MultiboxVideoSurface(
     isPlaying: Boolean,
     playbackSpeed: Float
 ) {
-    val playbackHolder: AndroidPlaybackDelegateHolder = koinInject()
-    val renderer = playbackHolder.videoSurfaceRenderer
+    val renderer: VideoSurfaceRenderer? = getKoin().getOrNull()
     Box(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
         if (renderer != null) {
-            renderer(Modifier.matchParentSize())
+            renderer.Content(Modifier.matchParentSize())
         } else {
             MultiboxArtwork(
                 model = artworkUrl,

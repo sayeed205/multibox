@@ -24,11 +24,9 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.playlist.M3uSyncCoordinator
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
 import com.hitarashi.multibox.di.MultiboxKoinWorkerFactory
-import com.hitarashi.multibox.di.androidAppKoinModule
-import com.hitarashi.multibox.di.wireAndroidKoinGateways
+import com.hitarashi.multibox.di.androidKoinModules
 import com.hitarashi.multibox.presentation.viewmodel.LibraryStateHolder
 import com.hitarashi.multibox.presentation.viewmodel.ThemeStateHolder
-import com.hitarashi.multibox.shared.di.sharedFoundationModules
 import com.hitarashi.multibox.utils.AlbumArtCacheManager
 import com.hitarashi.multibox.utils.FolderArtworkSettingsCoordinator
 import com.hitarashi.multibox.utils.AppLocaleManager
@@ -94,13 +92,11 @@ class MultiboxApplication : Application(), ImageLoaderFactory, SingletonImageLoa
     override fun onCreate() {
         super.onCreate()
 
-        val koinApp = GlobalContext.getOrNull()?.let { existing ->
-            existing
-        } ?: startKoin {
-            allowOverride(true)
-            modules(sharedFoundationModules() + androidAppKoinModule(this@MultiboxApplication))
-        }.koin
-        wireAndroidKoinGateways(koinApp, this@MultiboxApplication)
+        if (GlobalContext.getOrNull() == null) {
+            startKoin {
+                modules(androidKoinModules(this@MultiboxApplication))
+            }
+        }
 
         if (BuildConfig.BUILD_TYPE != "benchmark") {
             CrashHandler.install(this)

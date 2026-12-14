@@ -44,8 +44,10 @@ class SharedPhase4KoinTest {
     fun dspPreferencesAndTelegramModulesResolveAndPersistThroughKoin() = runTest {
         val tempDir = Files.createTempDirectory("shared-phase4-koin").toFile()
         try {
-            val overrides = module {
+            val testDbModule = module {
                 single<MultiboxDatabase> { createInMemoryMultiboxDatabase() }
+            }
+            val testPrefsModule = module {
                 single<DataStore<Preferences>> {
                     createPreferencesDataStore { File(tempDir, "settings.preferences_pb").absolutePath }
                 }
@@ -56,6 +58,8 @@ class SharedPhase4KoinTest {
                         }
                     )
                 }
+            }
+            val testTelegramModule = module {
                 single {
                     TelegramPlatformConfig(
                         preferencesFilePath = File(tempDir, "tg.preferences_pb").absolutePath,
@@ -67,8 +71,13 @@ class SharedPhase4KoinTest {
                 }
             }
             val app = koinApplication {
-                allowOverride(true)
-                modules(sharedFoundationModules() + overrides)
+                modules(
+                    sharedFoundationModules(
+                        databaseModule = testDbModule,
+                        preferencesModule = testPrefsModule,
+                        telegramModule = testTelegramModule
+                    )
+                )
             }
             val koin = app.koin
 

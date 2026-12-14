@@ -181,24 +181,107 @@ fun interface SharedNetworkStatus {
     fun isUnmetered(): Boolean
 }
 
-fun sharedFoundationModules(): List<Module> = listOf(
+interface BackfillWorkerScheduler {
+    fun schedule(forceRestart: Boolean)
+    fun cancel() {}
+}
+
+fun interface AudioBpmReader {
+    fun readBpm(path: String): Float?
+}
+
+fun defaultSharedNetworkModule(): Module = module {
+    single { HttpClient(CIO) }
+}
+
+fun defaultClientsCredentialsModule(): Module = module {
+    single { MusicBrainzUserAgentProvider { "Multibox/0.0.1 (https://github.com/sayeed205/multibox)" } }
+    single { AppleMusicStorefrontProvider { "us" } }
+    single { TraktClientIdProvider { "" } }
+    single { SimklClientIdProvider { "" } }
+    single { MdblistClientIdProvider { "" } }
+    single { AniListClientIdProvider { "" } }
+    single { MalClientIdProvider { "" } }
+    single { ShikimoriOAuthCredentialsProvider { ProviderOAuthCredentials("", "") } }
+    single { BangumiOAuthCredentialsProvider { ProviderOAuthCredentials("", "") } }
+    single { ComicVineApiKeyProvider { "" } }
+    single { MetronCredentialsProvider { MetronCredentials("", "") } }
+}
+
+fun defaultSharedLyricsPlatformModule(): Module = module {
+    single<LrcLibApiService> { KtorLrcLibApiService(httpClient = get()) }
+    single<LyricsRepository> {
+        LyricsRepositoryImpl(
+            lyricsStorageRootDir = "${get<SharedPlatformPaths>().cacheDirPath}/lyrics",
+            lrcLibApiService = get(),
+            lyricsDao = get(),
+            appleCatalogDao = get(),
+            httpClient = get(),
+            userPreferencesRepository = get(),
+            customRemoteProviders = get(),
+            customRaceEngine = get()
+        )
+    }
+}
+
+fun defaultSharedMusicPlatformModule(): Module = module {
+    single<ListenBrainzCredentialStore> {
+        OkioListenBrainzCredentialStore(
+            filePath = "${get<SharedPlatformPaths>().filesDirPath}/listenbrainz_credentials.json"
+        )
+    }
+    single<ScrobbleFlushScheduler> { NoOpScrobbleFlushScheduler() }
+}
+
+fun defaultSharedSyncPlatformModule(): Module = module {
+    single { ConceptTableLoader { ConceptTable.EMPTY } }
+    single { ArtistGenreLoader { ArtistGenreTable.EMPTY } }
+}
+
+fun sharedFoundationModules(
+    databaseModule: Module = platformDatabaseModule(),
+    preferencesModule: Module = platformPreferencesModule(),
+    telegramModule: Module = platformTelegramModule(),
+    featureModule: Module = platformFeatureModule(),
+    backupModule: Module = platformBackupModule(),
+    playbackModule: Module = platformPlaybackModule(),
+    gatewaysModule: Module = platformGatewaysModule(),
+    networkModule: Module = defaultSharedNetworkModule(),
+    clientsCredentialsModule: Module = defaultClientsCredentialsModule(),
+    lyricsPlatformModule: Module = defaultSharedLyricsPlatformModule(),
+    musicPlatformModule: Module = defaultSharedMusicPlatformModule(),
+    syncPlatformModule: Module = defaultSharedSyncPlatformModule(),
+    extraModules: List<Module> = emptyList()
+): List<Module> = listOf(
+    featureModule,
     sharedCoreModule,
+    networkModule,
+    databaseModule,
     sharedDatabaseModule,
+    preferencesModule,
     sharedPreferencesModule,
     sharedDspModule,
     sharedLyricsModule,
+    lyricsPlatformModule,
+    clientsCredentialsModule,
     sharedClientsModule,
+    telegramModule,
     sharedTelegramModule,
     sharedVideoModule,
     sharedReadingModule,
+    musicPlatformModule,
     sharedMusicModule,
     sharedAppleMusicModule,
+    syncPlatformModule,
     sharedSyncModule,
+    backupModule,
     sharedBackupModule,
+    playbackModule,
     sharedPlaybackModule,
+    gatewaysModule,
     sharedGatewaysModule,
     sharedViewModelsModule
-)
+) + extraModules
 
 internal expect fun platformDatabaseModule(): Module
 
@@ -215,12 +298,10 @@ internal expect fun platformPlaybackModule(): Module
 internal expect fun platformGatewaysModule(): Module
 
 val sharedGatewaysModule: Module = module {
-    includes(platformGatewaysModule())
     single<DispatcherProvider> { DefaultDispatcherProvider() }
 }
 
 val sharedDatabaseModule: Module = module {
-    includes(platformDatabaseModule())
     single { get<MultiboxDatabase>().albumArtThemeDao() }
     single { get<MultiboxDatabase>().searchHistoryDao() }
     single { get<MultiboxDatabase>().musicDao() }
@@ -238,7 +319,6 @@ val sharedDatabaseModule: Module = module {
 }
 
 val sharedCoreModule: Module = module {
-    includes(platformFeatureModule())
     single { Logger.withTag("MultiboxShared") }
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single {
@@ -246,13 +326,12 @@ val sharedCoreModule: Module = module {
             ignoreUnknownKeys = true
             isLenient = true
             encodeDefaults = true
+            coerceInputValues = true
         }
     }
-    single { HttpClient(CIO) }
 }
 
 val sharedPreferencesModule: Module = module {
-    includes(platformPreferencesModule())
     single { UserPreferencesRepository(dataStore = get(), json = get()) }
     single { ThemePreferencesRepository(dataStore = get()) }
     single {
@@ -316,18 +395,6 @@ val sharedLyricsModule: Module = module {
 }
 
 val sharedClientsModule: Module = module {
-    single { MusicBrainzUserAgentProvider { "Multibox/1.0 (https://github.com/sayeed205/multibox)" } }
-    single { AppleMusicStorefrontProvider { "us" } }
-    single { TraktClientIdProvider { "" } }
-    single { SimklClientIdProvider { "" } }
-    single { MdblistClientIdProvider { "" } }
-    single { AniListClientIdProvider { "" } }
-    single { MalClientIdProvider { "" } }
-    single { ShikimoriOAuthCredentialsProvider { ProviderOAuthCredentials("", "") } }
-    single { BangumiOAuthCredentialsProvider { ProviderOAuthCredentials("", "") } }
-    single { ComicVineApiKeyProvider { "" } }
-    single { MetronCredentialsProvider { MetronCredentials("", "") } }
-
     single { RadarrMetadataAdapter(httpClient = get(), json = get()) }
     single { SonarrSkyHookMetadataAdapter(httpClient = get(), json = get()) }
     single { TraktMetadataAdapter(httpClient = get(), clientIdProvider = get(), json = get()) }
@@ -411,7 +478,6 @@ val sharedClientsModule: Module = module {
 }
 
 val sharedTelegramModule: Module = module {
-    includes(platformTelegramModule())
     single { TelegramBotBindingStore(dataStore = get()) }
     single { TdlibAuthGateway(platformConfig = get(), appScope = get()) }
     single<TelegramAuthGateway> { get<TdlibAuthGateway>() }
@@ -504,19 +570,6 @@ val sharedReadingModule: Module = module {
 }
 
 val sharedMusicModule: Module = module {
-    single<LrcLibApiService> { KtorLrcLibApiService(httpClient = get()) }
-    single<LyricsRepository> {
-        LyricsRepositoryImpl(
-            lyricsStorageRootDir = "${get<SharedPlatformPaths>().cacheDirPath}/lyrics",
-            lrcLibApiService = get(),
-            lyricsDao = get(),
-            appleCatalogDao = get(),
-            httpClient = get(),
-            userPreferencesRepository = get(),
-            customRemoteProviders = get(),
-            customRaceEngine = get()
-        )
-    }
     single { MusicBrainzRepository(client = get(), musicDao = get()) }
     single<TransitionRepository> {
         TransitionRepositoryImpl(
@@ -530,12 +583,6 @@ val sharedMusicModule: Module = module {
             weekLabelFormatter = { week -> "Week $week" }
         )
     }
-    single<ListenBrainzCredentialStore> {
-        OkioListenBrainzCredentialStore(
-            filePath = "${get<SharedPlatformPaths>().filesDirPath}/listenbrainz_credentials.json"
-        )
-    }
-    single<ScrobbleFlushScheduler> { NoOpScrobbleFlushScheduler() }
     single {
         ListenBrainzRepository(
             client = get(),
@@ -617,8 +664,6 @@ val sharedSyncModule: Module = module {
             legacyScoresFilePath = "${get<SharedPlatformPaths>().filesDirPath}/song_scores.json"
         )
     }
-    single { ConceptTableLoader { ConceptTable.EMPTY } }
-    single { ArtistGenreLoader { ArtistGenreTable.EMPTY } }
     single { MusicCatalogSyncAdapter(appleCatalogRepository = get()) }
     single { VideoCatalogSyncAdapter(videoCatalogRepository = get()) }
     single { ReadingsCatalogSyncAdapter(readingsRepository = get()) }
@@ -630,6 +675,7 @@ val sharedSyncModule: Module = module {
         )
     }
     single {
+        val workerScheduler = getOrNull<BackfillWorkerScheduler>()
         TelegramCatalogBackfillCoordinator(
             bindingStore = get(),
             syncDao = get(),
@@ -637,6 +683,8 @@ val sharedSyncModule: Module = module {
             videoCatalogRepository = get(),
             readingsRepository = get(),
             appleCatalogRepository = get(),
+            scheduleWorker = workerScheduler?.let { scheduler -> { forceRestart -> scheduler.schedule(forceRestart) } } ?: {},
+            cancelWorker = workerScheduler?.let { scheduler -> { scheduler.cancel() } } ?: {},
             coordinatorScope = get()
         )
     }
@@ -660,19 +708,20 @@ val sharedSyncModule: Module = module {
         )
     }
     single {
+        val bpmReader = getOrNull<AudioBpmReader>()
         NlpPlaylistGenerator(
             musicRepository = get(),
             dailyMixManager = get(),
             playlistPreferencesRepository = get(),
             mixPreferences = get(),
             conceptTableLoader = get(),
-            artistGenreLoader = get()
+            artistGenreLoader = get(),
+            readAudioBpm = bpmReader?.let { reader -> { path -> reader.readBpm(path) } } ?: { null }
         )
     }
 }
 
 val sharedBackupModule: Module = module {
-    includes(platformBackupModule())
     single { BackupFormatDetector() }
     single { LegacyPayloadAdapter(json = get()) }
     single { BackupHistoryRepository(dataStore = get(), json = get()) }
@@ -748,6 +797,4 @@ val sharedBackupModule: Module = module {
     }
 }
 
-val sharedPlaybackModule: Module = module {
-    includes(platformPlaybackModule())
-}
+val sharedPlaybackModule: Module = module {}

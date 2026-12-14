@@ -17,12 +17,11 @@ class SharedDatabaseKoinTest {
 
     @Test
     fun sharedDatabaseModuleResolvesAllDaosOnJvm() = runTest {
-        val overrideDb = module {
+        val dbModule = module {
             single<MultiboxDatabase> { createInMemoryMultiboxDatabase() }
         }
         val app = koinApplication {
-            allowOverride(true)
-            modules(sharedFoundationModules() + overrideDb)
+            modules(sharedFoundationModules(databaseModule = dbModule))
         }
         val koin = app.koin
         val db = koin.get<MultiboxDatabase>()

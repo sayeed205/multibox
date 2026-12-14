@@ -7,6 +7,7 @@
 package com.hitarashi.multibox.shared
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -1158,9 +1159,10 @@ private fun MultiboxMainContainer(
                 }
             }
 
-            val isExpandedOrExpanding by remember(playerViewModel) {
+            val playerContentExpansionFraction = remember { Animatable(0f) }
+            val isExpandedOrExpanding by remember(playerContentExpansionFraction) {
                 derivedStateOf {
-                    playerViewModel.playerContentExpansionFraction.value > 0.01f
+                    playerContentExpansionFraction.value > 0.01f
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -1213,7 +1215,8 @@ private fun MultiboxMainContainer(
                     navigate(MultiboxNavKey.GenreDetail(genreId))
                 },
                 routeKey = currentKey,
-                isNavBarHidden = isNavBarEffectivelyHidden
+                isNavBarHidden = isNavBarEffectivelyHidden,
+                playerContentExpansionFraction = playerContentExpansionFraction
             )
 
             if (!useNavigationRail && shouldRenderNavigationBar) {
@@ -1272,7 +1275,7 @@ private fun MultiboxMainContainer(
                                 .onSizeChanged { componentHeightPx = it.height }
                                 .graphicsLayer {
                                     val expansionHide = if (showPlayerContentArea) {
-                                        playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                                        playerContentExpansionFraction.value.coerceIn(0f, 1f)
                                     } else {
                                         0f
                                     }
@@ -1284,7 +1287,7 @@ private fun MultiboxMainContainer(
                                 .height(navBarHeight)
                                 .padding(horizontal = horizontalPadding)
                                 .graphicsLayer {
-                                    val fraction = playerViewModel.playerContentExpansionFraction.value
+                                    val fraction = playerContentExpansionFraction.value
                                     val topDp = when {
                                         navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
                                         navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)

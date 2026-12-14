@@ -6,8 +6,11 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.repository.ArtistImageGateway
 import com.hitarashi.multibox.data.update.AppUpdateGateway
 import com.hitarashi.multibox.data.worker.LibrarySyncGateway
+import com.hitarashi.multibox.presentation.viewmodel.ArtworkColorSchemeProvider
 import com.hitarashi.multibox.presentation.viewmodel.AudioOutputGateway
 import com.hitarashi.multibox.presentation.viewmodel.NoopAudioOutputGateway
+import com.hitarashi.multibox.presentation.viewmodel.NoopUsbDacGateway
+import com.hitarashi.multibox.presentation.viewmodel.UsbDacGateway
 import com.hitarashi.multibox.shared.presentation.viewmodel.BackupTransferTextProvider
 import com.hitarashi.multibox.shared.presentation.viewmodel.DefaultBackupTransferTextProvider
 import com.hitarashi.multibox.shared.presentation.viewmodel.DefaultSmartMixTextProvider
@@ -56,6 +59,7 @@ internal actual fun platformGatewaysModule(): Module = module {
         )
     }
     single<ArtistImageGateway> { DesktopArtistImageGateway(musicDao = get()) }
+    single { ArtworkColorSchemeProvider { null } }
     single<AppUpdateGateway> { DesktopAppUpdateGateway(preferences = get()) }
     single<SystemVolumeGateway> {
         object : SystemVolumeGateway {
@@ -68,6 +72,7 @@ internal actual fun platformGatewaysModule(): Module = module {
     }
     single<SmartMixTextProvider> { DefaultSmartMixTextProvider }
     single<AudioOutputGateway> { NoopAudioOutputGateway }
+    single<UsbDacGateway> { NoopUsbDacGateway }
     single<BackupGateway> {
         KmpBackupGateway(
             cacheDirPath = get<SharedPlatformPaths>().cacheDirPath,

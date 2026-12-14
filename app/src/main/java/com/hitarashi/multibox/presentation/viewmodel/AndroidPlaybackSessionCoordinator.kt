@@ -61,12 +61,9 @@ class AndroidPlaybackSessionCoordinator(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val syncManager: SyncManager,
     private val dualPlayerEngine: DualPlayerEngine,
-    private val listeningStatsTracker: ListeningStatsTracker,
-    private val dailyMixStateHolder: DailyMixStateHolder,
     private val playbackStateHolder: PlaybackStateHolder,
     private val connectivityStateHolder: ConnectivityStateHolder,
     private val sleepTimerStateHolder: SleepTimerStateHolder,
-    private val searchStateHolder: SearchStateHolder,
     private val libraryStateHolder: LibraryStateHolder,
     private val externalMediaStateHolder: ExternalMediaStateHolder,
     val themeStateHolder: ThemeStateHolder,
@@ -101,9 +98,6 @@ class AndroidPlaybackSessionCoordinator(
 
     private var bufferingDebounceJob: Job? = null
     private var artworkThemeJob: Job? = null
-    private var initialDataLoaded = false
-    @Volatile
-    private var isSyncingNow = false
 
     private val mediaControllerListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
@@ -137,8 +131,6 @@ class AndroidPlaybackSessionCoordinator(
         mediaControllerFactory.create(context, sessionToken, mediaControllerListener)
 
     init {
-        listeningStatsTracker.initialize(scope)
-        dailyMixStateHolder.initialize(scope)
         playbackStateHolder.initialize(coroutineScope = scope)
         themeStateHolder.initialize(scope)
         connectivityStateHolder.initialize(scope)
@@ -148,8 +140,6 @@ class AndroidPlaybackSessionCoordinator(
             mediaControllerProvider = { mediaController },
             songTitleResolver = { songId -> libraryStateHolder.allSongsById.value[songId]?.title }
         )
-        searchStateHolder.initialize(scope)
-        libraryStateHolder.initialize(scope)
 
         scope.launch {
             val isPersistent = userPreferencesRepository.persistentShuffleEnabledFlow.first()
@@ -173,17 +163,6 @@ class AndroidPlaybackSessionCoordinator(
                 }
         }
 
-        scope.launch {
-            var wasSyncing = false
-            syncManager.isSyncing.collect { isSyncing ->
-                isSyncingNow = isSyncing
-                if (wasSyncing && !isSyncing) {
-                    loadInitialLibraryData()
-                }
-                wasSyncing = isSyncing
-            }
-        }
-
         attachMediaControllerFuture(mediaControllerFuture)
     }
 
@@ -191,10 +170,6 @@ class AndroidPlaybackSessionCoordinator(
         Trace.beginSection("AndroidSessionCoord.onMainActivityStart")
         try {
             ensureMediaControllerConnected()
-            if (!initialDataLoaded && !isSyncingNow && libraryStateHolder.allSongs.value.isEmpty()) {
-                loadInitialLibraryData()
-            }
-            dailyMixStateHolder.checkAndUpdateIfNeeded(musicRepository.getFavoriteSongIdsFlow())
         } finally {
             Trace.endSection()
         }
@@ -204,10 +179,6 @@ class AndroidPlaybackSessionCoordinator(
     fun nextSong() = audioPlayerEngine.next()
     fun previousSong() = audioPlayerEngine.previous()
     fun seekTo(positionMs: Long) = audioPlayerEngine.seekTo(positionMs)
-
-    fun performSearch(query: String) {
-        searchStateHolder.performSearch(query)
-    }
 
     fun showPlayer() {
         if (stablePlayerState.value.currentSong != null) {
@@ -290,14 +261,6 @@ class AndroidPlaybackSessionCoordinator(
             }
             Timber.tag("MultiboxBenchmark").w("Unable to prepare benchmark player from library")
         }
-    }
-
-    private fun loadInitialLibraryData() {
-        initialDataLoaded = true
-        libraryStateHolder.loadSongsFromRepository()
-        libraryStateHolder.loadAlbumsFromRepository()
-        libraryStateHolder.loadArtistsFromRepository()
-        libraryStateHolder.loadFoldersFromRepository()
     }
 
     private suspend fun awaitMediaControllerConnected(timeoutMs: Long = 5_000L) {

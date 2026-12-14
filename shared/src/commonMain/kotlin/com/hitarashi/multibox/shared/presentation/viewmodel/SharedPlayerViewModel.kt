@@ -1,7 +1,5 @@
 package com.hitarashi.multibox.shared.presentation.viewmodel
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
@@ -146,8 +144,6 @@ class SharedPlayerViewModel(
     val isPlayerSheetExpanded: StateFlow<Boolean> = _sheetState
         .map { it == PlayerSheetState.EXPANDED }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val playerContentExpansionFraction: Animatable<Float, AnimationVector1D> = Animatable(0f)
 
     private val _predictiveBackCollapseFraction = MutableStateFlow(0f)
     val predictiveBackCollapseFraction: StateFlow<Float> = _predictiveBackCollapseFraction.asStateFlow()
@@ -513,6 +509,7 @@ class SharedPlayerViewModel(
         observeSearchState()
         observeSyncState()
         observeLyricsUpdates()
+        dailyMixStateHolder.checkAndUpdateIfNeeded(musicRepository.getFavoriteSongIdsFlow())
     }
 
     private fun observeEngineState() {

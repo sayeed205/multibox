@@ -11,7 +11,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.hitarashi.multibox.shared.di.AndroidPlaybackDelegateHolder
+import com.hitarashi.multibox.shared.di.AndroidVideoPlatformDelegate
+import com.hitarashi.multibox.shared.di.VideoOrientationController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +20,8 @@ import org.koin.compose.koinInject
 
 private class AndroidVideoPlayerPlatformController(
     private val context: Context,
-    private val holder: AndroidPlaybackDelegateHolder
+    private val videoDelegate: AndroidVideoPlatformDelegate?,
+    private val orientationController: VideoOrientationController?
 ) : VideoPlayerPlatformController {
 
     private val activity: Activity? get() = context as? Activity
@@ -46,10 +48,10 @@ private class AndroidVideoPlayerPlatformController(
         get() = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
 
     override val chapters: StateFlow<List<VideoChapter>>
-        get() = holder.videoPlatformDelegate?.chapters ?: fallbackChapters.asStateFlow()
+        get() = videoDelegate?.chapters ?: fallbackChapters.asStateFlow()
 
     override val embeddedSubtitleTracks: StateFlow<List<PlayerSubtitleTrack>>
-        get() = holder.videoPlatformDelegate?.embeddedSubtitleTracks ?: fallbackTracks.asStateFlow()
+        get() = videoDelegate?.embeddedSubtitleTracks ?: fallbackTracks.asStateFlow()
 
     override fun setBrightness(fraction: Float) {
         val clamped = fraction.coerceIn(0.02f, 1f)
@@ -72,54 +74,55 @@ private class AndroidVideoPlayerPlatformController(
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
-        holder.applyVideoOrientation?.invoke(act, isLandscape)
+        orientationController?.applyVideoOrientation(act, isLandscape)
     }
 
     override fun updateOrientation(isLandscape: Boolean) {
         val act = activity ?: return
-        holder.applyVideoOrientation?.invoke(act, isLandscape)
+        orientationController?.applyVideoOrientation(act, isLandscape)
     }
 
     override fun exitPlayerMode() {
         val act = activity ?: return
-        holder.exitVideoOrientation?.invoke(act)
+        orientationController?.exitVideoOrientation(act)
         WindowCompat.getInsetsController(act.window, act.window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun applyResizeMode(mode: VideoResizeMode) {
-        holder.videoPlatformDelegate?.applyResizeMode(mode)
+        videoDelegate?.applyResizeMode(mode)
     }
 
     override fun applySubtitleScale(scale: Float, fractionalTextSize: Float) {
-        holder.videoPlatformDelegate?.applySubtitleScale(scale, fractionalTextSize)
+        videoDelegate?.applySubtitleScale(scale, fractionalTextSize)
     }
 
     override fun preparePreferredSubtitleLanguages(
         bundleHasSubtitle: Boolean,
         preferredLangs: List<String>
     ) {
-        holder.videoPlatformDelegate?.preparePreferredSubtitleLanguages(bundleHasSubtitle, preferredLangs)
+        videoDelegate?.preparePreferredSubtitleLanguages(bundleHasSubtitle, preferredLangs)
     }
 
     override fun selectEmbeddedSubtitleTrack(track: PlayerSubtitleTrack) {
-        holder.videoPlatformDelegate?.selectEmbeddedSubtitleTrack(track)
+        videoDelegate?.selectEmbeddedSubtitleTrack(track)
     }
 
     override fun setEmbeddedSubtitlesDisabled(disabled: Boolean) {
-        holder.videoPlatformDelegate?.setEmbeddedSubtitlesDisabled(disabled)
+        videoDelegate?.setEmbeddedSubtitlesDisabled(disabled)
     }
 
     override fun retryPlayback() {
-        holder.videoPlatformDelegate?.retryPlayback()
+        videoDelegate?.retryPlayback()
     }
 }
 
 @Composable
 actual fun rememberVideoPlayerPlatformController(): VideoPlayerPlatformController {
     val context = LocalContext.current
-    val holder: AndroidPlaybackDelegateHolder = koinInject()
-    return remember(context, holder) {
-        AndroidVideoPlayerPlatformController(context, holder)
+    val videoDelegate: AndroidVideoPlatformDelegate? = koinInject()
+    val orientationController: VideoOrientationController? = koinInject()
+    return remember(context, videoDelegate, orientationController) {
+        AndroidVideoPlayerPlatformController(context, videoDelegate, orientationController)
     }
 }
