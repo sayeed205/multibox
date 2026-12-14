@@ -1,5 +1,30 @@
 package com.hitarashi.multibox.data.telegram
 
+import com.hitarashi.multibox.core.model.telegram.TelegramChannelPurpose
+
+enum class TelegramBackfillScope {
+    ALL,
+    MUSIC,
+    VIDEO,
+    READINGS;
+
+    fun matchesPurposeLabel(label: String?): Boolean {
+        if (this == ALL) return true
+        val normalized = label?.trim().orEmpty()
+        if (normalized.isEmpty()) return false
+        val purpose = TelegramChannelPurpose.entries.firstOrNull {
+            it.displayLabel.equals(normalized, ignoreCase = true) ||
+                it.wireValue.equals(normalized, ignoreCase = true)
+        } ?: return false
+        return when (this) {
+            ALL -> true
+            MUSIC -> purpose.isMusicCatalog
+            VIDEO -> purpose.isVideoMediaCatalog
+            READINGS -> purpose == TelegramChannelPurpose.READINGS
+        }
+    }
+}
+
 data class TelegramPageScanOutcome(
     val scannedMessages: Int,
     val parsedItems: Int,
@@ -45,6 +70,16 @@ data class TelegramBackfillProgress(
 
     val isBannerVisible: Boolean
         get() = phase != TelegramBackfillPhase.IDLE && phase != TelegramBackfillPhase.CAUGHT_UP
+
+    fun isBannerVisibleFor(scope: TelegramBackfillScope): Boolean {
+        if (!isBannerVisible) return false
+        if (scope == TelegramBackfillScope.ALL) return true
+        if (!currentChannelPurpose.isNullOrBlank()) {
+            return scope.matchesPurposeLabel(currentChannelPurpose)
+        }
+        return channelDetails.any { !it.completed && scope.matchesPurposeLabel(it.purposeLabel) } ||
+            (channelDetails.isEmpty() && phase == TelegramBackfillPhase.ERROR)
+    }
 
     val statusHeadline: String
         get() = when (phase) {

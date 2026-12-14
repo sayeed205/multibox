@@ -64,7 +64,7 @@ fun BottomToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp)
+                .padding(6.dp)
                 .clip(
                     AbsoluteSmoothCornerShape(
                         cornerRadiusBL = rowCorners,
@@ -78,7 +78,7 @@ fun BottomToggleRow(
                     )
                 )
                 .background(Color.Transparent),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val commonModifier = Modifier.weight(1f)
@@ -123,7 +123,8 @@ fun BottomToggleRow(
                 inactiveContentColor = inactiveContentColor,
                 onClick = onFavoriteToggle,
                 symbol = MaterialSymbols.Favorite,
-                contentDesc = stringResource(Res.string.cd_favorite)
+                contentDesc = stringResource(Res.string.cd_favorite),
+                filled = isFavorite
             )
         }
     }

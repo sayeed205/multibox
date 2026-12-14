@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -114,6 +115,7 @@ import com.hitarashi.multibox.shared.ui.components.ArtistLineWithOfflineBadge
 import com.hitarashi.multibox.shared.ui.components.PlayingEqIcon
 import com.hitarashi.multibox.shared.ui.components.ProviderText
 import com.hitarashi.multibox.shared.ui.components.SmartImage
+import com.hitarashi.multibox.shared.ui.components.player.MorphingPlayPauseIcon
 import com.hitarashi.multibox.shared.ui.components.player.PlayerSeekBar
 import com.hitarashi.multibox.shared.ui.components.player.scoped.LyricsPredictiveBackHandler
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
@@ -130,8 +132,6 @@ import kotlinx.coroutines.withContext
 import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.cancel
 import multibox.shared.generated.resources.cd_cover_art
-import multibox.shared.generated.resources.cd_pause
-import multibox.shared.generated.resources.cd_play
 import multibox.shared.generated.resources.cd_show_controls
 import multibox.shared.generated.resources.lyrics
 import multibox.shared.generated.resources.lyrics_copied
@@ -180,6 +180,7 @@ fun LyricsSheet(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit,
+    isPreparingPlayback: Boolean = false,
     modifier: Modifier = Modifier,
     swipeThreshold: Dp = 100.dp,
     highlightZoneFraction: Float = 0.08f,
@@ -226,6 +227,8 @@ fun LyricsSheet(
     val isLoadingLyrics by remember(stablePlayerState) { derivedStateOf { stablePlayerState.isLoadingLyrics } }
     val lyrics by remember(stablePlayerState) { derivedStateOf { stablePlayerState.lyrics } }
     val isPlaying by remember(stablePlayerState) { derivedStateOf { stablePlayerState.isPlaying } }
+    val isBuffering by remember(stablePlayerState) { derivedStateOf { stablePlayerState.isBuffering } }
+    val isLoadingPlayback = !isPlaying && (isBuffering || isPreparingPlayback)
     val currentSong by remember(stablePlayerState) { derivedStateOf { stablePlayerState.currentSong } }
 
     val hasTranslatedLyrics = remember(lyrics) {
@@ -858,7 +861,7 @@ fun LyricsSheet(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val playPauseCornerRadius by animateDpAsState(
-                                targetValue = if (isPlaying) 18.dp else 50.dp,
+                                targetValue = if (isPlaying && !isLoadingPlayback) 18.dp else 50.dp,
                                 animationSpec = spring(stiffness = Spring.StiffnessLow),
                                 label = "playPauseShape"
                             )
@@ -868,29 +871,27 @@ fun LyricsSheet(
                                     .size(78.dp)
                                     .clip(RoundedCornerShape(playPauseCornerRadius))
                                     .background(playPauseColor)
-                                    .clickable {
+                                    .clickable(enabled = !isLoadingPlayback) {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onPlayPause()
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 AnimatedContent(
-                                    targetState = isPlaying,
+                                    targetState = isLoadingPlayback,
                                     label = "playPauseIconAnimation"
-                                ) { playing ->
-                                    if (playing) {
-                                        SymbolIcon(
-                                            symbol = MaterialSymbols.Pause,
-                                            contentDescription = stringResource(Res.string.cd_pause),
-                                            tint = onPlayPauseColor,
+                                ) { loading ->
+                                    if (loading) {
+                                        CircularWavyProgressIndicator(
+                                            color = onPlayPauseColor,
+                                            trackColor = onPlayPauseColor.copy(alpha = 0.24f),
                                             modifier = Modifier.size(32.dp)
                                         )
                                     } else {
-                                        SymbolIcon(
-                                            symbol = MaterialSymbols.PlayArrow,
-                                            contentDescription = stringResource(Res.string.cd_play),
+                                        MorphingPlayPauseIcon(
+                                            isPlaying = isPlaying,
                                             tint = onPlayPauseColor,
-                                            modifier = Modifier.size(32.dp)
+                                            size = 32.dp
                                         )
                                     }
                                 }

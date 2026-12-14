@@ -1,16 +1,23 @@
 package com.hitarashi.multibox.shared.ui.components.player
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +49,11 @@ import kotlin.math.roundToInt
 
 private enum class PlaybackButtonType { PREVIOUS, PLAY_PAUSE, NEXT }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnimatedPlaybackControls(
     isPlayingProvider: () -> Boolean,
+    isLoadingProvider: () -> Boolean = { false },
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -71,8 +80,10 @@ fun AnimatedPlaybackControls(
     nextEnabled: Boolean = true
 ) {
     val isPlaying = isPlayingProvider()
+    val isLoading = isLoadingProvider()
     var lastClicked by remember { mutableStateOf<PlaybackButtonType?>(null) }
     val latestIsPlayingProvider by rememberUpdatedState(newValue = isPlayingProvider)
+    val latestIsLoadingProvider by rememberUpdatedState(newValue = isLoadingProvider)
     val latestLastClicked by rememberUpdatedState(newValue = lastClicked)
     val isPlayPauseLocked =
         lastClicked == PlaybackButtonType.NEXT || lastClicked == PlaybackButtonType.PREVIOUS
@@ -88,7 +99,12 @@ fun AnimatedPlaybackControls(
         }
     }
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, isLoading) {
+        if (isLoading) {
+            pendingPlayPauseState = null
+            playPauseVisualState = false
+            return@LaunchedEffect
+        }
         if (isPlaying) {
             pendingPlayPauseState = true
             return@LaunchedEffect
@@ -99,7 +115,7 @@ fun AnimatedPlaybackControls(
         if (shouldDelay) {
             delay(releaseDelay)
         }
-        if (playPauseTapCount == tapsBeforeDelay && !latestIsPlayingProvider()) {
+        if (playPauseTapCount == tapsBeforeDelay && !latestIsPlayingProvider() && !latestIsLoadingProvider()) {
             pendingPlayPauseState = false
         }
     }
@@ -116,7 +132,9 @@ fun AnimatedPlaybackControls(
     LaunchedEffect(playPauseTapCount) {
         if (playPauseTapCount == 0) return@LaunchedEffect
         delay(PLAY_PAUSE_CONFIRM_TIMEOUT_MS)
-        playPauseVisualState = latestIsPlayingProvider()
+        if (!latestIsLoadingProvider()) {
+            playPauseVisualState = latestIsPlayingProvider()
+        }
     }
 
     fun weightFor(button: PlaybackButtonType): Float = when (lastClicked) {
@@ -166,7 +184,7 @@ fun AnimatedPlaybackControls(
             }
 
             val playCorner by animateDpAsState(
-                targetValue = if (!playPauseVisualState) playPauseCornerPlaying else playPauseCornerPaused,
+                targetValue = if (isLoading || !playPauseVisualState) playPauseCornerPlaying else playPauseCornerPaused,
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                 label = "playCorner"
             )
@@ -186,7 +204,7 @@ fun AnimatedPlaybackControls(
                         )
                     }
                     .background(colorPlayPause)
-                    .clickable {
+                    .clickable(enabled = !isLoading) {
                         lastClicked = PlaybackButtonType.PLAY_PAUSE
                         playPauseVisualState = !playPauseVisualState
                         pendingPlayPauseState = null
@@ -196,11 +214,27 @@ fun AnimatedPlaybackControls(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                MorphingPlayPauseIcon(
-                    isPlaying = playPauseVisualState,
-                    tint = tintPlayPauseIcon,
-                    size = playPauseIconSize
-                )
+                AnimatedContent(
+                    targetState = isLoading,
+                    transitionSpec = {
+                        fadeIn(tween(durationMillis = 160)) togetherWith fadeOut(tween(durationMillis = 120))
+                    },
+                    label = "playPauseLoadingSwitch"
+                ) { loading ->
+                    if (loading) {
+                        CircularWavyProgressIndicator(
+                            color = tintPlayPauseIcon,
+                            trackColor = tintPlayPauseIcon.copy(alpha = 0.24f),
+                            modifier = Modifier.size(playPauseIconSize)
+                        )
+                    } else {
+                        MorphingPlayPauseIcon(
+                            isPlaying = playPauseVisualState,
+                            tint = tintPlayPauseIcon,
+                            size = playPauseIconSize
+                        )
+                    }
+                }
             }
 
             Box(

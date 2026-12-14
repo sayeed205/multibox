@@ -9,8 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -52,7 +50,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -137,11 +134,9 @@ import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.audio_bookmarks_cd_add
 import multibox.shared.generated.resources.cd_playback_position
 import multibox.shared.generated.resources.player_audio_output_title
-import multibox.shared.generated.resources.presentation_batch_g_player_cd_cloud_stream
 import multibox.shared.generated.resources.presentation_batch_g_player_cd_collapse
 import multibox.shared.generated.resources.presentation_batch_g_player_cd_lyrics
 import multibox.shared.generated.resources.presentation_batch_g_player_cd_queue
-import multibox.shared.generated.resources.setcat_now_playing
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.math.abs
@@ -179,7 +174,9 @@ fun FullPlayerContent(
     playerViewModel: SharedPlayerViewModel,
     currentPositionProvider: () -> Long,
     isPlayingProvider: () -> Boolean,
+    isLoadingProvider: () -> Boolean = { false },
     playWhenReadyProvider: () -> Boolean,
+    isPreparingPlayback: Boolean = false,
     isFavoriteProvider: () -> Boolean,
     repeatModeProvider: () -> Int,
     isShuffleEnabledProvider: () -> Boolean,
@@ -563,6 +560,7 @@ fun FullPlayerContent(
             placeholderColor = placeholderColor,
             placeholderOnColor = placeholderOnColor,
             isPlayingProvider = isPlayingProvider,
+            isLoadingProvider = isLoadingProvider,
             onPrevious = onPreviousWithOptimisticCarousel,
             onPlayPause = onPlayPause,
             onNext = onNextWithOptimisticCarousel,
@@ -702,38 +700,7 @@ fun FullPlayerContent(
                         containerColor = Color.Transparent,
                         titleContentColor = LocalMaterialTheme.current.onPrimaryContainer,
                     ),
-                    title = {
-                        if (!isOutputConnecting) {
-                            AnimatedVisibility(visible = !isExternalOutputActive) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        modifier = Modifier.padding(start = 18.dp),
-                                        text = stringResource(Res.string.setcat_now_playing),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelLargeEmphasized,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-
-                                    if (currentSong != null && currentSong.isOfflineDownloaded) {
-                                        OfflineSongIcon(
-                                            isDownloaded = true,
-                                            size = 16.dp,
-                                            tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.85f),
-                                            modifier = Modifier.padding(start = 8.dp)
-                                        )
-                                    } else if (currentSong != null && (currentSong.contentUriString.startsWith("http") || currentSong.isTelegramTrack)) {
-                                        SymbolIcon(
-                                            symbol = MaterialSymbols.Cloud,
-                                            contentDescription = stringResource(Res.string.presentation_batch_g_player_cd_cloud_stream),
-                                            tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.6f),
-                                            modifier = Modifier.padding(start = 8.dp).size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    title = {},
                     navigationIcon = {
                         Box(
                             modifier = Modifier
@@ -1010,6 +977,7 @@ fun FullPlayerContent(
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
             onFavoriteToggle = onFavoriteToggle,
+            isPreparingPlayback = isPreparingPlayback,
             liveSpectrumFlow = playerViewModel.liveAudioSpectrumArrayFlow,
             isTranslatingLyrics = isTranslatingLyrics,
             onTranslateLyrics = playerViewModel::translateCurrentSongLyrics
@@ -1160,6 +1128,7 @@ private fun FullPlayerControlsSection(
     placeholderColor: Color,
     placeholderOnColor: Color,
     isPlayingProvider: () -> Boolean,
+    isLoadingProvider: () -> Boolean = { false },
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1205,6 +1174,7 @@ private fun FullPlayerControlsSection(
             AnimatedPlaybackControls(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 isPlayingProvider = isPlayingProvider,
+                isLoadingProvider = isLoadingProvider,
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
                 onNext = onNext,
@@ -1677,51 +1647,6 @@ private fun SongMetadataDisplaySection(
                     .align(Alignment.CenterVertically),
                 isPlayingProvider = isPlayingProvider
             )
-        }
-
-        val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-        val isBuffering = stablePlayerState.isBuffering
-
-        AnimatedVisibility(
-            visible = isBuffering,
-            enter = scaleIn(
-                initialScale = 0.85f,
-                animationSpec = tween(
-                    durationMillis = 400,
-                    delayMillis = 80,
-                    easing = FastOutSlowInEasing
-                )
-            ) + fadeIn(
-                animationSpec = tween(
-                    durationMillis = 300,
-                    delayMillis = 80
-                )
-            ),
-            exit = scaleOut(
-                targetScale = 0.85f,
-                animationSpec = tween(
-                    durationMillis = 300,
-                    easing = FastOutSlowInEasing
-                )
-            ) + fadeOut(
-                animationSpec = tween(durationMillis = 200)
-            )
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = chipColor,
-                modifier = Modifier.padding(end = 8.dp)
-            ) {
-                Box(
-                    modifier = Modifier.padding(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LoadingIndicator(
-                        modifier = Modifier.size(28.dp),
-                        color = chipContentColor
-                    )
-                }
-            }
         }
 
         if (showQueueButton) {

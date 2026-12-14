@@ -76,6 +76,7 @@ fun getNavigationBarHeight(): Dp {
 internal fun MiniPlayerContentInternal(
     song: Song,
     isPlaying: Boolean,
+    isBuffering: Boolean = false,
     isOutputConnecting: Boolean,
     isPreparingPlayback: Boolean,
     onPlayPause: () -> Unit,
@@ -85,7 +86,9 @@ internal fun MiniPlayerContentInternal(
     canScroll: Boolean = true
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val isLoadingPlayback = !isPlaying && (isBuffering || isPreparingPlayback)
     val controlsEnabled = !isOutputConnecting && !isPreparingPlayback
+    val playPauseEnabled = !isOutputConnecting && !isLoadingPlayback
 
     val previousInteraction = remember { MutableInteractionSource() }
     val playPauseInteraction = remember { MutableInteractionSource() }
@@ -115,8 +118,6 @@ internal fun MiniPlayerContentInternal(
                     modifier = Modifier.size(24.dp),
                     color = LocalMaterialTheme.current.onPrimaryContainer
                 )
-            } else if (isPreparingPlayback) {
-                CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -204,7 +205,7 @@ internal fun MiniPlayerContentInternal(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 val playPauseCorner by animateDpAsState(
-                    targetValue = if (isPlaying) 10.dp else 18.dp,
+                    targetValue = if (isPlaying && !isLoadingPlayback) 10.dp else 18.dp,
                     animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                     label = "MiniPlayerPlayPauseCorner"
                 )
@@ -216,18 +217,26 @@ internal fun MiniPlayerContentInternal(
                         .clickable(
                             interactionSource = playPauseInteraction,
                             indication = miniPlayerIndication,
-                            enabled = controlsEnabled
+                            enabled = playPauseEnabled
                         ) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onPlayPause()
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    MorphingPlayPauseIcon(
-                        isPlaying = isPlaying,
-                        tint = LocalMaterialTheme.current.onPrimary,
-                        size = 22.dp
-                    )
+                    if (isLoadingPlayback) {
+                        CircularWavyProgressIndicator(
+                            color = LocalMaterialTheme.current.onPrimary,
+                            trackColor = LocalMaterialTheme.current.onPrimary.copy(alpha = 0.24f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
+                            tint = LocalMaterialTheme.current.onPrimary,
+                            size = 22.dp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))

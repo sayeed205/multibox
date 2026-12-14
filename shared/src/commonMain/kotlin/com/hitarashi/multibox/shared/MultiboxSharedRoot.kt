@@ -112,6 +112,7 @@ import com.hitarashi.multibox.shared.ui.navigation.MultiboxDeepLinkBus
 import com.hitarashi.multibox.shared.ui.navigation.MultiboxNavKey
 import com.hitarashi.multibox.shared.ui.navigation.launchTabToNavKey
 import com.hitarashi.multibox.shared.ui.navigation.rootNavKey
+import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
 import com.hitarashi.multibox.presentation.recap.RecapScreen
 import com.hitarashi.multibox.shared.ui.screens.accounts.AccountsScreen
 import com.hitarashi.multibox.shared.ui.screens.music.AlbumDetailScreen
@@ -306,6 +307,15 @@ private fun MultiboxMainContainer(
     }
 
     val currentKey = backStack.lastOrNull()
+    val homeRootKey = activeExperience.rootNavKey()
+    PlatformBackHandler(
+        enabled = backStack.size == 1 &&
+            currentKey != null &&
+            currentKey != homeRootKey &&
+            currentKey != MultiboxNavKey.Setup
+    ) {
+        switchRoot(homeRootKey)
+    }
     val isPrimaryDestination = currentKey is MultiboxNavKey.Home ||
         currentKey is MultiboxNavKey.Search ||
         currentKey is MultiboxNavKey.Library ||

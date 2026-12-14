@@ -119,6 +119,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     MiniPlayerContentInternal(
                         song = currentSongNonNull,
                         isPlaying = infrequentPlayerState.isPlaying,
+                        isBuffering = infrequentPlayerState.isBuffering,
                         isOutputConnecting = isOutputConnecting,
                         isPreparingPlayback = isPreparingPlayback,
                         onPlayPause = { playerViewModel.playPause() },
@@ -173,12 +174,19 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .offset { fullPlayerOffset }
                 ) {
                     val latestInfrequentPlayerState = rememberUpdatedState(infrequentPlayerState)
+                    val latestIsPreparingPlayback = rememberUpdatedState(isPreparingPlayback)
                     val latestIsFavorite = rememberUpdatedState(isFavorite)
                     val expansionFractionProvider = remember(playerContentExpansionFraction) {
                         { playerContentExpansionFraction.value }
                     }
                     val isPlayingProvider = remember {
                         { latestInfrequentPlayerState.value.isPlaying }
+                    }
+                    val isLoadingProvider = remember {
+                        {
+                            !latestInfrequentPlayerState.value.isPlaying &&
+                                (latestInfrequentPlayerState.value.isBuffering || latestIsPreparingPlayback.value)
+                        }
                     }
                     val playWhenReadyProvider = remember {
                         { latestInfrequentPlayerState.value.playWhenReady }
@@ -228,7 +236,9 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         playerViewModel = playerViewModel,
                         currentPositionProvider = currentPositionProvider,
                         isPlayingProvider = isPlayingProvider,
+                        isLoadingProvider = isLoadingProvider,
                         playWhenReadyProvider = playWhenReadyProvider,
+                        isPreparingPlayback = isPreparingPlayback,
                         repeatModeProvider = repeatModeProvider,
                         isShuffleEnabledProvider = isShuffleEnabledProvider,
                         totalDurationProvider = totalDurationProvider,
@@ -290,6 +300,9 @@ internal fun UnifiedPlayerPrewarmLayer(
                 val latestInfrequentPlayerState = rememberUpdatedState(infrequentPlayerState)
                 val latestIsFavorite = rememberUpdatedState(isFavorite)
                 val isPlayingProvider = remember { { latestInfrequentPlayerState.value.isPlaying } }
+                val isLoadingProvider = remember {
+                    { !latestInfrequentPlayerState.value.isPlaying && latestInfrequentPlayerState.value.isBuffering }
+                }
                 val playWhenReadyProvider = remember { { latestInfrequentPlayerState.value.playWhenReady } }
                 val repeatModeProvider = remember { { latestInfrequentPlayerState.value.repeatMode } }
                 val isShuffleEnabledProvider = remember { { latestInfrequentPlayerState.value.isShuffleEnabled } }
@@ -320,6 +333,7 @@ internal fun UnifiedPlayerPrewarmLayer(
                     playerViewModel = playerViewModel,
                     currentPositionProvider = currentPositionProvider,
                     isPlayingProvider = isPlayingProvider,
+                    isLoadingProvider = isLoadingProvider,
                     playWhenReadyProvider = playWhenReadyProvider,
                     repeatModeProvider = repeatModeProvider,
                     isShuffleEnabledProvider = isShuffleEnabledProvider,

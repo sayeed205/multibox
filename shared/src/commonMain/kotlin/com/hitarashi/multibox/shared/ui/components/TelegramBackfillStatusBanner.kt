@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hitarashi.multibox.data.telegram.TelegramBackfillPhase
 import com.hitarashi.multibox.data.telegram.TelegramBackfillProgress
+import com.hitarashi.multibox.data.telegram.TelegramBackfillScope
 import com.hitarashi.multibox.shared.presentation.viewmodel.TelegramBackfillViewModel
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -41,12 +42,14 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun TelegramBackfillStatusBanner(
     modifier: Modifier = Modifier,
+    scope: TelegramBackfillScope = TelegramBackfillScope.ALL,
     viewModel: TelegramBackfillViewModel = koinViewModel()
 ) {
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     TelegramBackfillStatusBannerContent(
         progress = progress,
         onTogglePauseResume = viewModel::togglePauseResume,
+        scope = scope,
         modifier = modifier
     )
 }
@@ -56,10 +59,11 @@ fun TelegramBackfillStatusBanner(
 fun TelegramBackfillStatusBannerContent(
     progress: TelegramBackfillProgress,
     onTogglePauseResume: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scope: TelegramBackfillScope = TelegramBackfillScope.ALL
 ) {
     AnimatedVisibility(
-        visible = progress.isBannerVisible,
+        visible = progress.isBannerVisibleFor(scope),
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically()
     ) {

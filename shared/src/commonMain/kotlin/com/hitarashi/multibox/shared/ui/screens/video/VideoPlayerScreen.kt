@@ -749,6 +749,7 @@ fun VideoPlayerScreen(
                             CompositionLocalProvider(LocalMaterialTheme provides colorScheme) {
                                 AnimatedPlaybackControls(
                                     isPlayingProvider = { isPlaying },
+                                    isLoadingProvider = { isBuffering && !isPlaying },
                                     onPrevious = {
                                         if (prevEp != null) {
                                             viewModel.persistProgress(currentPosMs, durationMs)
