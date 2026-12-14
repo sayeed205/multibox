@@ -25,7 +25,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "Multibox"
-            packageVersion = "1.0.0"
+            packageVersion = "0.0.1"
         }
     }
 }

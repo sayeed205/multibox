@@ -51,9 +51,6 @@ kotlin {
         }
         val jvmCommonMain = create("jvmCommonMain") {
             dependsOn(commonMain.get())
-            dependencies {
-                api(libs.javax.inject)
-            }
         }
         jvmMain.get().dependsOn(jvmCommonMain)
         androidMain.get().dependsOn(jvmCommonMain)

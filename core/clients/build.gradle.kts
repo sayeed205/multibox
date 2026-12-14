@@ -48,7 +48,6 @@ kotlin {
                 api(libs.okhttp)
                 api(libs.okhttp.dnsoverhttps)
                 api(libs.ktor.client.okhttp)
-                api(libs.javax.inject)
             }
         }
         jvmMain.get().dependsOn(jvmCommonMain)

@@ -49,7 +49,6 @@ kotlin {
             dependencies {
                 api(libs.okhttp)
                 api(libs.ktor.client.okhttp)
-                api(libs.javax.inject)
                 implementation(libs.kuromoji.ipadic)
                 implementation(libs.pinyin4j.core)
             }

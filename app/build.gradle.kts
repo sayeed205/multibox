@@ -258,7 +258,6 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.material.icons.core)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.androidx.constraintlayout.compose)
     implementation(libs.androidx.foundation)
     implementation(libs.androidx.animation)
     implementation(libs.androidx.palette.ktx)
@@ -290,13 +289,10 @@ dependencies {
     implementation(libs.vorbisjava.core)
     implementation(libs.androidx.graphics.shapes)
 
-    implementation(libs.retrofit)
-    implementation(libs.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.logging.interceptor)
     implementation(libs.gson)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.snakeyaml)
     implementation(libs.kotlinx.collections.immutable)
 
     implementation(libs.androidx.work.runtime.ktx)
@@ -308,7 +304,6 @@ dependencies {
     implementation(libs.androidx.glance)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
-    implementation(libs.accompanist.drawablepainter)
     implementation(libs.accompanist.permissions)
 
     testImplementation(libs.junit.jupiter.api)
