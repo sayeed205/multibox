@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">جاري بدء مهمة النسخ الاحتياطي.</string>
     <string name="backup_progress_starting_task">جاري بدء مهمة الاستعادة.</string>
     <string name="batch_edit_cover_art_heading">تعديل غلاف المجموعة</string>
-    <string name="batch_edit_cover_art_hint">سيؤدي هذا إلى استبدال غلاف الألبوم لجميع الأغاني المحددة وعددها %d</string>
+    <string name="batch_edit_cover_art_hint">سيؤدي هذا إلى استبدال غلاف الألبوم لجميع الأغاني المحددة وعددها %1$d</string>
     <string name="batch_edit_failed">فشل تحديث الأغاني</string>
     <string name="batch_edit_info_message">سيتم تحديث الحقول المعدلة فقط. اترك الحقول فارغة للاحتفاظ بالقيم الحالية.</string>
     <string name="batch_edit_mixed_values">(قيم مختلطة)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">تم تحديث %1$d من أصل %2$d أغنية. تعذر تعديل بعض الملفات.</string>
     <string name="batch_edit_remove_all_art">إزالة جميع أغلفة الألبومات</string>
     <string name="batch_edit_set_cover_art">تعيين غلاف الألبوم للكل</string>
-    <string name="batch_edit_success">تم تحديث %d أغنية بنجاح</string>
-    <string name="batch_edit_toolbar_title">تعديل %d أغنية</string>
+    <string name="batch_edit_success">تم تحديث %1$d أغنية بنجاح</string>
+    <string name="batch_edit_toolbar_title">تعديل %1$d أغنية</string>
     <string name="cancel">إلغاء</string>
     <string name="cd_switch_on">تشغيل المفتاح</string>
     <string name="close_notification_player">إغلاق المشغل</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">حذف</string>
     <string name="delete_songs_permanent_message">سيتم حذف هذه الأغاني نهائياً من جهازك ولا يمكن استعادتها.</string>
     <string name="dev_test_crash_message">تم إطلاق تعطل تجريبي من خيارات المطور - هذا الإجراء مقصود لاختبار نظام تقارير الأعطال</string>
-    <string name="disc_number_header">القرص %d</string>
+    <string name="disc_number_header">القرص %1$d</string>
     <string name="dismiss">تجاهل</string>
     <string name="do_not_show_again">لا تظهره مرة أخرى</string>
     <string name="duplicates_group_count">عدد النسخ: %1$d</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">المجموعات: %1$d · المسارات: %2$d</string>
     <string name="duplicates_title">المسارات المكررة</string>
     <string name="error">خطأ</string>
-    <string name="error_loading_album">خطأ أثناء تحميل بيانات الألبوم: %s</string>
-    <string name="error_loading_artist">خطأ أثناء تحميل بيانات الفنان: %s</string>
+    <string name="error_loading_album">خطأ أثناء تحميل بيانات الألبوم: %1$s</string>
+    <string name="error_loading_artist">خطأ أثناء تحميل بيانات الفنان: %1$s</string>
     <string name="error_unknown">خطأ غير معروف</string>
     <string name="export_failed_format">فشل التصدير: %1$s</string>
     <string name="external_playback_error">تعذر فتح ملف الصوت هذا.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">فشل البحث عن كلمات الأغنية</string>
     <string name="fetch_lyrics_show_options_subtitle">فتح أداة الاختيار دائماً بدلاً من التطبيق التلقائي لأول تطابق</string>
     <string name="fetch_lyrics_show_options_title">إظهار خيارات كلمات الأغنية</string>
-    <string name="found_n_matches_format">تم العثور على %d من التطابقات</string>
+    <string name="found_n_matches_format">تم العثور على %1$d من التطابقات</string>
     <string name="glance_widget_description">أداة ذكية مستجيبة تتكيف مع حجمها</string>
     <string name="grant_permission_button">منح الإذن</string>
     <string name="import_file">استيراد</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">كلمات الأغاني عبر الإنترنت معطلة في الإعدادات.</string>
     <string name="lyrics_save_failed">فشل حفظ كلمات الأغنية</string>
     <string name="lyrics_saved_successfully">تم حفظ كلمات الأغنية بنجاح</string>
-    <string name="lyrics_server_error">خطأ في الخادم (رمز %d). يرجى المحاولة مرة أخرى لاحقاً.</string>
+    <string name="lyrics_server_error">خطأ في الخادم (رمز %1$d). يرجى المحاولة مرة أخرى لاحقاً.</string>
     <string name="metadata_edit_write_interrupted">انقطع الحفظ. تم الاحتفاظ بنسخة كاملة وستتم استعادة الأغنية لاحقًا.</string>
     <string name="metadata_edit_write_still_pending">لم يُحفظ: يجب استعادة الأغنية أولاً. اسمح بالوصول وأفرغ مساحة ثم أعد المحاولة.</string>
     <string name="metadata_restore_permission_prompt">اسمح بالوصول لاستعادة الأغاني التي لم تُحفظ بالكامل.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">مزامنة (مع الطوابع الزمنية)</string>
     <string name="search">بحث</string>
     <string name="search_lyrics_online_prompt">هل تود البحث عن كلمات الأغنية عبر الإنترنت؟</string>
-    <string name="searched_for_x_format">تم البحث عن "%s"</string>
+    <string name="searched_for_x_format">تم البحث عن "%1$s"</string>
     <string name="searching_lyrics">جاري البحث عن كلمات الأغنية…</string>
     <string name="setcat_find_duplicates_subtitle">افحص مكتبتك بحثاً عن المسارات التي تظهر أكثر من مرة.</string>
     <string name="setcat_find_duplicates_title">البحث عن المسارات المكررة</string>

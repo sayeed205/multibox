@@ -75,16 +75,16 @@
         <item quantity="other">minút</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">To je asi %d deň hudby bez prestávky.</item>
-        <item quantity="few">To sú asi %d dni hudby bez prestávky.</item>
-        <item quantity="many">To je asi %d dňa hudby bez prestávky.</item>
-        <item quantity="other">To je asi %d dní hudby bez prestávky.</item>
+        <item quantity="one">To je asi %1$d deň hudby bez prestávky.</item>
+        <item quantity="few">To sú asi %1$d dni hudby bez prestávky.</item>
+        <item quantity="many">To je asi %1$d dňa hudby bez prestávky.</item>
+        <item quantity="other">To je asi %1$d dní hudby bez prestávky.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">To je asi %d hodina hudby bez prestávky.</item>
-        <item quantity="few">To sú asi %d hodiny hudby bez prestávky.</item>
-        <item quantity="many">To je asi %d hodiny hudby bez prestávky.</item>
-        <item quantity="other">To je asi %d hodín hudby bez prestávky.</item>
+        <item quantity="one">To je asi %1$d hodina hudby bez prestávky.</item>
+        <item quantity="few">To sú asi %1$d hodiny hudby bez prestávky.</item>
+        <item quantity="many">To je asi %1$d hodiny hudby bez prestávky.</item>
+        <item quantity="other">To je asi %1$d hodín hudby bez prestávky.</item>
     </plurals>
     <plurals name="recap_streak_unit" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
         <item quantity="one">deň za sebou</item>
@@ -93,21 +93,21 @@
         <item quantity="other">dní za sebou</item>
     </plurals>
     <plurals name="recap_unique_albums">
-        <item quantity="one">Počúvali ste %d album</item>
-        <item quantity="few">Počúvali ste %d albumy</item>
-        <item quantity="many">Počúvali ste %d albumu</item>
-        <item quantity="other">Počúvali ste %d albumov</item>
+        <item quantity="one">Počúvali ste %1$d album</item>
+        <item quantity="few">Počúvali ste %1$d albumy</item>
+        <item quantity="many">Počúvali ste %1$d albumu</item>
+        <item quantity="other">Počúvali ste %1$d albumov</item>
     </plurals>
     <plurals name="recap_unique_artists">
-        <item quantity="one">Počúvali ste %d interpreta</item>
-        <item quantity="few">Počúvali ste %d rôznych interpretov</item>
-        <item quantity="many">Počúvali ste %d interpreta</item>
-        <item quantity="other">Počúvali ste %d rôznych interpretov</item>
+        <item quantity="one">Počúvali ste %1$d interpreta</item>
+        <item quantity="few">Počúvali ste %1$d rôznych interpretov</item>
+        <item quantity="many">Počúvali ste %1$d interpreta</item>
+        <item quantity="other">Počúvali ste %1$d rôznych interpretov</item>
     </plurals>
     <plurals name="recap_unique_songs">
-        <item quantity="one">Prehrali ste %d skladbu</item>
-        <item quantity="few">Prehrali ste %d rôzne skladby</item>
-        <item quantity="many">Prehrali ste %d skladby</item>
-        <item quantity="other">Prehrali ste %d rôznych skladieb</item>
+        <item quantity="one">Prehrali ste %1$d skladbu</item>
+        <item quantity="few">Prehrali ste %1$d rôzne skladby</item>
+        <item quantity="many">Prehrali ste %1$d skladby</item>
+        <item quantity="other">Prehrali ste %1$d rôznych skladieb</item>
     </plurals>
 </resources>

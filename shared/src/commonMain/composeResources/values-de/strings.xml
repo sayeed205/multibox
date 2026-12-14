@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Backupaufgabe wird gestartet.</string>
     <string name="backup_progress_starting_task">Wiederherstellungsaufgabe wird gestartet.</string>
     <string name="batch_edit_cover_art_heading">Cover-Stapelverarbeitung</string>
-    <string name="batch_edit_cover_art_hint">Dies ersetzt das Cover für alle %d ausgewählten Songs</string>
+    <string name="batch_edit_cover_art_hint">Dies ersetzt das Cover für alle %1$d ausgewählten Songs</string>
     <string name="batch_edit_failed">Aktualisierung der Songs fehlgeschlagen</string>
     <string name="batch_edit_info_message">Nur geänderte Felder werden aktualisiert. Felder leer lassen, um bestehende Werte zu behalten.</string>
     <string name="batch_edit_mixed_values">(Gemischte Werte)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">%1$d von %2$d Songs aktualisiert. Einige Dateien konnten nicht bearbeitet werden.</string>
     <string name="batch_edit_remove_all_art">Alle Cover löschen</string>
     <string name="batch_edit_set_cover_art">Cover für alle festlegen</string>
-    <string name="batch_edit_success">%d Songs erfolgreich aktualisiert</string>
-    <string name="batch_edit_toolbar_title">%d Songs bearbeiten</string>
+    <string name="batch_edit_success">%1$d Songs erfolgreich aktualisiert</string>
+    <string name="batch_edit_toolbar_title">%1$d Songs bearbeiten</string>
     <string name="cancel">Abbrechen</string>
     <string name="cd_switch_on">Schalter an</string>
     <string name="close_notification_player">Player schließen</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Löschen</string>
     <string name="delete_songs_permanent_message">Diese Songs werden dauerhaft gelöscht – das lässt sich nicht rückgängig machen.</string>
     <string name="dev_test_crash_message">Testabsturz aus den Entwickleroptionen ausgelöst – Dies ist für das Testen des Absturzberichtsystems vorgesehen</string>
-    <string name="disc_number_header">Disc %d</string>
+    <string name="disc_number_header">Disc %1$d</string>
     <string name="dismiss">Schließen</string>
     <string name="do_not_show_again">Nicht mehr anzeigen</string>
     <string name="duplicates_group_count">%1$d Kopien</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d Gruppen · %2$d Titel</string>
     <string name="duplicates_title">Doppelte Titel</string>
     <string name="error">Fehler</string>
-    <string name="error_loading_album">Fehler beim Laden des Albums: %s</string>
-    <string name="error_loading_artist">Fehler beim Laden des Künstlers: %s</string>
+    <string name="error_loading_album">Fehler beim Laden des Albums: %1$s</string>
+    <string name="error_loading_artist">Fehler beim Laden des Künstlers: %1$s</string>
     <string name="error_unknown">Unbekannter Fehler</string>
     <string name="export_failed_format">Export fehlgeschlagen: %1$s</string>
     <string name="external_playback_error">Audiodatei konnte nicht geöffnet werden.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Lyrics-Suche fehlgeschlagen</string>
     <string name="fetch_lyrics_show_options_subtitle">Immer Auswahl öffnen statt automatisch den ersten Treffer zu nehmen</string>
     <string name="fetch_lyrics_show_options_title">Trefferauswahl anzeigen</string>
-    <string name="found_n_matches_format">%d Treffer</string>
+    <string name="found_n_matches_format">%1$d Treffer</string>
     <string name="glance_widget_description">Anpassungsfähiges Widget</string>
     <string name="grant_permission_button">Berechtigung erteilen</string>
     <string name="import_file">Importieren</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Online-Lyrics sind in den Einstellungen deaktiviert.</string>
     <string name="lyrics_save_failed">Lyrics konnten nicht gespeichert werden</string>
     <string name="lyrics_saved_successfully">Lyrics gespeichert</string>
-    <string name="lyrics_server_error">Serverfehler (Code %d) – später nochmal versuchen.</string>
+    <string name="lyrics_server_error">Serverfehler (Code %1$d) – später nochmal versuchen.</string>
     <string name="metadata_edit_write_interrupted">Speichern unterbrochen. Der Song wird später aus einer Kopie wiederhergestellt.</string>
     <string name="metadata_edit_write_still_pending">Nicht gespeichert. Erlaube Zugriff und schaffe Platz, damit der Song wiederhergestellt wird.</string>
     <string name="metadata_restore_permission_prompt">Erlaube den Zugriff, um unvollständig gespeicherte Songs wiederherzustellen.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Synchronisiert (mit Timestamps)</string>
     <string name="search">Suchen</string>
     <string name="search_lyrics_online_prompt">Online nach Lyrics suchen?</string>
-    <string name="searched_for_x_format">Gesucht nach "%s"</string>
+    <string name="searched_for_x_format">Gesucht nach "%1$s"</string>
     <string name="searching_lyrics">Lyrics suchen…</string>
     <string name="setcat_find_duplicates_subtitle">Durchsuche deine Bibliothek nach Titeln, die mehrfach vorkommen.</string>
     <string name="setcat_find_duplicates_title">Doppelte Titel finden</string>

@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Démarrage de la tâche de sauvegarde.</string>
     <string name="backup_progress_starting_task">Démarrage de la tâche de restauration.</string>
     <string name="batch_edit_cover_art_heading">Pochette par lot</string>
-    <string name="batch_edit_cover_art_hint">Cela remplacera la pochette pour les %d chansons sélectionnées</string>
+    <string name="batch_edit_cover_art_hint">Cela remplacera la pochette pour les %1$d chansons sélectionnées</string>
     <string name="batch_edit_failed">Échec de la mise à jour des chansons</string>
     <string name="batch_edit_info_message">Seuls les champs modifiés seront mis à jour. Laissez les champs vides pour conserver les valeurs existantes.</string>
     <string name="batch_edit_mixed_values">(Valeurs mixtes)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">Mise à jour de %1$d sur %2$d chansons. Certains fichiers n'ont pas pu être modifiés.</string>
     <string name="batch_edit_remove_all_art">Supprimer toutes les pochettes</string>
     <string name="batch_edit_set_cover_art">Définir la pochette pour tous</string>
-    <string name="batch_edit_success">Mise à jour réussie de %d chansons</string>
-    <string name="batch_edit_toolbar_title">Modifier %d chansons</string>
+    <string name="batch_edit_success">Mise à jour réussie de %1$d chansons</string>
+    <string name="batch_edit_toolbar_title">Modifier %1$d chansons</string>
     <string name="cancel">Annuler</string>
     <string name="cd_switch_on">Allumer</string>
     <string name="close_notification_player">Fermer le lecteur</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Supprimer</string>
     <string name="delete_songs_permanent_message">Ces chansons seront définitivement supprimées de votre appareil et ne pourront pas être récupérées.</string>
     <string name="dev_test_crash_message">Crash de test déclenché depuis les options développeur - Ceci est intentionnel pour tester le système de rapport de crash</string>
-    <string name="disc_number_header">Disque %d</string>
+    <string name="disc_number_header">Disque %1$d</string>
     <string name="dismiss">Ignorer</string>
     <string name="do_not_show_again">Ne plus afficher</string>
     <string name="duplicates_group_count">%1$d copies</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d groupes · %2$d pistes</string>
     <string name="duplicates_title">Pistes en double</string>
     <string name="error">Erreur</string>
-    <string name="error_loading_album">Erreur lors du chargement des données de l'album : %s</string>
-    <string name="error_loading_artist">Erreur lors du chargement des données de l'artiste : %s</string>
+    <string name="error_loading_album">Erreur lors du chargement des données de l'album : %1$s</string>
+    <string name="error_loading_artist">Erreur lors du chargement des données de l'artiste : %1$s</string>
     <string name="error_unknown">Erreur inconnue</string>
     <string name="export_failed_format">Export failed: %1$s</string>
     <string name="external_playback_error">Impossible d'ouvrir ce fichier audio.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Échec de la recherche de paroles</string>
     <string name="fetch_lyrics_show_options_subtitle">Toujours ouvrir le sélecteur au lieu d'appliquer automatiquement le premier résultat</string>
     <string name="fetch_lyrics_show_options_title">Afficher les options de paroles</string>
-    <string name="found_n_matches_format">Found %d match(es)</string>
+    <string name="found_n_matches_format">Found %1$d match(es)</string>
     <string name="glance_widget_description">Widget réactif qui s'adapte à sa taille</string>
     <string name="grant_permission_button">Accorder l'autorisation</string>
     <string name="import_file">Importer</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Les paroles en ligne sont désactivées dans les paramètres.</string>
     <string name="lyrics_save_failed">Échec de l'enregistrement des paroles</string>
     <string name="lyrics_saved_successfully">Paroles enregistrées avec succès</string>
-    <string name="lyrics_server_error">Erreur serveur (code %d). Veuillez réessayer plus tard.</string>
+    <string name="lyrics_server_error">Erreur serveur (code %1$d). Veuillez réessayer plus tard.</string>
     <string name="metadata_edit_write_interrupted">Enregistrement interrompu. Une copie a été conservée et le titre sera restauré plus tard.</string>
     <string name="metadata_edit_write_still_pending">Non enregistré : le titre doit être restauré. Autorisez l'accès et libérez de l'espace.</string>
     <string name="metadata_restore_permission_prompt">Autorisez l'accès pour restaurer les titres enregistrés de façon incomplète.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Synchronisées (avec repères temporels)</string>
     <string name="search">Rechercher</string>
     <string name="search_lyrics_online_prompt">Souhaitez-vous rechercher des paroles en ligne ?</string>
-    <string name="searched_for_x_format">Recherche de "%s"</string>
+    <string name="searched_for_x_format">Recherche de "%1$s"</string>
     <string name="searching_lyrics">Recherche des paroles…</string>
     <string name="setcat_find_duplicates_subtitle">Analysez votre bibliothèque pour trouver les pistes présentes plusieurs fois.</string>
     <string name="setcat_find_duplicates_title">Trouver les pistes en double</string>

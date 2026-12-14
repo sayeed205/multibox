@@ -23,8 +23,8 @@
     <string name="presentation_batch_e_manage_presets_title">Kelola preset</string>
     <string name="presentation_batch_e_more_options_for_song">Opsi lainnya untuk %1$s</string>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="one">%d lagu terpilih</item>
-        <item quantity="other">%d lagu terpilih</item>
+        <item quantity="one">%1$d lagu terpilih</item>
+        <item quantity="other">%1$d lagu terpilih</item>
     </plurals>
     <string name="presentation_batch_e_new_playlist_hint">Sentuh tombol 'Playlist Baru' untuk memulai.</string>
     <string name="presentation_batch_e_next_up">Berikutnya</string>
@@ -39,7 +39,7 @@
     <string name="presentation_batch_e_queue_subtitle_empty">Antrean saat ini kosong.</string>
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
         <item quantity="one">1 trek telah siap.</item>
-        <item quantity="other">%d trek telah siap.</item>
+        <item quantity="other">%1$d trek telah siap.</item>
     </plurals>
     <string name="presentation_batch_e_removed">dihapus</string>
     <string name="presentation_batch_e_reset_presets_message">Ini akan memulihkan urutan dan visibilitas preset default. Lanjutkan?</string>

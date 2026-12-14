@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Starter sikkerhetskopieringsoppgave.</string>
     <string name="backup_progress_starting_task">Starter gjenopprettingsoppgave.</string>
     <string name="batch_edit_cover_art_heading">Masseredigering av cover</string>
-    <string name="batch_edit_cover_art_hint">Dette vil erstatte coveret for alle %d valgte sanger</string>
+    <string name="batch_edit_cover_art_hint">Dette vil erstatte coveret for alle %1$d valgte sanger</string>
     <string name="batch_edit_failed">Kunne ikke oppdatere sanger</string>
     <string name="batch_edit_info_message">Bare endrede felt vil bli oppdatert. La felt stå tomme for å beholde eksisterende verdier.</string>
     <string name="batch_edit_mixed_values">(Blandede verdier)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">Oppdaterte %1$d av %2$d sanger. Noen filer kunne ikke redigeres.</string>
     <string name="batch_edit_remove_all_art">Fjern alle cover</string>
     <string name="batch_edit_set_cover_art">Angi cover for alle</string>
-    <string name="batch_edit_success">Oppdaterte %d sanger</string>
-    <string name="batch_edit_toolbar_title">Rediger %d sanger</string>
+    <string name="batch_edit_success">Oppdaterte %1$d sanger</string>
+    <string name="batch_edit_toolbar_title">Rediger %1$d sanger</string>
     <string name="cancel">Avbryt</string>
     <string name="cd_switch_on">Slå på</string>
     <string name="close_notification_player">Lukk spiller</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Slett</string>
     <string name="delete_songs_permanent_message">Disse sangene vil bli permanent slettet fra enheten din og kan ikke gjenopprettes.</string>
     <string name="dev_test_crash_message">Test-krasj utløst fra Utvikleralternativer – Dette er med hensikt for å teste rapporteringssystemet</string>
-    <string name="disc_number_header">Disk %d</string>
+    <string name="disc_number_header">Disk %1$d</string>
     <string name="dismiss">Lukk</string>
     <string name="do_not_show_again">Ikke vis igjen</string>
     <string name="duplicates_group_count">%1$d kopier</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d grupper · %2$d spor</string>
     <string name="duplicates_title">Duplikatspor</string>
     <string name="error">Feil</string>
-    <string name="error_loading_album">Feil ved lasting av albumdata: %s</string>
-    <string name="error_loading_artist">Feil ved lasting av artistdata: %s</string>
+    <string name="error_loading_album">Feil ved lasting av albumdata: %1$s</string>
+    <string name="error_loading_artist">Feil ved lasting av artistdata: %1$s</string>
     <string name="error_unknown">Ukjent feil</string>
     <string name="export_failed_format">Eksport mislyktes: %1$s</string>
     <string name="external_playback_error">Kunne ikke åpne lydfilen.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Kunne ikke søke etter sangtekster</string>
     <string name="fetch_lyrics_show_options_subtitle">Åpne alltid velgeren i stedet for å bruke første treff automatisk</string>
     <string name="fetch_lyrics_show_options_title">Vis alternativer for sangtekst</string>
-    <string name="found_n_matches_format">Fant %d treff</string>
+    <string name="found_n_matches_format">Fant %1$d treff</string>
     <string name="glance_widget_description">Responsiv widget som tilpasser seg størrelsen</string>
     <string name="grant_permission_button">Gi tillatelse</string>
     <string name="import_file">Importer</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Sangtekster fra nett er slått av i innstillingene.</string>
     <string name="lyrics_save_failed">Kunne ikke lagre sangtekster</string>
     <string name="lyrics_saved_successfully">Sangtekster lagret</string>
-    <string name="lyrics_server_error">Serverfeil (kode %d). Vennligst prøv igjen senere.</string>
+    <string name="lyrics_server_error">Serverfeil (kode %1$d). Vennligst prøv igjen senere.</string>
     <string name="metadata_edit_write_interrupted">Lagringen ble avbrutt. En kopi er tatt vare på, og sangen gjenopprettes senere.</string>
     <string name="metadata_edit_write_still_pending">Ikke lagret: sangen må gjenopprettes først. Gi tilgang, frigjør plass og prøv igjen.</string>
     <string name="metadata_restore_permission_prompt">Gi tilgang for å gjenopprette sanger som ble ufullstendig lagret.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Synkronisert (med tidsstempler)</string>
     <string name="search">Søk</string>
     <string name="search_lyrics_online_prompt">Vil du søke etter sangtekster på nettet?</string>
-    <string name="searched_for_x_format">Søkte etter "%s"</string>
+    <string name="searched_for_x_format">Søkte etter "%1$s"</string>
     <string name="searching_lyrics">Søker etter sangtekster…</string>
     <string name="setcat_find_duplicates_subtitle">Skann biblioteket ditt etter spor som finnes mer enn én gang.</string>
     <string name="setcat_find_duplicates_title">Finn duplikatspor</string>

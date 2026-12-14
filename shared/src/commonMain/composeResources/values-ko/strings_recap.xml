@@ -27,10 +27,10 @@
         <item quantity="other">분</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="other">쉬지 않고 약 %d일 동안 음악을 들은 셈이에요.</item>
+        <item quantity="other">쉬지 않고 약 %1$d일 동안 음악을 들은 셈이에요.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="other">쉬지 않고 약 %d시간 동안 음악을 들은 셈이에요.</item>
+        <item quantity="other">쉬지 않고 약 %1$d시간 동안 음악을 들은 셈이에요.</item>
     </plurals>
     <string name="recap_minutes_daily_average">하루 평균</string>
     <string name="recap_minutes_active_days">음악을 들은 날</string>
@@ -63,15 +63,15 @@
     <string name="recap_decade_detail">이 시대 음악의 비중: 전체 감상의 %1$s</string>
     <string name="recap_albums_kicker">가장 많이 들은 앨범</string>
     <plurals name="recap_unique_albums">
-        <item quantity="other">앨범 %d개를 즐겨 들었어요</item>
+        <item quantity="other">앨범 %1$d개를 즐겨 들었어요</item>
     </plurals>
     <string name="recap_artists_kicker">가장 많이 들은 아티스트</string>
     <plurals name="recap_unique_artists">
-        <item quantity="other">아티스트 %d명의 음악을 들었어요</item>
+        <item quantity="other">아티스트 %1$d명의 음악을 들었어요</item>
     </plurals>
     <string name="recap_songs_kicker">가장 많이 들은 곡</string>
     <plurals name="recap_unique_songs">
-        <item quantity="other">서로 다른 %d곡을 재생했어요</item>
+        <item quantity="other">서로 다른 %1$d곡을 재생했어요</item>
     </plurals>
     <string name="recap_summary_kicker">한눈에 보는 올해</string>
     <string name="recap_summary_title">음악으로 본 나의 %1$d</string>

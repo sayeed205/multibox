@@ -32,20 +32,20 @@
         <item quantity="other">دقيقة</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="zero">أي ما يعادل %d يوم من الموسيقى المتواصلة.</item>
-        <item quantity="one">أي ما يعادل %d يوم من الموسيقى المتواصلة.</item>
-        <item quantity="two">أي ما يعادل %d يوم من الموسيقى المتواصلة.</item>
-        <item quantity="few">أي ما يعادل %d أيام من الموسيقى المتواصلة.</item>
-        <item quantity="many">أي ما يعادل %d يومًا من الموسيقى المتواصلة.</item>
-        <item quantity="other">أي ما يعادل %d يوم من الموسيقى المتواصلة.</item>
+        <item quantity="zero">أي ما يعادل %1$d يوم من الموسيقى المتواصلة.</item>
+        <item quantity="one">أي ما يعادل %1$d يوم من الموسيقى المتواصلة.</item>
+        <item quantity="two">أي ما يعادل %1$d يوم من الموسيقى المتواصلة.</item>
+        <item quantity="few">أي ما يعادل %1$d أيام من الموسيقى المتواصلة.</item>
+        <item quantity="many">أي ما يعادل %1$d يومًا من الموسيقى المتواصلة.</item>
+        <item quantity="other">أي ما يعادل %1$d يوم من الموسيقى المتواصلة.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="zero">أي ما يعادل %d ساعة من الموسيقى المتواصلة.</item>
-        <item quantity="one">أي ما يعادل %d ساعة من الموسيقى المتواصلة.</item>
-        <item quantity="two">أي ما يعادل %d ساعة من الموسيقى المتواصلة.</item>
-        <item quantity="few">أي ما يعادل %d ساعات من الموسيقى المتواصلة.</item>
-        <item quantity="many">أي ما يعادل %d ساعة من الموسيقى المتواصلة.</item>
-        <item quantity="other">أي ما يعادل %d ساعة من الموسيقى المتواصلة.</item>
+        <item quantity="zero">أي ما يعادل %1$d ساعة من الموسيقى المتواصلة.</item>
+        <item quantity="one">أي ما يعادل %1$d ساعة من الموسيقى المتواصلة.</item>
+        <item quantity="two">أي ما يعادل %1$d ساعة من الموسيقى المتواصلة.</item>
+        <item quantity="few">أي ما يعادل %1$d ساعات من الموسيقى المتواصلة.</item>
+        <item quantity="many">أي ما يعادل %1$d ساعة من الموسيقى المتواصلة.</item>
+        <item quantity="other">أي ما يعادل %1$d ساعة من الموسيقى المتواصلة.</item>
     </plurals>
     <string name="recap_minutes_daily_average">المتوسط اليومي</string>
     <string name="recap_minutes_active_days">أيام مع الموسيقى</string>
@@ -83,30 +83,30 @@
     <string name="recap_decade_detail">جاء %1$s من استماعك من موسيقى صدرت في هذا العقد.</string>
     <string name="recap_albums_kicker">ألبوماتك المفضّلة</string>
     <plurals name="recap_unique_albums">
-        <item quantity="zero">%d ألبوم في قائمتك</item>
-        <item quantity="one">%d ألبوم في قائمتك</item>
-        <item quantity="two">%d ألبوم في قائمتك</item>
-        <item quantity="few">%d ألبومات في قائمتك</item>
-        <item quantity="many">%d ألبومًا في قائمتك</item>
-        <item quantity="other">%d ألبوم في قائمتك</item>
+        <item quantity="zero">%1$d ألبوم في قائمتك</item>
+        <item quantity="one">%1$d ألبوم في قائمتك</item>
+        <item quantity="two">%1$d ألبوم في قائمتك</item>
+        <item quantity="few">%1$d ألبومات في قائمتك</item>
+        <item quantity="many">%1$d ألبومًا في قائمتك</item>
+        <item quantity="other">%1$d ألبوم في قائمتك</item>
     </plurals>
     <string name="recap_artists_kicker">فنانك المفضّل</string>
     <plurals name="recap_unique_artists">
-        <item quantity="zero">استمعت إلى %d فنان</item>
-        <item quantity="one">استمعت إلى %d فنان</item>
-        <item quantity="two">استمعت إلى %d فنان</item>
-        <item quantity="few">استمعت إلى %d فنانين</item>
-        <item quantity="many">استمعت إلى %d فنانًا</item>
-        <item quantity="other">استمعت إلى %d فنان</item>
+        <item quantity="zero">استمعت إلى %1$d فنان</item>
+        <item quantity="one">استمعت إلى %1$d فنان</item>
+        <item quantity="two">استمعت إلى %1$d فنان</item>
+        <item quantity="few">استمعت إلى %1$d فنانين</item>
+        <item quantity="many">استمعت إلى %1$d فنانًا</item>
+        <item quantity="other">استمعت إلى %1$d فنان</item>
     </plurals>
     <string name="recap_songs_kicker">أغنيتك المفضّلة</string>
     <plurals name="recap_unique_songs">
-        <item quantity="zero">شغّلت %d أغنية</item>
-        <item quantity="one">شغّلت %d أغنية</item>
-        <item quantity="two">شغّلت %d أغنية</item>
-        <item quantity="few">شغّلت %d أغانٍ</item>
-        <item quantity="many">شغّلت %d أغنية</item>
-        <item quantity="other">شغّلت %d أغنية</item>
+        <item quantity="zero">شغّلت %1$d أغنية</item>
+        <item quantity="one">شغّلت %1$d أغنية</item>
+        <item quantity="two">شغّلت %1$d أغنية</item>
+        <item quantity="few">شغّلت %1$d أغانٍ</item>
+        <item quantity="many">شغّلت %1$d أغنية</item>
+        <item quantity="other">شغّلت %1$d أغنية</item>
     </plurals>
     <string name="recap_summary_kicker">عامك في لمحة</string>
     <string name="recap_summary_title">عامي %1$d في الموسيقى</string>

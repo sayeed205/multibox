@@ -28,12 +28,12 @@
         <item quantity="other">minutter</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">Det er omtrent %d døgn med musikk uten pause.</item>
-        <item quantity="other">Det er omtrent %d døgn med musikk uten pause.</item>
+        <item quantity="one">Det er omtrent %1$d døgn med musikk uten pause.</item>
+        <item quantity="other">Det er omtrent %1$d døgn med musikk uten pause.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">Det er omtrent %d time med musikk uten pause.</item>
-        <item quantity="other">Det er omtrent %d timer med musikk uten pause.</item>
+        <item quantity="one">Det er omtrent %1$d time med musikk uten pause.</item>
+        <item quantity="other">Det er omtrent %1$d timer med musikk uten pause.</item>
     </plurals>
     <string name="recap_minutes_daily_average">Daglig snitt</string>
     <string name="recap_minutes_active_days">Dager med musikk</string>
@@ -67,18 +67,18 @@
     <string name="recap_decade_detail">%1$s av lyttingen din var musikk utgitt i dette tiåret.</string>
     <string name="recap_albums_kicker">Dine toppalbum</string>
     <plurals name="recap_unique_albums">
-        <item quantity="one">%d album i rotasjonen din</item>
-        <item quantity="other">%d album i rotasjonen din</item>
+        <item quantity="one">%1$d album i rotasjonen din</item>
+        <item quantity="other">%1$d album i rotasjonen din</item>
     </plurals>
     <string name="recap_artists_kicker">Din toppartist</string>
     <plurals name="recap_unique_artists">
-        <item quantity="one">Du lyttet til %d artist</item>
-        <item quantity="other">Du lyttet til %d forskjellige artister</item>
+        <item quantity="one">Du lyttet til %1$d artist</item>
+        <item quantity="other">Du lyttet til %1$d forskjellige artister</item>
     </plurals>
     <string name="recap_songs_kicker">Din toppsang</string>
     <plurals name="recap_unique_songs">
-        <item quantity="one">Du spilte %d sang</item>
-        <item quantity="other">Du spilte %d forskjellige sanger</item>
+        <item quantity="one">Du spilte %1$d sang</item>
+        <item quantity="other">Du spilte %1$d forskjellige sanger</item>
     </plurals>
     <string name="recap_summary_kicker">Året ditt i korte trekk</string>
     <string name="recap_summary_title">Mitt %1$d i musikk</string>

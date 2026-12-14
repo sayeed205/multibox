@@ -23,8 +23,8 @@
     <string name="presentation_batch_e_manage_presets_title">Gérer les préréglages</string>
     <string name="presentation_batch_e_more_options_for_song">Plus d'options pour %1$s</string>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="one">%d chanson sélectionnée</item>
-        <item quantity="other">%d chansons sélectionnées</item>
+        <item quantity="one">%1$d chanson sélectionnée</item>
+        <item quantity="other">%1$d chansons sélectionnées</item>
     </plurals>
     <string name="presentation_batch_e_new_playlist_hint">Appuyez sur le bouton « Nouvelle playlist » pour commencer.</string>
     <string name="presentation_batch_e_next_up">À suivre</string>
@@ -38,8 +38,8 @@
     <string name="presentation_batch_e_queue_source_fallback">File d'attente</string>
     <string name="presentation_batch_e_queue_subtitle_empty">La file d'attente est vide pour le moment.</string>
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
-        <item quantity="one">%d piste en attente.</item>
-        <item quantity="other">%d pistes en attente.</item>
+        <item quantity="one">%1$d piste en attente.</item>
+        <item quantity="other">%1$d pistes en attente.</item>
     </plurals>
     <string name="presentation_batch_e_removed">supprimé</string>
     <string name="presentation_batch_e_reset_presets_message">Cela restaurera l'ordre et la visibilité des préréglages par défaut. Continuer ?</string>

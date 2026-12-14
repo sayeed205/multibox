@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">백업 작업 시작 중.</string>
     <string name="backup_progress_starting_task">복구 작업 시작 중.</string>
     <string name="batch_edit_cover_art_heading">일괄 커버 아트</string>
-    <string name="batch_edit_cover_art_hint">선택한 %d곡 모두의 커버 아트를 대체합니다</string>
+    <string name="batch_edit_cover_art_hint">선택한 %1$d곡 모두의 커버 아트를 대체합니다</string>
     <string name="batch_edit_failed">곡 업데이트 실패</string>
     <string name="batch_edit_info_message">수정된 필드만 업데이트됩니다. 기존 값을 유지하려면 필드를 비워 두세요.</string>
     <string name="batch_edit_mixed_values">(혼합된 값)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">%2$d곡 중 %1$d곡이 업데이트되었습니다. 일부 파일은 편집할 수 없습니다.</string>
     <string name="batch_edit_remove_all_art">모든 커버 아트 제거</string>
     <string name="batch_edit_set_cover_art">모든 곡에 커버 아트 설정</string>
-    <string name="batch_edit_success">%d곡이 성공적으로 업데이트되었습니다</string>
-    <string name="batch_edit_toolbar_title">%d곡 편집</string>
+    <string name="batch_edit_success">%1$d곡이 성공적으로 업데이트되었습니다</string>
+    <string name="batch_edit_toolbar_title">%1$d곡 편집</string>
     <string name="cancel">취소</string>
     <string name="cd_switch_on">켜기</string>
     <string name="close_notification_player">플레이어 닫기</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">삭제</string>
     <string name="delete_songs_permanent_message">이 곡들은 기기에서 영구적으로 삭제되며 복구할 수 없습니다.</string>
     <string name="dev_test_crash_message">개발자 옵션에서 테스트 크래시가 발생했습니다 - 이것은 크래시 보고 시스템을 테스트하기 위한 의도적인 현상입니다</string>
-    <string name="disc_number_header">디스크 %d</string>
+    <string name="disc_number_header">디스크 %1$d</string>
     <string name="dismiss">닫기</string>
     <string name="do_not_show_again">다시 보지 않기</string>
     <string name="duplicates_group_count">사본 %1$d개</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">그룹 %1$d개 · 트랙 %2$d개</string>
     <string name="duplicates_title">중복 트랙</string>
     <string name="error">오류</string>
-    <string name="error_loading_album">앨범 데이터를 불러오는 중 오류 발생: %s</string>
-    <string name="error_loading_artist">아티스트 데이터를 불러오는 중 오류 발생: %s</string>
+    <string name="error_loading_album">앨범 데이터를 불러오는 중 오류 발생: %1$s</string>
+    <string name="error_loading_artist">아티스트 데이터를 불러오는 중 오류 발생: %1$s</string>
     <string name="error_unknown">알 수 없는 오류</string>
     <string name="export_failed_format">내보내기 실패: %1$s</string>
     <string name="external_playback_error">오디오 파일을 열 수 없습니다.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">가사 검색 실패</string>
     <string name="fetch_lyrics_show_options_subtitle">첫 번째 검색 결과를 자동으로 적용하는 대신 항상 선택 창 열기</string>
     <string name="fetch_lyrics_show_options_title">가사 옵션 표시</string>
-    <string name="found_n_matches_format">%d개의 검색 결과 발견</string>
+    <string name="found_n_matches_format">%1$d개의 검색 결과 발견</string>
     <string name="glance_widget_description">크기에 따라 조절되는 반응형 위젯</string>
     <string name="grant_permission_button">권한 허용</string>
     <string name="import_file">가져오기</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">설정에서 온라인 가사가 비활성화되어 있습니다.</string>
     <string name="lyrics_save_failed">가사 저장 실패</string>
     <string name="lyrics_saved_successfully">가사가 성공적으로 저장되었습니다</string>
-    <string name="lyrics_server_error">서버 오류(코드 %d)가 발생했습니다. 나중에 다시 시도해 주세요.</string>
+    <string name="lyrics_server_error">서버 오류(코드 %1$d)가 발생했습니다. 나중에 다시 시도해 주세요.</string>
     <string name="metadata_edit_write_interrupted">저장이 중단되었습니다. 전체 사본을 보관했으며 나중에 노래를 복원합니다.</string>
     <string name="metadata_edit_write_still_pending">저장하지 못함: 먼저 노래를 복원해야 합니다. 접근 허용과 공간 확보 후 다시 시도하세요.</string>
     <string name="metadata_restore_permission_prompt">불완전하게 저장된 노래를 복원하려면 접근을 허용하세요.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">동기화됨(타임스탬프 포함)</string>
     <string name="search">검색</string>
     <string name="search_lyrics_online_prompt">온라인에서 가사를 검색하시겠습니까?</string>
-    <string name="searched_for_x_format">"%s" 검색 결과</string>
+    <string name="searched_for_x_format">"%1$s" 검색 결과</string>
     <string name="searching_lyrics">가사 검색 중…</string>
     <string name="setcat_find_duplicates_subtitle">라이브러리에서 두 번 이상 나타나는 트랙을 스캔합니다.</string>
     <string name="setcat_find_duplicates_title">중복 트랙 찾기</string>

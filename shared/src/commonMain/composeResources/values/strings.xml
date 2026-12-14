@@ -47,10 +47,10 @@
     <string name="failed_to_fetch_lyrics_from_remote">Failed to fetch lyrics from remote</string>
     <string name="lyrics_fetch_timeout">Connection timed out. Please check your internet connection.</string>
     <string name="lyrics_network_error">Network error. Please check your internet connection.</string>
-    <string name="lyrics_server_error">Server error (code %d). Please try again later.</string>
+    <string name="lyrics_server_error">Server error (code %1$d). Please try again later.</string>
     <string name="lyrics_remote_disabled">Online lyrics are disabled in settings.</string>
-    <string name="found_n_matches_format">Found %d match(es)</string>
-    <string name="searched_for_x_format">Searched for "%s"</string>
+    <string name="found_n_matches_format">Found %1$d match(es)</string>
+    <string name="searched_for_x_format">Searched for "%1$s"</string>
     <string name="searching_lyrics">Searching for lyrics…</string>
     <string name="lyrics_already_available">Lyrics already available. Online fetch skipped.</string>
     <string name="lyrics_embedded_already_available">Embedded lyrics already found. Online fetch skipped.</string>
@@ -94,7 +94,7 @@
     <string name="next_track">Next track</string>
     <string name="play_playback">Play</string>
     <string name="playlist_not_found">Playlist not found.</string>
-    <string name="disc_number_header">Disc %d</string>
+    <string name="disc_number_header">Disc %1$d</string>
 
 
 
@@ -108,11 +108,11 @@
 
     <string name="invalid_album_id">Invalid album ID</string>
     <string name="album_id_not_found">Album ID not found</string>
-    <string name="error_loading_album">Error loading album data: %s</string>
+    <string name="error_loading_album">Error loading album data: %1$s</string>
     <string name="album_not_found">Album not found</string>
     <string name="invalid_artist_id">Invalid artist ID</string>
     <string name="artist_id_not_found">Artist ID not found</string>
-    <string name="error_loading_artist">Error loading artist data: %s</string>
+    <string name="error_loading_artist">Error loading artist data: %1$s</string>
     <string name="could_not_find_artist">Could not find the artist</string>
     <string name="no_valid_songs">No valid songs found to play</string>
 
@@ -222,16 +222,16 @@
     <string name="backup_manifest_schema_v">v%1$d</string>
     <string name="backup_manifest_device_line">%1$s %2$s</string>
 
-    <string name="batch_edit_toolbar_title">Edit %d Songs</string>
+    <string name="batch_edit_toolbar_title">Edit %1$d Songs</string>
     <string name="batch_edit_info_message">Only modified fields will be updated. Leave fields empty to keep existing values.</string>
     <string name="batch_edit_mixed_values">(Mixed values)</string>
     <string name="batch_edit_optional">(Optional - leave empty to skip)</string>
-    <string name="batch_edit_success">Successfully updated %d songs</string>
+    <string name="batch_edit_success">Successfully updated %1$d songs</string>
     <string name="batch_edit_partial_success">Updated %1$d of %2$d songs. Some files could not be edited.</string>
     <string name="batch_edit_failed">Failed to update songs</string>
 
     <string name="batch_edit_cover_art_heading">Batch Cover Art</string>
-    <string name="batch_edit_cover_art_hint">This will replace the cover art for all %d selected songs</string>
+    <string name="batch_edit_cover_art_hint">This will replace the cover art for all %1$d selected songs</string>
     <string name="batch_edit_set_cover_art">Set Cover Art for All</string>
     <string name="batch_edit_remove_all_art">Remove All Cover Art</string>
     <string name="batch_edit_multiple_covers">(Multiple different covers)</string>

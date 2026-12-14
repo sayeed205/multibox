@@ -28,10 +28,10 @@
     <string name="presentation_batch_e_more_options_for_song">%1$s 的更多选项</string>
 
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
-        <item quantity="other">已排好 %d 首曲目。</item>
+        <item quantity="other">已排好 %1$d 首曲目。</item>
     </plurals>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="other">已选中 %d 首歌曲</item>
+        <item quantity="other">已选中 %1$d 首歌曲</item>
     </plurals>
 
     <string name="presentation_batch_e_no_playlist_created">尚未创建任何歌单。</string>

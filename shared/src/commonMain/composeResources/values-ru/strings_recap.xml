@@ -30,16 +30,16 @@
         <item quantity="other">минуты</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">Это примерно %d день музыки без перерыва.</item>
-        <item quantity="few">Это примерно %d дня музыки без перерыва.</item>
-        <item quantity="many">Это примерно %d дней музыки без перерыва.</item>
-        <item quantity="other">Это примерно %d дня музыки без перерыва.</item>
+        <item quantity="one">Это примерно %1$d день музыки без перерыва.</item>
+        <item quantity="few">Это примерно %1$d дня музыки без перерыва.</item>
+        <item quantity="many">Это примерно %1$d дней музыки без перерыва.</item>
+        <item quantity="other">Это примерно %1$d дня музыки без перерыва.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">Это примерно %d час музыки без перерыва.</item>
-        <item quantity="few">Это примерно %d часа музыки без перерыва.</item>
-        <item quantity="many">Это примерно %d часов музыки без перерыва.</item>
-        <item quantity="other">Это примерно %d часа музыки без перерыва.</item>
+        <item quantity="one">Это примерно %1$d час музыки без перерыва.</item>
+        <item quantity="few">Это примерно %1$d часа музыки без перерыва.</item>
+        <item quantity="many">Это примерно %1$d часов музыки без перерыва.</item>
+        <item quantity="other">Это примерно %1$d часа музыки без перерыва.</item>
     </plurals>
     <string name="recap_minutes_daily_average">В среднем за день</string>
     <string name="recap_minutes_active_days">Дней с музыкой</string>
@@ -75,24 +75,24 @@
     <string name="recap_decade_detail">На музыку этого десятилетия пришлось %1$s прослушивания.</string>
     <string name="recap_albums_kicker">Ваши любимые альбомы</string>
     <plurals name="recap_unique_albums">
-        <item quantity="one">Всего альбомов: %d</item>
-        <item quantity="few">Всего альбомов: %d</item>
-        <item quantity="many">Всего альбомов: %d</item>
-        <item quantity="other">Всего альбомов: %d</item>
+        <item quantity="one">Всего альбомов: %1$d</item>
+        <item quantity="few">Всего альбомов: %1$d</item>
+        <item quantity="many">Всего альбомов: %1$d</item>
+        <item quantity="other">Всего альбомов: %1$d</item>
     </plurals>
     <string name="recap_artists_kicker">Ваш главный исполнитель</string>
     <plurals name="recap_unique_artists">
-        <item quantity="one">Всего исполнителей: %d</item>
-        <item quantity="few">Всего исполнителей: %d</item>
-        <item quantity="many">Всего исполнителей: %d</item>
-        <item quantity="other">Всего исполнителей: %d</item>
+        <item quantity="one">Всего исполнителей: %1$d</item>
+        <item quantity="few">Всего исполнителей: %1$d</item>
+        <item quantity="many">Всего исполнителей: %1$d</item>
+        <item quantity="other">Всего исполнителей: %1$d</item>
     </plurals>
     <string name="recap_songs_kicker">Ваша главная песня</string>
     <plurals name="recap_unique_songs">
-        <item quantity="one">Всего разных песен: %d</item>
-        <item quantity="few">Всего разных песен: %d</item>
-        <item quantity="many">Всего разных песен: %d</item>
-        <item quantity="other">Всего разных песен: %d</item>
+        <item quantity="one">Всего разных песен: %1$d</item>
+        <item quantity="few">Всего разных песен: %1$d</item>
+        <item quantity="many">Всего разных песен: %1$d</item>
+        <item quantity="other">Всего разных песен: %1$d</item>
     </plurals>
     <string name="recap_summary_kicker">Ваш год вкратце</string>
     <string name="recap_summary_title">Мой музыкальный %1$d</string>

@@ -28,10 +28,10 @@
     <string name="presentation_batch_e_more_options_for_song">Tùy chọn khác cho %1$s</string>
 
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
-        <item quantity="other">%d bài hát đang chờ.</item>
+        <item quantity="other">%1$d bài hát đang chờ.</item>
     </plurals>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="other">Đã chọn %d bài hát</item>
+        <item quantity="other">Đã chọn %1$d bài hát</item>
     </plurals>
 
     <string name="presentation_batch_e_no_playlist_created">Chưa có danh sách phát nào được tạo.</string>

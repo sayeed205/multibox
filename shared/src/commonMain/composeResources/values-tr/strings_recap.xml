@@ -28,12 +28,12 @@
         <item quantity="other">dakika</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">Bu, aralıksız yaklaşık %d günlük müzik demek.</item>
-        <item quantity="other">Bu, aralıksız yaklaşık %d günlük müzik demek.</item>
+        <item quantity="one">Bu, aralıksız yaklaşık %1$d günlük müzik demek.</item>
+        <item quantity="other">Bu, aralıksız yaklaşık %1$d günlük müzik demek.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">Bu, aralıksız yaklaşık %d saatlik müzik demek.</item>
-        <item quantity="other">Bu, aralıksız yaklaşık %d saatlik müzik demek.</item>
+        <item quantity="one">Bu, aralıksız yaklaşık %1$d saatlik müzik demek.</item>
+        <item quantity="other">Bu, aralıksız yaklaşık %1$d saatlik müzik demek.</item>
     </plurals>
     <string name="recap_minutes_daily_average">Günlük ortalama</string>
     <string name="recap_minutes_active_days">Müzikli günler</string>
@@ -67,18 +67,18 @@
     <string name="recap_decade_detail">Dinlediklerinin %1$s kadarı bu on yılda çıkan müziklerdi.</string>
     <string name="recap_albums_kicker">En çok dinlediğin albümler</string>
     <plurals name="recap_unique_albums">
-        <item quantity="one">Rotasyonunda %d albüm vardı</item>
-        <item quantity="other">Rotasyonunda %d albüm vardı</item>
+        <item quantity="one">Rotasyonunda %1$d albüm vardı</item>
+        <item quantity="other">Rotasyonunda %1$d albüm vardı</item>
     </plurals>
     <string name="recap_artists_kicker">En çok dinlediğin sanatçı</string>
     <plurals name="recap_unique_artists">
-        <item quantity="one">%d sanatçı dinledin</item>
-        <item quantity="other">%d farklı sanatçı dinledin</item>
+        <item quantity="one">%1$d sanatçı dinledin</item>
+        <item quantity="other">%1$d farklı sanatçı dinledin</item>
     </plurals>
     <string name="recap_songs_kicker">En çok dinlediğin şarkı</string>
     <plurals name="recap_unique_songs">
-        <item quantity="one">%d şarkı çaldın</item>
-        <item quantity="other">%d farklı şarkı çaldın</item>
+        <item quantity="one">%1$d şarkı çaldın</item>
+        <item quantity="other">%1$d farklı şarkı çaldın</item>
     </plurals>
     <string name="recap_summary_kicker">Bir bakışta yılın</string>
     <string name="recap_summary_title">%1$d Müzik Özetim</string>

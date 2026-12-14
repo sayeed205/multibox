@@ -23,7 +23,7 @@
     <string name="presentation_batch_e_manage_presets_title">프리셋 관리</string>
     <string name="presentation_batch_e_more_options_for_song">%1$s 추가 옵션</string>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="other">곡 %d개 선택됨</item>
+        <item quantity="other">곡 %1$d개 선택됨</item>
     </plurals>
     <string name="presentation_batch_e_new_playlist_hint">'새 플레이리스트' 버튼을 눌러 시작하세요.</string>
     <string name="presentation_batch_e_next_up">다음 트랙</string>
@@ -37,7 +37,7 @@
     <string name="presentation_batch_e_queue_source_fallback">대기열</string>
     <string name="presentation_batch_e_queue_subtitle_empty">현재 대기열이 비어 있습니다.</string>
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
-        <item quantity="other">트랙 %d개가 대기 중입니다.</item>
+        <item quantity="other">트랙 %1$d개가 대기 중입니다.</item>
     </plurals>
     <string name="presentation_batch_e_removed">제거됨</string>
     <string name="presentation_batch_e_reset_presets_message">프리셋 순서와 표시 여부가 기본값으로 복원됩니다. 계속하시겠습니까?</string>

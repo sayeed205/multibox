@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Iniciando tarea de copia de seguridad.</string>
     <string name="backup_progress_starting_task">Iniciando tarea de restauración.</string>
     <string name="batch_edit_cover_art_heading">Portada por lotes</string>
-    <string name="batch_edit_cover_art_hint">Esto reemplazará la portada de todas las %d canciones seleccionadas</string>
+    <string name="batch_edit_cover_art_hint">Esto reemplazará la portada de todas las %1$d canciones seleccionadas</string>
     <string name="batch_edit_failed">Error al actualizar canciones</string>
     <string name="batch_edit_info_message">Solo se actualizarán los campos modificados. Deja los campos vacíos para conservar los valores existentes.</string>
     <string name="batch_edit_mixed_values">(Valores mezclados)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">Se han actualizado %1$d de %2$d canciones. Algunos archivos no pudieron ser editados.</string>
     <string name="batch_edit_remove_all_art">Eliminar todas las portadas</string>
     <string name="batch_edit_set_cover_art">Establecer portada para todas</string>
-    <string name="batch_edit_success">Se han actualizado correctamente %d canciones</string>
-    <string name="batch_edit_toolbar_title">Editar %d canciones</string>
+    <string name="batch_edit_success">Se han actualizado correctamente %1$d canciones</string>
+    <string name="batch_edit_toolbar_title">Editar %1$d canciones</string>
     <string name="cancel">Cancelar</string>
     <string name="cd_switch_on">Activar</string>
     <string name="close_notification_player">Cerrar reproductor</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Eliminar</string>
     <string name="delete_songs_permanent_message">Estas canciones se eliminarán permanentemente de tu dispositivo y no se podrán recuperar.</string>
     <string name="dev_test_crash_message">Cierre forzado de prueba provocado desde las Opciones de Desarrollador - Esto es intencionado para probar el sistema de informe de errores.</string>
-    <string name="disc_number_header">Disco %d</string>
+    <string name="disc_number_header">Disco %1$d</string>
     <string name="dismiss">Descartar</string>
     <string name="do_not_show_again">No volver a mostrar</string>
     <string name="duplicates_group_count">%1$d copias</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d grupos · %2$d pistas</string>
     <string name="duplicates_title">Pistas duplicadas</string>
     <string name="error">Error</string>
-    <string name="error_loading_album">Error al cargar los datos del álbum: %s</string>
-    <string name="error_loading_artist">Error al cargar los datos del artista: %s</string>
+    <string name="error_loading_album">Error al cargar los datos del álbum: %1$s</string>
+    <string name="error_loading_artist">Error al cargar los datos del artista: %1$s</string>
     <string name="error_unknown">Error desconocido</string>
     <string name="export_failed_format">Error al exportar: %1$s</string>
     <string name="external_playback_error">No se puede abrir ese archivo de audio.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Error al buscar letras</string>
     <string name="fetch_lyrics_show_options_subtitle">Abrir siempre el selector en lugar de aplicar automáticamente la primera coincidencia</string>
     <string name="fetch_lyrics_show_options_title">Mostrar opciones de letras</string>
-    <string name="found_n_matches_format">Se encontraron %d coincidencias</string>
+    <string name="found_n_matches_format">Se encontraron %1$d coincidencias</string>
     <string name="glance_widget_description">Widget adaptable que se ajusta a su tamaño</string>
     <string name="grant_permission_button">Conceder permiso</string>
     <string name="import_file">Importar</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Las letras en línea están desactivadas en los ajustes.</string>
     <string name="lyrics_save_failed">Error al guardar las letras</string>
     <string name="lyrics_saved_successfully">Letras guardadas correctamente</string>
-    <string name="lyrics_server_error">Error del servidor (código %d). Inténtalo de nuevo más tarde.</string>
+    <string name="lyrics_server_error">Error del servidor (código %1$d). Inténtalo de nuevo más tarde.</string>
     <string name="metadata_edit_write_interrupted">Guardado interrumpido. Se conservó una copia y la canción se restaurará más tarde.</string>
     <string name="metadata_edit_write_still_pending">No se guardó: hay que restaurar la canción. Permite el acceso, libera espacio y reintenta.</string>
     <string name="metadata_restore_permission_prompt">Permite el acceso para restaurar canciones guardadas de forma incompleta.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Sincronizada (con marcas de tiempo)</string>
     <string name="search">Buscar</string>
     <string name="search_lyrics_online_prompt">¿Te gustaría buscar letras en línea?</string>
-    <string name="searched_for_x_format">Se buscó "%s"</string>
+    <string name="searched_for_x_format">Se buscó "%1$s"</string>
     <string name="searching_lyrics">Buscando letras…</string>
     <string name="setcat_find_duplicates_subtitle">Analiza tu biblioteca en busca de pistas que aparecen más de una vez.</string>
     <string name="setcat_find_duplicates_title">Buscar pistas duplicadas</string>

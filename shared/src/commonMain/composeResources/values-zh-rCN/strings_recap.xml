@@ -27,10 +27,10 @@
         <item quantity="other">分钟</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="other">相当于不间断地听了约 %d 天音乐。</item>
+        <item quantity="other">相当于不间断地听了约 %1$d 天音乐。</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="other">相当于不间断地听了约 %d 小时音乐。</item>
+        <item quantity="other">相当于不间断地听了约 %1$d 小时音乐。</item>
     </plurals>
     <string name="recap_minutes_daily_average">日均收听</string>
     <string name="recap_minutes_active_days">有音乐的日子</string>
@@ -63,15 +63,15 @@
     <string name="recap_decade_detail">你收听的音乐中有 %1$s 发行于这个年代。</string>
     <string name="recap_albums_kicker">你最爱的专辑</string>
     <plurals name="recap_unique_albums">
-        <item quantity="other">你常听的专辑有 %d 张</item>
+        <item quantity="other">你常听的专辑有 %1$d 张</item>
     </plurals>
     <string name="recap_artists_kicker">你最爱的艺人</string>
     <plurals name="recap_unique_artists">
-        <item quantity="other">你听了 %d 位不同的艺人</item>
+        <item quantity="other">你听了 %1$d 位不同的艺人</item>
     </plurals>
     <string name="recap_songs_kicker">你最爱的歌曲</string>
     <plurals name="recap_unique_songs">
-        <item quantity="other">你播放了 %d 首不同的歌曲</item>
+        <item quantity="other">你播放了 %1$d 首不同的歌曲</item>
     </plurals>
     <string name="recap_summary_kicker">一眼看尽你的一年</string>
     <string name="recap_summary_title">我的 %1$d 音乐回顾</string>

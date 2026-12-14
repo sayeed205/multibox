@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Yedekleme görevi başlatılıyor.</string>
     <string name="backup_progress_starting_task">Geri yükleme görevi başlatılıyor.</string>
     <string name="batch_edit_cover_art_heading">Toplu Kapak Resmi</string>
-    <string name="batch_edit_cover_art_hint">Bu işlem seçilen tüm %d şarkının kapak resmini değiştirecektir</string>
+    <string name="batch_edit_cover_art_hint">Bu işlem seçilen tüm %1$d şarkının kapak resmini değiştirecektir</string>
     <string name="batch_edit_failed">Şarkılar güncellenemedi</string>
     <string name="batch_edit_info_message">Yalnızca değiştirilen alanlar güncellenecektir. Mevcut değerleri korumak için alanları boş bırakın.</string>
     <string name="batch_edit_mixed_values">(Karma değerler)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">%2$d şarkıdan %1$d tanesi güncellendi. Bazı dosyalar düzenlenemedi.</string>
     <string name="batch_edit_remove_all_art">Tüm Kapak Resimlerini Kaldır</string>
     <string name="batch_edit_set_cover_art">Tümü için Kapak Resmi Ayarla</string>
-    <string name="batch_edit_success">%d şarkı başarıyla güncellendi</string>
-    <string name="batch_edit_toolbar_title">%d Şarkıyı Düzenle</string>
+    <string name="batch_edit_success">%1$d şarkı başarıyla güncellendi</string>
+    <string name="batch_edit_toolbar_title">%1$d Şarkıyı Düzenle</string>
     <string name="cancel">İptal</string>
     <string name="cd_switch_on">Aç</string>
     <string name="close_notification_player">Oynatıcıyı kapat</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Sil</string>
     <string name="delete_songs_permanent_message">Bu şarkılar cihazınızdan kalıcı olarak silinecektir ve geri getirilemez.</string>
     <string name="dev_test_crash_message">Geliştirici Seçeneklerinden tetiklenen test çökmesi - Bu, çökme raporlama sistemini test etmek için kasıtlıdır</string>
-    <string name="disc_number_header">Disk %d</string>
+    <string name="disc_number_header">Disk %1$d</string>
     <string name="dismiss">Kapat</string>
     <string name="do_not_show_again">Bir daha gösterme</string>
     <string name="duplicates_group_count">%1$d kopya</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d grup · %2$d parça</string>
     <string name="duplicates_title">Yinelenen parçalar</string>
     <string name="error">Hata</string>
-    <string name="error_loading_album">Albüm verileri yüklenirken hata oluştu: %s</string>
-    <string name="error_loading_artist">Sanatçı verileri yüklenirken hata oluştu: %s</string>
+    <string name="error_loading_album">Albüm verileri yüklenirken hata oluştu: %1$s</string>
+    <string name="error_loading_artist">Sanatçı verileri yüklenirken hata oluştu: %1$s</string>
     <string name="error_unknown">Bilinmeyen hata</string>
     <string name="export_failed_format">Dışa aktarma başarısız oldu: %1$s</string>
     <string name="external_playback_error">Bu ses dosyası açılamadı.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Şarkı sözleri aranamadı</string>
     <string name="fetch_lyrics_show_options_subtitle">İlk eşleşmeyi otomatik uygulamak yerine her zaman seçiciyi aç</string>
     <string name="fetch_lyrics_show_options_title">Söz seçeneklerini göster</string>
-    <string name="found_n_matches_format">%d eşleşme bulundu</string>
+    <string name="found_n_matches_format">%1$d eşleşme bulundu</string>
     <string name="glance_widget_description">Boyutuna göre uyum sağlayan duyarlı araç takımı (widget)</string>
     <string name="grant_permission_button">İzin Ver</string>
     <string name="import_file">İçe aktar</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Çevrimiçi şarkı sözleri ayarlardan devre dışı bırakıldı.</string>
     <string name="lyrics_save_failed">Şarkı sözleri kaydedilemedi</string>
     <string name="lyrics_saved_successfully">Şarkı sözleri başarıyla kaydedildi</string>
-    <string name="lyrics_server_error">Sunucu hatası (kod %d). Lütfen daha sonra tekrar deneyin.</string>
+    <string name="lyrics_server_error">Sunucu hatası (kod %1$d). Lütfen daha sonra tekrar deneyin.</string>
     <string name="metadata_edit_write_interrupted">Kaydetme yarıda kesildi. Tam bir kopya saklandı, şarkı daha sonra geri yüklenecek.</string>
     <string name="metadata_edit_write_still_pending">Kaydedilmedi: önce şarkı geri yüklenmeli. İzin verin, yer açın ve tekrar deneyin.</string>
     <string name="metadata_restore_permission_prompt">Eksik kaydedilen şarkıları geri yüklemek için izin verin.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Senkronize (zaman damgalı)</string>
     <string name="search">Ara</string>
     <string name="search_lyrics_online_prompt">Çevrimiçi şarkı sözü aramak ister misiniz?</string>
-    <string name="searched_for_x_format">"%s" için arama yapıldı</string>
+    <string name="searched_for_x_format">"%1$s" için arama yapıldı</string>
     <string name="searching_lyrics">Şarkı sözleri aranıyor…</string>
     <string name="setcat_find_duplicates_subtitle">Kitaplığınızı birden fazla kez görünen parçalar için tarayın.</string>
     <string name="setcat_find_duplicates_title">Yinelenen parçaları bul</string>

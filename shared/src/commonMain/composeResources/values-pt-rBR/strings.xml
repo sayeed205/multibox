@@ -49,10 +49,10 @@
     <string name="failed_to_fetch_lyrics_from_remote">Não foi possível buscar a letra no servidor remoto</string>
     <string name="lyrics_fetch_timeout">A conexão expirou. Verifique sua conexão com a internet.</string>
     <string name="lyrics_network_error">Erro de rede. Verifique sua conexão com a internet.</string>
-    <string name="lyrics_server_error">Erro no servidor (código %d). Tente novamente mais tarde.</string>
+    <string name="lyrics_server_error">Erro no servidor (código %1$d). Tente novamente mais tarde.</string>
     <string name="lyrics_remote_disabled">A busca de letras na internet está desativada nas configurações.</string>
-    <string name="found_n_matches_format">Resultados encontrados: %d</string>
-    <string name="searched_for_x_format">Pesquisa por "%s"</string>
+    <string name="found_n_matches_format">Resultados encontrados: %1$d</string>
+    <string name="searched_for_x_format">Pesquisa por "%1$s"</string>
     <string name="searching_lyrics">Pesquisando letras…</string>
     <string name="lyrics_already_available">As letras já estão disponíveis. A busca online foi ignorada.</string>
     <string name="lyrics_embedded_already_available">Já foram encontradas letras incorporadas ao arquivo. A busca online foi ignorada.</string>
@@ -96,7 +96,7 @@
     <string name="next_track">Próxima faixa</string>
     <string name="play_playback">Reproduzir</string>
     <string name="playlist_not_found">Playlist não encontrada.</string>
-    <string name="disc_number_header">Disco %d</string>
+    <string name="disc_number_header">Disco %1$d</string>
 
 
 
@@ -110,11 +110,11 @@
 
     <string name="invalid_album_id">ID de álbum inválido</string>
     <string name="album_id_not_found">ID do álbum não encontrado</string>
-    <string name="error_loading_album">Erro ao carregar os dados do álbum: %s</string>
+    <string name="error_loading_album">Erro ao carregar os dados do álbum: %1$s</string>
     <string name="album_not_found">Álbum não encontrado</string>
     <string name="invalid_artist_id">ID de artista inválido</string>
     <string name="artist_id_not_found">ID do artista não encontrado</string>
-    <string name="error_loading_artist">Erro ao carregar os dados do artista: %s</string>
+    <string name="error_loading_artist">Erro ao carregar os dados do artista: %1$s</string>
     <string name="could_not_find_artist">Não foi possível encontrar o artista</string>
     <string name="no_valid_songs">Nenhuma música válida encontrada para reproduzir</string>
 
@@ -224,16 +224,16 @@
     <string name="backup_manifest_schema_v">v%1$d</string>
     <string name="backup_manifest_device_line">%1$s %2$s</string>
 
-    <string name="batch_edit_toolbar_title">Editar %d músicas</string>
+    <string name="batch_edit_toolbar_title">Editar %1$d músicas</string>
     <string name="batch_edit_info_message">Somente os campos alterados serão atualizados. Deixe os campos vazios para manter os valores atuais.</string>
     <string name="batch_edit_mixed_values">(Valores diferentes)</string>
     <string name="batch_edit_optional">(Opcional: deixe em branco para ignorar)</string>
-    <string name="batch_edit_success">%d músicas atualizadas com sucesso</string>
+    <string name="batch_edit_success">%1$d músicas atualizadas com sucesso</string>
     <string name="batch_edit_partial_success">%1$d de %2$d músicas atualizadas. Não foi possível editar alguns arquivos.</string>
     <string name="batch_edit_failed">Não foi possível atualizar as músicas</string>
 
     <string name="batch_edit_cover_art_heading">Edição de capas em lote</string>
-    <string name="batch_edit_cover_art_hint">Isso substituirá a capa de todas as %d músicas selecionadas</string>
+    <string name="batch_edit_cover_art_hint">Isso substituirá a capa de todas as %1$d músicas selecionadas</string>
     <string name="batch_edit_set_cover_art">Definir capa para todas</string>
     <string name="batch_edit_remove_all_art">Remover todas as capas</string>
     <string name="batch_edit_multiple_covers">(Várias capas diferentes)</string>

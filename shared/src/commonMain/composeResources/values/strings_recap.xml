@@ -36,12 +36,12 @@
         <item quantity="other">minutes</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">That’s about %d day of nonstop music.</item>
-        <item quantity="other">That’s about %d days of nonstop music.</item>
+        <item quantity="one">That’s about %1$d day of nonstop music.</item>
+        <item quantity="other">That’s about %1$d days of nonstop music.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">That’s about %d hour of nonstop music.</item>
-        <item quantity="other">That’s about %d hours of nonstop music.</item>
+        <item quantity="one">That’s about %1$d hour of nonstop music.</item>
+        <item quantity="other">That’s about %1$d hours of nonstop music.</item>
     </plurals>
     <string name="recap_minutes_daily_average">Daily average</string>
     <string name="recap_minutes_active_days">Days with music</string>
@@ -90,18 +90,18 @@
     <!-- Top albums, artists and songs -->
     <string name="recap_albums_kicker">Your top albums</string>
     <plurals name="recap_unique_albums">
-        <item quantity="one">%d album in your rotation</item>
-        <item quantity="other">%d albums in your rotation</item>
+        <item quantity="one">%1$d album in your rotation</item>
+        <item quantity="other">%1$d albums in your rotation</item>
     </plurals>
     <string name="recap_artists_kicker">Your top artist</string>
     <plurals name="recap_unique_artists">
-        <item quantity="one">You listened to %d artist</item>
-        <item quantity="other">You listened to %d different artists</item>
+        <item quantity="one">You listened to %1$d artist</item>
+        <item quantity="other">You listened to %1$d different artists</item>
     </plurals>
     <string name="recap_songs_kicker">Your top song</string>
     <plurals name="recap_unique_songs">
-        <item quantity="one">You played %d song</item>
-        <item quantity="other">You played %d different songs</item>
+        <item quantity="one">You played %1$d song</item>
+        <item quantity="other">You played %1$d different songs</item>
     </plurals>
 
     <!-- Summary -->

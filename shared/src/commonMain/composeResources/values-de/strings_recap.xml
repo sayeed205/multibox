@@ -28,12 +28,12 @@
         <item quantity="other">Minuten</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="one">Das ist etwa %d Tag Musik am Stück.</item>
-        <item quantity="other">Das sind etwa %d Tage Musik am Stück.</item>
+        <item quantity="one">Das ist etwa %1$d Tag Musik am Stück.</item>
+        <item quantity="other">Das sind etwa %1$d Tage Musik am Stück.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="one">Das ist etwa %d Stunde Musik am Stück.</item>
-        <item quantity="other">Das sind etwa %d Stunden Musik am Stück.</item>
+        <item quantity="one">Das ist etwa %1$d Stunde Musik am Stück.</item>
+        <item quantity="other">Das sind etwa %1$d Stunden Musik am Stück.</item>
     </plurals>
     <string name="recap_minutes_daily_average">Tagesdurchschnitt</string>
     <string name="recap_minutes_active_days">Tage mit Musik</string>
@@ -67,18 +67,18 @@
     <string name="recap_decade_detail">%1$s deiner Hörzeit entfiel auf Musik aus diesem Jahrzehnt.</string>
     <string name="recap_albums_kicker">Deine Top-Alben</string>
     <plurals name="recap_unique_albums">
-        <item quantity="one">%d Album in deiner Rotation</item>
-        <item quantity="other">%d Alben in deiner Rotation</item>
+        <item quantity="one">%1$d Album in deiner Rotation</item>
+        <item quantity="other">%1$d Alben in deiner Rotation</item>
     </plurals>
     <string name="recap_artists_kicker">Dein Top-Künstler</string>
     <plurals name="recap_unique_artists">
-        <item quantity="one">Du hast %d Künstler gehört</item>
-        <item quantity="other">Du hast %d verschiedene Künstler gehört</item>
+        <item quantity="one">Du hast %1$d Künstler gehört</item>
+        <item quantity="other">Du hast %1$d verschiedene Künstler gehört</item>
     </plurals>
     <string name="recap_songs_kicker">Dein Top-Song</string>
     <plurals name="recap_unique_songs">
-        <item quantity="one">Du hast %d Song gespielt</item>
-        <item quantity="other">Du hast %d verschiedene Songs gespielt</item>
+        <item quantity="one">Du hast %1$d Song gespielt</item>
+        <item quantity="other">Du hast %1$d verschiedene Songs gespielt</item>
     </plurals>
     <string name="recap_summary_kicker">Dein Jahr auf einen Blick</string>
     <string name="recap_summary_title">Mein Musikjahr %1$d</string>

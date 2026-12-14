@@ -23,8 +23,8 @@
     <string name="presentation_batch_e_manage_presets_title">Gestisci preset</string>
     <string name="presentation_batch_e_more_options_for_song">Altre opzioni per %1$s</string>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="one">%d brano selezionato</item>
-        <item quantity="other">%d brani selezionati</item>
+        <item quantity="one">%1$d brano selezionato</item>
+        <item quantity="other">%1$d brani selezionati</item>
     </plurals>
     <string name="presentation_batch_e_new_playlist_hint">Tocca il pulsante 'Nuova playlist' per iniziare.</string>
     <string name="presentation_batch_e_next_up">Prossimi</string>
@@ -39,7 +39,7 @@
     <string name="presentation_batch_e_queue_subtitle_empty">La coda è vuota per ora.</string>
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
         <item quantity="one">1 traccia in coda.</item>
-        <item quantity="other">%d tracce in coda.</item>
+        <item quantity="other">%1$d tracce in coda.</item>
     </plurals>
     <string name="presentation_batch_e_removed">rimosso</string>
     <string name="presentation_batch_e_reset_presets_message">Questo ripristinerà l'ordine predefinito e la visibilità dei preset. Continuare?</string>

@@ -26,9 +26,9 @@
         <item quantity="zero">لم يتم تحديد أي أغنية</item>
         <item quantity="one">تم تحديد أغنية واحدة</item>
         <item quantity="two">تم تحديد أغنيتين</item>
-        <item quantity="few">تم تحديد %d أغانٍ</item>
-        <item quantity="many">تم تحديد %d أغنية</item>
-        <item quantity="other">تم تحديد %d أغنية</item>
+        <item quantity="few">تم تحديد %1$d أغانٍ</item>
+        <item quantity="many">تم تحديد %1$d أغنية</item>
+        <item quantity="other">تم تحديد %1$d أغنية</item>
     </plurals>
     <string name="presentation_batch_e_new_playlist_hint">المس زر "قائمة تشغيل جديدة" للبدء.</string>
     <string name="presentation_batch_e_next_up">التالي في القائمة</string>
@@ -45,9 +45,9 @@
         <item quantity="zero">لا توجد مسارات منتظرة.</item>
         <item quantity="one">مسار واحد منتظر.</item>
         <item quantity="two">مساران منتظران.</item>
-        <item quantity="few">%d مسارات منتظرة.</item>
-        <item quantity="many">%d مساراً منتظراً.</item>
-        <item quantity="other">%d مسار منتظر.</item>
+        <item quantity="few">%1$d مسارات منتظرة.</item>
+        <item quantity="many">%1$d مساراً منتظراً.</item>
+        <item quantity="other">%1$d مسار منتظر.</item>
     </plurals>
     <string name="presentation_batch_e_removed">تمت الإزالة</string>
     <string name="presentation_batch_e_reset_presets_message">سيؤدي هذا إلى استعادة الترتيب الافتراضي وظهور الإعدادات المسبقة. هل تريد المتابعة؟</string>

@@ -27,10 +27,10 @@
         <item quantity="other">phút</item>
     </plurals>
     <plurals name="recap_minutes_days_equivalent">
-        <item quantity="other">Tương đương khoảng %d ngày nghe nhạc không ngừng nghỉ.</item>
+        <item quantity="other">Tương đương khoảng %1$d ngày nghe nhạc không ngừng nghỉ.</item>
     </plurals>
     <plurals name="recap_minutes_hours_equivalent">
-        <item quantity="other">Tương đương khoảng %d giờ nghe nhạc liên tục.</item>
+        <item quantity="other">Tương đương khoảng %1$d giờ nghe nhạc liên tục.</item>
     </plurals>
     <string name="recap_minutes_daily_average">Trung bình mỗi ngày</string>
     <string name="recap_minutes_active_days">Số ngày có nghe nhạc</string>
@@ -63,15 +63,15 @@
     <string name="recap_decade_detail">%1$s thời gian nghe của bạn đến từ âm nhạc phát hành trong thập kỷ này.</string>
     <string name="recap_albums_kicker">Album hàng đầu</string>
     <plurals name="recap_unique_albums">
-        <item quantity="other">%d album trong danh sách nghe thường xuyên của bạn</item>
+        <item quantity="other">%1$d album trong danh sách nghe thường xuyên của bạn</item>
     </plurals>
     <string name="recap_artists_kicker">Nghệ sĩ hàng đầu</string>
     <plurals name="recap_unique_artists">
-        <item quantity="other">Bạn đã nghe %d nghệ sĩ khác nhau</item>
+        <item quantity="other">Bạn đã nghe %1$d nghệ sĩ khác nhau</item>
     </plurals>
     <string name="recap_songs_kicker">Bài hát hàng đầu</string>
     <plurals name="recap_unique_songs">
-        <item quantity="other">Bạn đã phát %d bài hát khác nhau</item>
+        <item quantity="other">Bạn đã phát %1$d bài hát khác nhau</item>
     </plurals>
     <string name="recap_summary_kicker">Nhìn lại cả năm của bạn</string>
     <string name="recap_summary_title">Âm nhạc năm %1$d của tôi</string>

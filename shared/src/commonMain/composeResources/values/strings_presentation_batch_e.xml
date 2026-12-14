@@ -29,11 +29,11 @@
 
     <plurals name="presentation_batch_e_queue_tracks_lined_up">
         <item quantity="one">1 track lined up.</item>
-        <item quantity="other">%d tracks lined up.</item>
+        <item quantity="other">%1$d tracks lined up.</item>
     </plurals>
     <plurals name="presentation_batch_e_n_songs_selected">
-        <item quantity="one">%d song selected</item>
-        <item quantity="other">%d songs selected</item>
+        <item quantity="one">%1$d song selected</item>
+        <item quantity="other">%1$d songs selected</item>
     </plurals>
 
     <string name="presentation_batch_e_no_playlist_created">No playlist has been created.</string>

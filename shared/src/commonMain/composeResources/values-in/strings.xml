@@ -43,7 +43,7 @@
     <string name="backup_progress_starting_backup_task">Memulai tugas pencadangan.</string>
     <string name="backup_progress_starting_task">Memulai tugas pemulihan.</string>
     <string name="batch_edit_cover_art_heading">Sampul Album Massal</string>
-    <string name="batch_edit_cover_art_hint">Ini akan menggantikan sampul album untuk semua %d lagu terpilih</string>
+    <string name="batch_edit_cover_art_hint">Ini akan menggantikan sampul album untuk semua %1$d lagu terpilih</string>
     <string name="batch_edit_failed">Gagal memperbarui lagu</string>
     <string name="batch_edit_info_message">Hanya kolom yang dimodifikasi yang akan diperbarui. Biarkan kolom kosong untuk mempertahankan nilai yang ada.</string>
     <string name="batch_edit_mixed_values">(Nilai campuran)</string>
@@ -52,8 +52,8 @@
     <string name="batch_edit_partial_success">Diperbarui %1$d dari %2$d lagu. Beberapa file tidak dapat diedit.</string>
     <string name="batch_edit_remove_all_art">Hapus Semua Sampul Album</string>
     <string name="batch_edit_set_cover_art">Atur Sampul Album untuk Semua</string>
-    <string name="batch_edit_success">Berhasil memperbarui %d lagu</string>
-    <string name="batch_edit_toolbar_title">Edit %d Lagu</string>
+    <string name="batch_edit_success">Berhasil memperbarui %1$d lagu</string>
+    <string name="batch_edit_toolbar_title">Edit %1$d Lagu</string>
     <string name="cancel">Batal</string>
     <string name="cd_switch_on">Nyalakan</string>
     <string name="close_notification_player">Tutup pemutar</string>
@@ -63,7 +63,7 @@
     <string name="delete_action">Hapus</string>
     <string name="delete_songs_permanent_message">Lagu-lagu ini akan dihapus secara permanen dari perangkat Anda dan tidak dapat dipulihkan.</string>
     <string name="dev_test_crash_message">Crash uji coba dipicu dari Opsi Pengembang - Ini disengaja untuk menguji sistem pelaporan crash</string>
-    <string name="disc_number_header">Disc %d</string>
+    <string name="disc_number_header">Disc %1$d</string>
     <string name="dismiss">Tutup</string>
     <string name="do_not_show_again">Jangan tampilkan lagi</string>
     <string name="duplicates_group_count">%1$d salinan</string>
@@ -72,8 +72,8 @@
     <string name="duplicates_summary">%1$d grup · %2$d trek</string>
     <string name="duplicates_title">Trek duplikat</string>
     <string name="error">Kesalahan</string>
-    <string name="error_loading_album">Kesalahan memuat data album: %s</string>
-    <string name="error_loading_artist">Kesalahan memuat data artis: %s</string>
+    <string name="error_loading_album">Kesalahan memuat data album: %1$s</string>
+    <string name="error_loading_artist">Kesalahan memuat data artis: %1$s</string>
     <string name="error_unknown">Kesalahan tidak dikenal</string>
     <string name="export_failed_format">Gagal mengekspor: %1$s</string>
     <string name="external_playback_error">Tidak dapat membuka file audio tersebut.</string>
@@ -82,7 +82,7 @@
     <string name="failed_to_search_for_lyrics">Gagal mencari lirik</string>
     <string name="fetch_lyrics_show_options_subtitle">Selalu buka pemilih alih-alih menerapkan kecocokan pertama secara otomatis</string>
     <string name="fetch_lyrics_show_options_title">Tampilkan opsi lirik</string>
-    <string name="found_n_matches_format">Ditemukan %d kecocokan</string>
+    <string name="found_n_matches_format">Ditemukan %1$d kecocokan</string>
     <string name="glance_widget_description">Widget responsif yang beradaptasi dengan ukurannya</string>
     <string name="grant_permission_button">Berikan Izin</string>
     <string name="import_file">Impor</string>
@@ -104,7 +104,7 @@
     <string name="lyrics_remote_disabled">Lirik online dinonaktifkan di pengaturan.</string>
     <string name="lyrics_save_failed">Gagal menyimpan lirik</string>
     <string name="lyrics_saved_successfully">Lirik berhasil disimpan</string>
-    <string name="lyrics_server_error">Kesalahan server (kode %d). Silakan coba lagi nanti.</string>
+    <string name="lyrics_server_error">Kesalahan server (kode %1$d). Silakan coba lagi nanti.</string>
     <string name="metadata_edit_write_interrupted">Penyimpanan terputus. Salinan lengkap disimpan dan lagu akan dipulihkan nanti.</string>
     <string name="metadata_edit_write_still_pending">Tidak disimpan: lagu harus dipulihkan dulu. Izinkan akses, kosongkan ruang, lalu coba lagi.</string>
     <string name="metadata_restore_permission_prompt">Izinkan akses untuk memulihkan lagu yang tidak tersimpan dengan lengkap.</string>
@@ -184,7 +184,7 @@
     <string name="save_synced_lyrics">Synced (dengan timestamp)</string>
     <string name="search">Cari</string>
     <string name="search_lyrics_online_prompt">Apakah Anda ingin mencari lirik secara online?</string>
-    <string name="searched_for_x_format">Mencari "%s"</string>
+    <string name="searched_for_x_format">Mencari "%1$s"</string>
     <string name="searching_lyrics">Mencari lirik…</string>
     <string name="setcat_find_duplicates_subtitle">Pindai pustaka Anda untuk mencari trek yang muncul lebih dari sekali.</string>
     <string name="setcat_find_duplicates_title">Temukan trek duplikat</string>
