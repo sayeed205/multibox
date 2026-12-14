@@ -22,7 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -429,9 +429,8 @@ fun LyricsMoreBottomSheet(
                             leadingContent = { SymbolIcon(symbol = MaterialSymbols.Translate, contentDescription = null) },
                             trailingContent = if (isTranslatingLyrics) {
                                 {
-                                    CircularProgressIndicator(
+                                    LoadingIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
                                         color = accentColor
                                     )
                                 }

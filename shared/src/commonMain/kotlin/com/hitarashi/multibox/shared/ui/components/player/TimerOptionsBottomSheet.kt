@@ -31,7 +31,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimeScroll
 import androidx.compose.material3.VibrantTimePickerDialog
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,7 +94,7 @@ fun TimerOptionsBottomSheet(
     val hapticFeedback = LocalHapticFeedback.current
     var timerSliderPosition by remember { mutableFloatStateOf(0f) }
     var prevTimerIndex by rememberSaveable { mutableIntStateOf(0) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
     val isSwitchEnabled = isEndOfTrackTimerActive
 

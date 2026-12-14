@@ -44,7 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -60,12 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -194,7 +194,7 @@ fun EmbeddedLyricsPane(
 
     val coroutineScope = rememberCoroutineScope()
 
-    val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val moreSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     var showMoreSheet by remember { mutableStateOf(false) }
     var showSyncControls by remember { mutableStateOf(false) }
     var showSaveLyricsDialog by remember { mutableStateOf(false) }
@@ -281,15 +281,14 @@ fun EmbeddedLyricsPane(
         autoscrollAnimationSpec ?: tween(durationMillis = 350, easing = FastOutSlowInEasing)
     }
 
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val copyLineActionLabel = stringResource(Res.string.lyrics_copy_line_action)
     val providedByText = stringResource(Res.string.lyrics_provided_by)
 
-    val copyLyricsToClipboard: (String) -> Unit = remember(clipboardManager) {
+    val copyLyricsToClipboard: (String) -> Unit = remember(copyToClipboard) {
         { textToCopy ->
             if (textToCopy.isNotBlank()) {
-                clipboardManager.setText(AnnotatedString(textToCopy))
+                copyToClipboard(textToCopy)
             }
         }
     }

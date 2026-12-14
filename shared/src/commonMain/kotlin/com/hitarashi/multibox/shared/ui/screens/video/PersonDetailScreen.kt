@@ -82,6 +82,7 @@ import com.hitarashi.multibox.shared.presentation.viewmodel.PersonDetailViewMode
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 private enum class AllCreditsTab(val label: String) {
@@ -717,8 +718,8 @@ private fun formatLifeDates(birthdayRaw: String?, deathdayRaw: String?): String?
         ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
         ?: kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     val rawAge = endDate.year - birthDate.year -
-        if (endDate.monthNumber < birthDate.monthNumber ||
-            (endDate.monthNumber == birthDate.monthNumber && endDate.dayOfMonth < birthDate.dayOfMonth)
+        if (endDate.month.number < birthDate.month.number ||
+            (endDate.month.number == birthDate.month.number && endDate.day < birthDate.day)
         ) 1 else 0
     val age = rawAge.takeIf { it in 0..130 }
     return if (deathdayRaw != null && !deathdayRaw.isBlank()) {

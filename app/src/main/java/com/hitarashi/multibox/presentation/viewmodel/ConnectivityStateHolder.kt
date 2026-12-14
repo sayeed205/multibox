@@ -18,6 +18,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -488,7 +489,14 @@ class ConnectivityStateHolder constructor(
     private fun readConnectedWifiSsid(): String? {
         if (!hasFineLocationPermission()) return null
 
-        val info = wifiManager?.connectionInfo ?: return null
+        val info: WifiInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val activeNetwork = connectivityManager.activeNetwork ?: return null
+            connectivityManager.getNetworkCapabilities(activeNetwork)?.transportInfo as? WifiInfo
+                ?: return null
+        } else {
+            @Suppress("DEPRECATION")
+            wifiManager?.connectionInfo ?: return null
+        }
         if (info.supplicantState != android.net.wifi.SupplicantState.COMPLETED) return null
 
         var ssid = info.ssid

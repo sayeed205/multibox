@@ -3,9 +3,7 @@
 package com.hitarashi.multibox.shared.ui.screens.settings
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -79,13 +77,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.LoadingIndicator
@@ -93,6 +91,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.IconButtonDefaults
@@ -100,7 +100,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -132,9 +134,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -328,18 +330,69 @@ internal fun BackupSectionSelectionDialog(
                             )
                         },
                         bottomBar = {
-                            BottomAppBar(
-                                windowInsets = WindowInsets.navigationBars,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Absolute.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                HorizontalFloatingToolbar(
+                                    expanded = true,
+                                    colors = FloatingToolbarDefaults.standardFloatingToolbarColors().copy(
+                                        toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ),
+                                    floatingActionButton = {
+                                        ExtendedFloatingActionButton(
+                                            onClick = { closeDialog(onConfirm) },
+                                            modifier = Modifier.height(48.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            containerColor = if (operation == BackupOperationType.EXPORT) {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            },
+                                            contentColor = if (operation == BackupOperationType.EXPORT) {
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            }
+                                        ) {
+                                            if (inProgress) {
+                                                LoadingIndicator(modifier = Modifier.height(20.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = if (operation == BackupOperationType.EXPORT) stringResource(Res.string.backup_exporting) else stringResource(Res.string.backup_importing),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    SymbolIcon(
+                                                        symbol = if (operation == BackupOperationType.EXPORT) {
+                                                            MaterialSymbols.Save
+                                                        } else {
+                                                            MaterialSymbols.UploadFile
+                                                        },
+                                                        contentDescription = confirmLabel
+                                                    )
+
+                                                    Text(
+                                                        text = if (operation == BackupOperationType.EXPORT) {
+                                                            stringResource(Res.string.setcat_export_backup_title)
+                                                        } else {
+                                                            stringResource(Res.string.setcat_import_backup_title)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(start = 10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -351,7 +404,8 @@ internal fun BackupSectionSelectionDialog(
                                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                         ) {
-                                            SymbolIcon(symbol = MaterialSymbols.SelectAll,
+                                            SymbolIcon(
+                                                symbol = MaterialSymbols.SelectAll,
                                                 contentDescription = stringResource(Res.string.cd_select_all)
                                             )
                                         }
@@ -363,59 +417,10 @@ internal fun BackupSectionSelectionDialog(
                                                 contentColor = MaterialTheme.colorScheme.onSurface
                                             )
                                         ) {
-                                            SymbolIcon(symbol = MaterialSymbols.Deselect,
+                                            SymbolIcon(
+                                                symbol = MaterialSymbols.Deselect,
                                                 contentDescription = stringResource(Res.string.cd_clear_selection)
                                             )
-                                        }
-                                    }
-
-                                    ExtendedFloatingActionButton(
-                                        onClick = { closeDialog(onConfirm) },
-                                        modifier = Modifier
-                                            .padding(end = 6.dp)
-                                            .height(48.dp),
-                                        shape = RoundedCornerShape(16.dp),
-                                        containerColor = if (operation == BackupOperationType.EXPORT) {
-                                            MaterialTheme.colorScheme.tertiaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        },
-                                        contentColor = if (operation == BackupOperationType.EXPORT) {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        }
-                                    ) {
-                                        if (inProgress) {
-                                            LoadingIndicator(modifier = Modifier.height(20.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = if (operation == BackupOperationType.EXPORT) stringResource(Res.string.backup_exporting) else stringResource(Res.string.backup_importing),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        } else {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                SymbolIcon(
-                                                    symbol = if (operation == BackupOperationType.EXPORT) {
-                                                        MaterialSymbols.Save
-                                                    } else {
-                                                        MaterialSymbols.UploadFile
-                                                    },
-                                                    contentDescription = confirmLabel
-                                                )
-
-                                                Text(
-                                                    text = if (operation == BackupOperationType.EXPORT) {
-                                                        stringResource(Res.string.setcat_export_backup_title)
-                                                    } else {
-                                                        stringResource(Res.string.setcat_import_backup_title)
-                                                    }
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -870,42 +875,39 @@ internal fun ImportFileSelectionDialog(
                             )
                         },
                         bottomBar = {
-                            BottomAppBar(
-                                windowInsets = WindowInsets.navigationBars,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
+                                ExtendedFloatingActionButton(
+                                    onClick = onBrowseFile,
+                                    modifier = Modifier.height(48.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ) {
-                                    ExtendedFloatingActionButton(
-                                        onClick = onBrowseFile,
-                                        modifier = Modifier.height(48.dp),
-                                        shape = RoundedCornerShape(16.dp),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ) {
-                                        if (isInspecting) {
-                                            LoadingIndicator(modifier = Modifier.height(20.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(Res.string.import_inspecting),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        } else {
-                                            SymbolIcon(symbol = MaterialSymbols.UploadFile,
-                                                contentDescription = null
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(Res.string.import_browse_file),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
+                                    if (isInspecting) {
+                                        LoadingIndicator(modifier = Modifier.height(20.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(Res.string.import_inspecting),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    } else {
+                                        SymbolIcon(
+                                            symbol = MaterialSymbols.UploadFile,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(Res.string.import_browse_file),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
@@ -1272,8 +1274,10 @@ internal fun BackupEncryptionDialog(
     onConfirm: (String?) -> Unit
 ) {
     var encryptEnabled by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
+    val confirmPasswordState = rememberTextFieldState()
+    val password = passwordState.text.toString()
+    val confirmPassword = confirmPasswordState.text.toString()
 
     val passwordTooShort = encryptEnabled && password.isNotEmpty() && password.length < 4
     val passwordsMismatch = encryptEnabled && confirmPassword.isNotEmpty() && password != confirmPassword
@@ -1299,29 +1303,23 @@ internal fun BackupEncryptionDialog(
                     )
                 }
                 if (encryptEnabled) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                    OutlinedSecureTextField(
+                        state = passwordState,
                         label = { Text(stringResource(Res.string.backup_password_hint)) },
-                        singleLine = true,
                         isError = passwordTooShort,
                         supportingText = if (passwordTooShort) {
                             { Text(stringResource(Res.string.backup_password_too_short)) }
                         } else null,
-                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it },
+                    OutlinedSecureTextField(
+                        state = confirmPasswordState,
                         label = { Text(stringResource(Res.string.backup_password_confirm_hint)) },
-                        singleLine = true,
                         isError = passwordsMismatch,
                         supportingText = if (passwordsMismatch) {
                             { Text(stringResource(Res.string.backup_password_mismatch)) }
                         } else null,
-                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1348,7 +1346,8 @@ internal fun BackupPasswordPromptDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
+    val password = passwordState.text.toString()
 
     AlertDialog(
         onDismissRequest = { if (!isInspecting) onDismiss() },
@@ -1359,17 +1358,14 @@ internal fun BackupPasswordPromptDialog(
                     text = stringResource(Res.string.backup_encrypted_prompt_body),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text(stringResource(Res.string.backup_password_hint)) },
-                    singleLine = true,
                     enabled = !isInspecting,
                     isError = wrongPassword,
                     supportingText = if (wrongPassword) {
                         { Text(stringResource(Res.string.backup_wrong_password)) }
                     } else null,
-                    visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )

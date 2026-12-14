@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.number
 import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.recap_cd_chart_entry
 import org.jetbrains.compose.resources.stringResource
@@ -69,8 +70,8 @@ internal fun recapDayFullName(day: DayOfWeek): String = when (day) {
 }
 
 internal fun recapFormatMediumDate(date: LocalDate): String {
-    val month = RECAP_MONTH_SHORT_NAMES.getOrElse(date.monthNumber - 1) { date.monthNumber.toString() }
-    return "$month ${date.dayOfMonth}, ${date.year}"
+    val month = RECAP_MONTH_SHORT_NAMES.getOrElse(date.month.number - 1) { date.month.number.toString() }
+    return "$month ${date.day}, ${date.year}"
 }
 
 internal fun recapHourLabel(hour24: Int): String = when {

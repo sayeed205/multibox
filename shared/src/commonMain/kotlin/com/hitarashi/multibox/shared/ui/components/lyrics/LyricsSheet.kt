@@ -56,7 +56,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -80,8 +81,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -297,8 +298,7 @@ fun LyricsSheet(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val lyricsCopiedMessage = stringResource(Res.string.lyrics_copied)
     val lineCopiedMessage = stringResource(Res.string.lyrics_line_copied)
     val copyLineActionLabel = stringResource(Res.string.lyrics_copy_line_action)
@@ -306,15 +306,13 @@ fun LyricsSheet(
 
     fun copyLyricsToClipboard(text: String, confirmation: String) {
         if (text.isBlank()) return
-        coroutineScope.launch {
-            try {
-                clipboard.setText(AnnotatedString(text))
-                onShowMessage?.invoke(confirmation)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lyricsSheetLogger.w(e) { "Failed to copy lyrics to the clipboard" }
-            }
+        try {
+            copyToClipboard(text)
+            onShowMessage?.invoke(confirmation)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lyricsSheetLogger.w(e) { "Failed to copy lyrics to the clipboard" }
         }
     }
 
@@ -368,7 +366,7 @@ fun LyricsSheet(
     var immersiveMode by remember { mutableStateOf(false) }
     var interactionCounter by remember { mutableIntStateOf(0) }
     var showMoreSheet by remember { mutableStateOf(false) }
-    val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val moreSheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
     val hapticFeedback = LocalHapticFeedback.current
     var dragOffset by remember { mutableFloatStateOf(0f) }

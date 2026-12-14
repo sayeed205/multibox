@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -32,12 +33,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +76,7 @@ import com.hitarashi.multibox.shared.ui.platform.materialSymbol
 import com.hitarashi.multibox.shared.ui.theme.RoundedSans
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.auth_cd_back
@@ -98,7 +101,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun formatSetupBackupDate(epochMillis: Long): String {
     val dt = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.currentSystemDefault())
     val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-    val month = monthNames[(dt.monthNumber - 1).coerceIn(0, 11)]
+    val month = monthNames[(dt.month.number - 1).coerceIn(0, 11)]
     val hour12 = when {
         dt.hour == 0 -> 12
         dt.hour > 12 -> dt.hour - 12
@@ -106,7 +109,7 @@ internal fun formatSetupBackupDate(epochMillis: Long): String {
     }
     val amPm = if (dt.hour < 12) "AM" else "PM"
     val min = dt.minute.toString().padStart(2, '0')
-    return "$month ${dt.dayOfMonth}, ${dt.year} at $hour12:$min $amPm"
+    return "$month ${dt.day}, ${dt.year} at $hour12:$min $amPm"
 }
 
 @Composable
@@ -198,18 +201,54 @@ fun BackupModuleSelectionDialog(
                             )
                         },
                         bottomBar = {
-                            BottomAppBar(
-                                windowInsets = WindowInsets.navigationBars,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                HorizontalFloatingToolbar(
+                                    expanded = true,
+                                    colors = FloatingToolbarDefaults.standardFloatingToolbarColors().copy(
+                                        toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ),
+                                    floatingActionButton = {
+                                        ExtendedFloatingActionButton(
+                                            onClick = { closeDialog(onConfirm) },
+                                            modifier = Modifier.height(48.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ) {
+                                            if (inProgress) {
+                                                LoadingIndicator(modifier = Modifier.height(20.dp))
+                                                Spacer(modifier = Modifier.size(8.dp))
+                                                Text(
+                                                    text = stringResource(Res.string.presentation_batch_g_backup_restoring),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    SymbolIcon(
+                                                        symbol = MaterialSymbols.Restore,
+                                                        contentDescription = null
+                                                    )
+                                                    Text(
+                                                        text = stringResource(Res.string.presentation_batch_g_backup_restore_selected),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(start = 10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -238,41 +277,6 @@ fun BackupModuleSelectionDialog(
                                                 symbol = MaterialSymbols.Deselect,
                                                 contentDescription = stringResource(Res.string.presentation_batch_g_backup_cd_clear_selection)
                                             )
-                                        }
-                                    }
-
-                                    ExtendedFloatingActionButton(
-                                        onClick = { closeDialog(onConfirm) },
-                                        modifier = Modifier
-                                            .padding(end = 6.dp)
-                                            .height(48.dp),
-                                        shape = RoundedCornerShape(16.dp),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ) {
-                                        if (inProgress) {
-                                            LoadingIndicator(modifier = Modifier.height(20.dp))
-                                            Spacer(modifier = Modifier.size(8.dp))
-                                            Text(
-                                                text = stringResource(Res.string.presentation_batch_g_backup_restoring),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        } else {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                SymbolIcon(
-                                                    symbol = MaterialSymbols.Restore,
-                                                    contentDescription = null
-                                                )
-                                                Text(
-                                                    text = stringResource(Res.string.presentation_batch_g_backup_restore_selected),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
                                         }
                                     }
                                 }

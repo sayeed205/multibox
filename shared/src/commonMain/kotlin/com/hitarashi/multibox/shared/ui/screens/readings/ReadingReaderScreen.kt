@@ -91,7 +91,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.hitarashi.multibox.core.model.media.ReadingDirection
 import com.hitarashi.multibox.shared.ui.components.ConnectedToggleButtonRow
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReaderColorFilter
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingReaderViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -491,9 +493,11 @@ fun ReadingReaderScreen(
                                 LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
                             ) {
                                 Slider(
-                                    value = uiState.currentPage.toFloat(),
+                                    state = rememberSyncedSliderState(
+                                        value = uiState.currentPage.toFloat(),
+                                        valueRange = 0f..(total - 1).toFloat()
+                                    ),
                                     onValueChange = { viewModel.onPageChanged(it.roundToInt()) },
-                                    valueRange = 0f..(total - 1).toFloat(),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -536,7 +540,7 @@ fun ReadingReaderScreen(
         if (showSettingsSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showSettingsSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 val directions = ReadingDirection.entries

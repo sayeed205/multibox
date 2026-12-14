@@ -40,7 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.hitarashi.multibox.shared.ui.components.ShimmerBox
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -364,7 +365,7 @@ private fun CreditsFullListBottomSheet(
     onPersonClick: (MediaCreditPerson) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val isDark = LocalMultiboxDarkTheme.current
     val imageOutline = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
 

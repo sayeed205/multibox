@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ fun TelegramBackfillStatusBanner(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TelegramBackfillStatusBannerContent(
     progress: TelegramBackfillProgress,
@@ -130,13 +132,13 @@ fun TelegramBackfillStatusBannerContent(
                     progress.phase == TelegramBackfillPhase.ENRICHING && progress.pendingHydrationTotal > 0 -> {
                         val frac = (progress.hydratedCount.toFloat() / progress.pendingHydrationTotal.toFloat())
                             .coerceIn(0f, 1f)
-                        LinearProgressIndicator(
+                        LinearWavyProgressIndicator(
                             progress = { frac },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                     progress.phase == TelegramBackfillPhase.SCANNING && progress.totalChannels > 0 -> {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
 

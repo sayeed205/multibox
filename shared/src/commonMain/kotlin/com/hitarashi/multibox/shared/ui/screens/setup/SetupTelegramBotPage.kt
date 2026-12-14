@@ -50,10 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -456,7 +455,7 @@ private fun UnauthorizedRecoveryCard(
     onShowMessage: (String) -> Unit,
     onRetryConnect: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val displayHandle = username?.let { "@$it" }
     Surface(
         shape = AbsoluteSmoothCornerShape(22.dp, 60),
@@ -495,7 +494,7 @@ private fun UnauthorizedRecoveryCard(
                 if (userId != null) {
                     OutlinedButton(
                         onClick = {
-                            clipboard.setText(AnnotatedString(userId.toString()))
+                            copyToClipboard(userId.toString())
                             onShowMessage("Copied ID $userId")
                         },
                         shape = CircleShape,

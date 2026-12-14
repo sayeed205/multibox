@@ -3,9 +3,8 @@
 package com.hitarashi.multibox.shared.ui.screens.settings
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -179,7 +178,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -391,7 +389,7 @@ private fun PerformanceReportCard(
     modifier: Modifier = Modifier
 ) {
     val bridge = rememberPlatformAppBridge()
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val copiedMessage = stringResource(Res.string.device_capabilities_report_copied)
     val shareTitle = stringResource(Res.string.device_capabilities_report_share_title)
     val lagMarkedMessage = stringResource(Res.string.device_capabilities_advanced_diagnostics_marked)
@@ -454,7 +452,7 @@ private fun PerformanceReportCard(
                 OutlinedButton(
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(report))
+                        copyToClipboard(report)
                         bridge.showToast(copiedMessage)
                     }
                 ) {

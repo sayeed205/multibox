@@ -23,7 +23,6 @@ fun HomeOptionsBottomSheet(
 ) {
     Column(modifier.padding(bottom = 32.dp)) {
         ListItem(
-            headlineContent = { Text(stringResource(Res.string.home_option_dj_mashup)) },
             leadingContent = {
                 SymbolIcon(
                     symbol = MaterialSymbols.Equalizer,
@@ -34,6 +33,8 @@ fun HomeOptionsBottomSheet(
                 .padding(20.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onNavigateToMashup)
-        )
+        ) {
+            Text(stringResource(Res.string.home_option_dj_mashup))
+        }
     }
 }

@@ -62,7 +62,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
+import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
@@ -103,7 +105,8 @@ import kotlinx.coroutines.launch
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import com.hitarashi.multibox.shared.ui.components.rememberArtworkColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.ui.screens.video.BrandTonalPillButton
 import com.hitarashi.multibox.shared.ui.screens.video.EpisodicDetailTopBar
 import com.hitarashi.multibox.shared.ui.screens.video.EpisodicOverviewBox
@@ -1049,7 +1052,7 @@ private fun KomikkuDownloadSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -1149,7 +1152,7 @@ private fun ReadingArtworkPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -1277,10 +1280,12 @@ private fun RatingPickerDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Slider(
-                    value = scoreFloat,
-                    onValueChange = { scoreFloat = it },
-                    valueRange = 1f..10f,
-                    steps = 8
+                    state = rememberSyncedSliderState(
+                        value = scoreFloat,
+                        steps = 8,
+                        valueRange = 1f..10f
+                    ),
+                    onValueChange = { scoreFloat = it }
                 )
                 Text(
                     text = "Saved to your connected trackers (AniList, MAL, Kitsu, MangaUpdates, Shikimori, Bangumi & MangaDex).",

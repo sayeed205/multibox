@@ -12,7 +12,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.ts.Ac3Extractor
@@ -73,14 +72,11 @@ internal class AndroidVideoMediaSourceBuilder(
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setSubtitleParserFactory(assSubtitleParserFactory)
 
-        val sources = mutableListOf<MediaSource>(
-            mediaSourceFactory.createMediaSource(
-                MediaItem.fromUri(resolveStreamUri(bundle.videoStream))
-            )
-        )
+        val subtitleConfigs = mutableListOf<MediaItem.SubtitleConfiguration>()
+        val extraSources = mutableListOf<MediaSource>()
 
         bundle.audioStream?.let { audio ->
-            sources += mediaSourceFactory.createMediaSource(
+            extraSources += mediaSourceFactory.createMediaSource(
                 MediaItem.fromUri(resolveStreamUri(audio))
             )
         }
@@ -89,19 +85,23 @@ internal class AndroidVideoMediaSourceBuilder(
             val subUri = resolveStreamUri(sub)
             val lower = sub.fileName.lowercase()
             if (lower.endsWith(".mks") || lower.endsWith(".mkv")) {
-                sources += mediaSourceFactory.createMediaSource(MediaItem.fromUri(subUri))
+                extraSources += mediaSourceFactory.createMediaSource(MediaItem.fromUri(subUri))
             } else {
                 val mime = detectSubtitleMimeType(sub.fileName, sub.mimeType.orEmpty())
-                val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
+                subtitleConfigs += MediaItem.SubtitleConfiguration.Builder(subUri)
                     .setMimeType(mime)
                     .setLanguage(sub.lang ?: "und")
                     .setLabel(sub.qualityLabel)
                     .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                     .build()
-                sources += SingleSampleMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(subConfig, C.TIME_UNSET)
             }
         }
+
+        val videoItem = MediaItem.Builder()
+            .setUri(resolveStreamUri(bundle.videoStream))
+            .setSubtitleConfigurations(subtitleConfigs)
+            .build()
+        val sources = listOf(mediaSourceFactory.createMediaSource(videoItem)) + extraSources
 
         return if (sources.size == 1) {
             sources.first()

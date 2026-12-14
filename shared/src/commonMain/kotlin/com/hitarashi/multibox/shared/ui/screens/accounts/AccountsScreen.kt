@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import com.hitarashi.multibox.core.clients.MediaTrackerProvider
 import com.hitarashi.multibox.data.video.ActiveDeviceAuthSession
 import com.hitarashi.multibox.shared.presentation.viewmodel.VideoTrackerAccountUiModel
@@ -47,7 +46,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,12 +85,14 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import com.hitarashi.multibox.core.clients.ListenBrainzProfileStats
 import com.hitarashi.multibox.core.clients.TrackerAuthMethod
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
@@ -452,7 +454,7 @@ fun AccountsScreen(
         if (showBotManagerSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showBotManagerSheet = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Column(
@@ -1298,10 +1300,7 @@ private fun VideoTrackerCardExtras(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (model.isSyncingHistory) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp
-                )
+                LoadingIndicator(modifier = Modifier.size(16.dp))
             } else {
                 SymbolIcon(
                     symbol = MaterialSymbols.Sync,
@@ -1337,7 +1336,7 @@ private fun DeviceCodeAuthDialog(
 ) {
     val bridge = rememberPlatformAppBridge()
     val unableOpenScreenMsg = stringResource(Res.string.accounts_unable_open_screen)
-    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val session = activeSession.session
     val targetUrl = session.verificationUriComplete ?: session.verificationUri
     AlertDialog(
@@ -1368,7 +1367,7 @@ private fun DeviceCodeAuthDialog(
                         )
                         TextButton(
                             onClick = {
-                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(session.userCode))
+                                copyToClipboard(session.userCode)
                                 bridge.showToast("Code copied")
                             }
                         ) {
@@ -1395,7 +1394,7 @@ private fun DeviceCodeAuthDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(16.dp))
                         Text(
                             text = "Waiting for authorization…",
                             style = MaterialTheme.typography.bodySmall,
@@ -1628,7 +1627,8 @@ private fun ListenBrainzTokenDialog(
 ) {
     val bridge = rememberPlatformAppBridge()
     val unableOpenScreenMsg = stringResource(Res.string.accounts_unable_open_screen)
-    var token by remember { mutableStateOf("") }
+    val tokenState = rememberTextFieldState()
+    val token = tokenState.text.toString()
     var serverUrl by remember { mutableStateOf(initialServerUrl.orEmpty()) }
     val failedState = connectState as? ListenBrainzConnectState.Failed
 
@@ -1641,13 +1641,10 @@ private fun ListenBrainzTokenDialog(
                     text = stringResource(Res.string.accounts_listenbrainz_token_dialog_body),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
+                OutlinedSecureTextField(
+                    state = tokenState,
                     label = { Text(stringResource(Res.string.accounts_listenbrainz_token_hint)) },
-                    singleLine = true,
                     isError = failedState != null && !failedState.invalidUrl,
-                    visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1737,14 +1734,16 @@ private fun TrackerCredentialsSheet(
     val errorText = (signInState as? TrackerSignInState.Failed)?.message
 
     var username by remember(service) { mutableStateOf("") }
-    var password by remember(service) { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
+    val password = passwordState.text.toString()
     var clientId by remember(service) { mutableStateOf("") }
-    var clientSecret by remember(service) { mutableStateOf("") }
+    val clientSecretState = rememberTextFieldState()
+    val clientSecret = clientSecretState.text.toString()
     var manualToken by remember(service) { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -1801,12 +1800,9 @@ private fun TrackerCredentialsSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = { Text("Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1818,12 +1814,9 @@ private fun TrackerCredentialsSheet(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = clientSecret,
-                        onValueChange = { clientSecret = it },
+                    OutlinedSecureTextField(
+                        state = clientSecretState,
                         label = { Text("Personal Client Secret") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1837,12 +1830,9 @@ private fun TrackerCredentialsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (service == ExternalServiceAccount.SHIKIMORI || service == ExternalServiceAccount.BANGUMI) {
-                    OutlinedTextField(
-                        value = clientSecret,
-                        onValueChange = { clientSecret = it },
+                    OutlinedSecureTextField(
+                        state = clientSecretState,
                         label = { Text("OAuth Client Secret") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1907,7 +1897,7 @@ private fun TrackerCredentialsSheet(
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     if (isSubmitting) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
                     } else {
                         Text("Sign In")
                     }

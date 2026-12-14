@@ -4,6 +4,7 @@ import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import kotlin.math.roundToInt
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 internal fun formatShortFileSizeKmp(bytes: Long): String {
@@ -29,7 +30,7 @@ internal fun formatShortDateTimeKmp(epochMs: Long, includeYear: Boolean = false)
     val ldt = kotlin.time.Instant.fromEpochMilliseconds(epochMs)
         .toLocalDateTime(TimeZone.currentSystemDefault())
     val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-    val month = monthNames.getOrElse(ldt.monthNumber - 1) { "Jan" }
+    val month = monthNames.getOrElse(ldt.month.number - 1) { "Jan" }
     val minuteStr = ldt.minute.toString().padStart(2, '0')
     val hourStr = ldt.hour.toString().padStart(2, '0')
     return if (includeYear) {
@@ -39,9 +40,9 @@ internal fun formatShortDateTimeKmp(epochMs: Long, includeYear: Boolean = false)
             ldt.hour > 12 -> ldt.hour - 12
             else -> ldt.hour
         }
-        "$month ${ldt.dayOfMonth}, ${ldt.year} at $hour12:$minuteStr $amPm"
+        "$month ${ldt.day}, ${ldt.year} at $hour12:$minuteStr $amPm"
     } else {
-        "$month ${ldt.dayOfMonth}, $hourStr:$minuteStr"
+        "$month ${ldt.day}, $hourStr:$minuteStr"
     }
 }
 

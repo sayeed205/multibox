@@ -61,7 +61,8 @@ import com.hitarashi.multibox.shared.ui.components.SmartImage
 import com.hitarashi.multibox.presentation.viewmodel.DeckState
 import com.hitarashi.multibox.shared.presentation.viewmodel.MashupViewModel
 import kotlinx.coroutines.launch
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,7 +72,7 @@ fun MashupScreen(
     mashupViewModel: MashupViewModel = koinViewModel()
 ) {
     val mashupUiState by mashupViewModel.uiState.collectAsStateWithLifecycle()
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val scope = rememberCoroutineScope()
 
     Scaffold(

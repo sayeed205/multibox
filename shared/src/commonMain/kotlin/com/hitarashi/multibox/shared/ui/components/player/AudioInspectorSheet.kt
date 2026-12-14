@@ -23,7 +23,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import com.hitarashi.multibox.presentation.viewmodel.UsbDacGateway
 import com.hitarashi.multibox.presentation.viewmodel.UsbDacState
 import com.hitarashi.multibox.shared.ui.components.AudioMetaUtils
 import com.hitarashi.multibox.shared.ui.components.formatOneDecimal
+import com.hitarashi.multibox.shared.ui.components.rememberSyncedSliderState
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbol
 import com.hitarashi.multibox.shared.ui.icons.MaterialSymbols
 import com.hitarashi.multibox.shared.ui.icons.SymbolIcon
@@ -111,7 +113,7 @@ fun AudioInspectorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
@@ -379,9 +381,11 @@ fun AudioInspectorSheet(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Slider(
-                            value = volumePercent.toFloat(),
+                            state = rememberSyncedSliderState(
+                                value = volumePercent.toFloat(),
+                                valueRange = 0f..100f
+                            ),
                             onValueChange = { usbDacGateway.setHardwareVolume(it.toInt()) },
-                            valueRange = 0f..100f,
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
                                 activeTrackColor = MaterialTheme.colorScheme.primary,

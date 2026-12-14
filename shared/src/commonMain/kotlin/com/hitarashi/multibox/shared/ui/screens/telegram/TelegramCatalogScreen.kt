@@ -38,7 +38,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -333,7 +334,7 @@ fun TelegramCatalogScreen(
     if (showChannelPicker && uiState.assignedMusicChannels.size > 1) {
         ModalBottomSheet(
             onDismissRequest = { showChannelPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
@@ -430,7 +431,7 @@ fun TelegramCatalogScreen(
     inspectedTrack?.let { track ->
         ModalBottomSheet(
             onDismissRequest = { inspectTrackId = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             TrackVariantsBottomSheetContent(

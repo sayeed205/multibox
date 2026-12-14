@@ -45,6 +45,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -53,7 +56,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -62,7 +64,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -146,9 +150,11 @@ import com.hitarashi.multibox.shared.ui.selection.rememberDragToSelectState
 import com.hitarashi.multibox.shared.ui.shapes.AbsoluteSmoothCornerShape
 import com.hitarashi.multibox.shared.ui.theme.ShapeCache
 import com.hitarashi.multibox.shared.ui.util.formatSongCount
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -354,19 +360,33 @@ fun SearchScreen(
                     unfocusedContainerColor = Color.Transparent,
                     cursorColor = MaterialTheme.colorScheme.primary
                 )
+                val searchBarState = rememberSearchBarState()
+                val textFieldState = rememberTextFieldState(initialText = searchQuery)
+
+                LaunchedEffect(textFieldState) {
+                    snapshotFlow { textFieldState.text.toString() }.collectLatest { currentText ->
+                        if (searchQuery != currentText) {
+                            searchQuery = currentText
+                            playerViewModel.updateSearchQuery(currentText)
+                        }
+                    }
+                }
+                LaunchedEffect(searchQuery) {
+                    if (textFieldState.text.toString() != searchQuery) {
+                        textFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+                    }
+                }
 
                 Box(Modifier.weight(1f)) {
-                    DockedSearchBar(
+                    SearchBar(
+                        state = searchBarState,
                         inputField = {
                             SearchBarDefaults.InputField(
+                                textFieldState = textFieldState,
+                                searchBarState = searchBarState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(searchInputFocusRequester),
-                                query = searchQuery,
-                                onQueryChange = {
-                                    searchQuery = it
-                                    playerViewModel.updateSearchQuery(it)
-                                },
                                 onSearch = { query ->
                                     if (AppleMusicLinkParser.parse(query) != null) {
                                         openParsedAppleLink(query)
@@ -375,8 +395,6 @@ fun SearchScreen(
                                     }
                                     keyboardController?.hide()
                                 },
-                                expanded = false,
-                                onExpandedChange = {},
                                 placeholder = {
                                     Text(
                                         stringResource(Res.string.search_placeholder),
@@ -393,9 +411,10 @@ fun SearchScreen(
                                     )
                                 },
                                 trailingIcon = {
-                                    if (searchQuery.isNotBlank()) {
+                                    if (textFieldState.text.isNotEmpty()) {
                                         IconButton(
                                             onClick = {
+                                                textFieldState.clearText()
                                                 searchQuery = ""
                                                 playerViewModel.updateSearchQuery("")
                                             },
@@ -415,17 +434,15 @@ fun SearchScreen(
                                 colors = searchBarInputFieldColors
                             )
                         },
-                        expanded = false,
-                        onExpandedChange = {},
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(searchbarCornerRadius)),
+                        shape = RoundedCornerShape(searchbarCornerRadius),
                         colors = SearchBarDefaults.colors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
                             dividerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                             inputFieldColors = searchBarInputFieldColors
-                        ),
-                        content = {}
+                        )
                     )
                 }
 

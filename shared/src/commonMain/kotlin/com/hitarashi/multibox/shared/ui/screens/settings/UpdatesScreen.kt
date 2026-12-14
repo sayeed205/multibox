@@ -3,9 +3,7 @@
 package com.hitarashi.multibox.shared.ui.screens.settings
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -116,7 +114,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -335,9 +333,9 @@ private fun UpdateStatusCard(
                 is UpdateStatus.Downloading -> {
                     val downloadProgress = status.progress
                     if (downloadProgress != null) {
-                        LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
                     } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     SecondaryAction(stringResource(Res.string.updates_action_cancel), onCancel)
                 }
@@ -350,7 +348,7 @@ private fun UpdateStatusCard(
                     PrimaryAction(stringResource(Res.string.updates_action_open_prompt)) {
                         onOpenPrompt(status.confirmPayload)
                     }
-                is UpdateStatus.Installing -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                is UpdateStatus.Installing -> LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 is UpdateStatus.Failed -> {
                     PrimaryAction(stringResource(Res.string.updates_action_check_again), onCheck)
                     SecondaryAction(stringResource(Res.string.updates_action_dismiss), onDismiss)

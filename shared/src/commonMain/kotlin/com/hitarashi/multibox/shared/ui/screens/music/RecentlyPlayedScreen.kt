@@ -81,6 +81,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.auth_cd_back
@@ -665,16 +666,16 @@ private fun resolveTimestampBucket(
         )
     }
 
-    val shortMonth = ShortMonths[(date.monthNumber - 1).coerceIn(0, 11)]
+    val shortMonth = ShortMonths[(date.month.number - 1).coerceIn(0, 11)]
     val shortDow = ShortWeekdays[date.dayOfWeek.ordinal.coerceIn(0, 6)]
 
     return when {
         date == nowDate -> TimestampBucket(date.toString(), todayLabel, false)
         date == nowDate.minus(DatePeriod(days = 1)) -> TimestampBucket(date.toString(), yesterdayLabel, false)
         range == StatsTimeRange.YEAR || range == StatsTimeRange.ALL ->
-            TimestampBucket(date.toString(), "$shortMonth ${date.dayOfMonth}, ${date.year}", false)
+            TimestampBucket(date.toString(), "$shortMonth ${date.day}, ${date.year}", false)
         else ->
-            TimestampBucket(date.toString(), "$shortDow, $shortMonth ${date.dayOfMonth}", false)
+            TimestampBucket(date.toString(), "$shortDow, $shortMonth ${date.day}", false)
     }
 }
 

@@ -111,6 +111,7 @@ import com.hitarashi.multibox.shared.ui.components.rememberArtworkColorScheme
 import com.hitarashi.multibox.shared.presentation.viewmodel.ContinueWatchingEntry
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
+import kotlinx.datetime.number
 
 private val EPISODIC_MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -118,7 +119,7 @@ fun formatEpisodicDate(rawDate: String?): String? {
     val clean = rawDate?.trim()?.take(10)?.takeIf { it.isNotEmpty() } ?: return null
     return runCatching {
         val d = kotlinx.datetime.LocalDate.parse(clean)
-        "${d.dayOfMonth} ${EPISODIC_MONTHS[d.monthNumber - 1]} ${d.year}"
+        "${d.day} ${EPISODIC_MONTHS[d.month.number - 1]} ${d.year}"
     }.getOrDefault(clean)
 }
 

@@ -33,7 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +97,7 @@ fun RecentlyPlayedSongOptionsSheet(
     val sheetSong = selectedSongForInfo?.takeIf { it.id == song.id } ?: song
     val isFavorite = favoriteSongIds.contains(sheetSong.id)
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -307,16 +308,15 @@ private fun SongOptionRow(
                     tint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
-        },
-        headlineContent = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
-    )
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -386,13 +386,12 @@ private fun PlaylistSelectionSheet(
                                     }
                                 )
                             },
-                            headlineContent = {
-                                Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
                             supportingContent = {
                                 Text("${playlist.songIds.size} songs")
                             }
-                        )
+                        ) {
+                            Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

@@ -55,8 +55,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,7 +75,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,9 +95,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import com.hitarashi.multibox.shared.ui.platform.rememberPasteTextAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -169,7 +172,7 @@ fun SetupTelegramAuthPage(
     onRetryInit: () -> Unit,
     onDismissError: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
+    val pasteFromClipboard = rememberPasteTextAction()
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
@@ -430,7 +433,7 @@ fun SetupTelegramAuthPage(
                                         trailingIcon = {
                                             IconButton(
                                                 onClick = {
-                                                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onApiIdChanged)
+                                                    pasteFromClipboard(onApiIdChanged)
                                                 },
                                                 enabled = !uiState.telegramIsBusy
                                             ) {
@@ -457,7 +460,7 @@ fun SetupTelegramAuthPage(
                                         trailingIcon = {
                                             IconButton(
                                                 onClick = {
-                                                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onApiHashChanged)
+                                                    pasteFromClipboard(onApiHashChanged)
                                                 },
                                                 enabled = !uiState.telegramIsBusy
                                             ) {
@@ -877,7 +880,7 @@ private fun TelegramPhoneEntryContent(
     }
 
     if (showCountrySheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
         var searchQuery by remember { mutableStateOf("") }
         val filtered = remember(searchQuery) {
             val q = searchQuery.trim()
@@ -1073,25 +1076,36 @@ private fun TelegramOtpVerificationContent(
                         ) { focusRequester.requestFocus() },
                     contentAlignment = Alignment.Center
                 ) {
-                    BasicTextField(
-                        value = digits,
-                        onValueChange = { raw ->
+                    val codeState = rememberTextFieldState(initialText = digits)
+                    LaunchedEffect(codeState, targetLength) {
+                        snapshotFlow { codeState.text.toString() }.collect { raw ->
                             val clean = raw.filter(Char::isDigit).take(targetLength)
+                            if (clean != raw) {
+                                codeState.setTextAndPlaceCursorAtEnd(clean)
+                            }
                             if (clean != digits) {
                                 onCodeChanged(clean)
                             }
-                        },
+                        }
+                    }
+                    LaunchedEffect(digits) {
+                        if (codeState.text.toString() != digits) {
+                            codeState.setTextAndPlaceCursorAtEnd(digits)
+                        }
+                    }
+                    BasicTextField(
+                        state = codeState,
                         enabled = !isBusy,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         cursorBrush = SolidColor(Color.Transparent),
                         textStyle = MaterialTheme.typography.titleLarge.copy(color = Color.Transparent),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(onDone = {
+                        onKeyboardAction = {
                             if (digits.length >= 4 && !isBusy) onSubmitCode()
-                        }),
+                        },
                         modifier = Modifier
                             .size(1.dp)
                             .alpha(0f)

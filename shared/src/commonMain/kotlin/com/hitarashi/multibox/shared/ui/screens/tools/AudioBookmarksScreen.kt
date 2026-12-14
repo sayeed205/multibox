@@ -16,6 +16,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +39,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,10 +81,9 @@ import multibox.shared.generated.resources.Res
 import multibox.shared.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.AnnotatedString
 import com.hitarashi.multibox.shared.ui.platform.PlatformBackHandler
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import com.hitarashi.multibox.shared.ui.platform.rememberPlatformAppBridge
 import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.runtime.Composable
@@ -137,7 +139,8 @@ import androidx.compose.material3.ModalBottomSheet
 import com.hitarashi.multibox.shared.ui.components.CollapsibleCommonTopBar
 import com.hitarashi.multibox.shared.ui.theme.MiniPlayerHeight
 import com.hitarashi.multibox.shared.ui.components.SmartImage
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.presentation.viewmodel.AudioBookmarksViewModel
 import com.hitarashi.multibox.shared.presentation.viewmodel.SharedPlayerViewModel
 import com.hitarashi.multibox.shared.ui.theme.GenreThemeUtils
@@ -427,8 +430,7 @@ fun AudioBookmarkFolderScreen(
     bookmarksViewModel: AudioBookmarksViewModel = koinViewModel()
 ) {
     val bridge = rememberPlatformAppBridge()
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val coroutineScope = rememberCoroutineScope()
     val bookmarks by bookmarksViewModel.allBookmarks.collectAsStateWithLifecycle()
     val songBookmarks = remember(bookmarks, songId) {
@@ -586,7 +588,7 @@ fun AudioBookmarkFolderScreen(
                     },
                     onCopyCue = {
                         val cueText = "${bookmark.title} - ${formatBookmarkTime(bookmark.timestampMs)}"
-                        clipboardManager.setText(AnnotatedString(cueText))
+                        copyToClipboard(cueText)
                         actionsBookmark = null
                         bridge.showToast("Cue copied")
                     },
@@ -1141,11 +1143,23 @@ private fun BookmarkKeepSearchTopBar(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
+                    val queryState = rememberTextFieldState(initialText = query)
+                    LaunchedEffect(queryState) {
+                        snapshotFlow { queryState.text.toString() }.collect { current ->
+                            if (current != query) {
+                                onQueryChange(current)
+                            }
+                        }
+                    }
+                    LaunchedEffect(query) {
+                        if (queryState.text.toString() != query) {
+                            queryState.setTextAndPlaceCursorAtEnd(query)
+                        }
+                    }
                     BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
+                        state = queryState,
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = RoundedSans,
                             color = contentColor,
@@ -1154,30 +1168,29 @@ private fun BookmarkKeepSearchTopBar(
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = { focusManager.clearFocus() }
-                        )
-                    ) { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (query.isBlank()) {
-                                Text(
-                                    text = "Search bookmarks",
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontFamily = RoundedSans,
-                                        lineHeight = 20.sp,
-                                        letterSpacing = 0.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        onKeyboardAction = { focusManager.clearFocus() },
+                        decorator = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (queryState.text.isBlank()) {
+                                    Text(
+                                        text = "Search bookmarks",
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontFamily = RoundedSans,
+                                            lineHeight = 20.sp,
+                                            letterSpacing = 0.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
                             }
-                            innerTextField()
                         }
-                    }
+                    )
 
                 }
             }
@@ -1957,7 +1970,7 @@ private fun BookmarkMomentActionsBottomSheet(
     onCopyCue: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val formattedTime = remember(bookmark.timestampMs) { formatBookmarkTime(bookmark.timestampMs) }
 
     ModalBottomSheet(

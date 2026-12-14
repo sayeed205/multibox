@@ -97,7 +97,8 @@ import com.hitarashi.multibox.data.readings.ReadingSeriesUiModel
 import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import com.hitarashi.multibox.shared.ui.components.rememberArtworkColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.presentation.viewmodel.ReadingsHubViewModel
 import com.hitarashi.multibox.shared.ui.theme.LocalMultiboxDarkTheme
 import kotlinx.coroutines.flow.distinctUntilChanged

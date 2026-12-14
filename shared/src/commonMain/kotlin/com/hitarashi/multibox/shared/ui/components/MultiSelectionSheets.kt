@@ -38,7 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -93,7 +94,7 @@ fun MultiSelectionBottomSheet(
     onDeleteAll: () -> Unit = {}
 ) {
     val allLiked = selectedSongs.isNotEmpty() && selectedSongs.all { it.id in favoriteSongIds }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -163,7 +164,7 @@ fun AlbumMultiSelectionOptionSheet(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -220,7 +221,7 @@ fun GenreMultiSelectionOptionSheet(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val isDark = isSystemInDarkTheme()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -298,7 +299,7 @@ fun PlaylistMultiSelectionBottomSheet(
     onMergeAll: () -> Unit = {},
     onShareAll: () -> Unit = {}
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -445,9 +446,10 @@ fun BatchPlaylistPickerSheet(
                                 }
                             )
                         },
-                        headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text("${playlist.songIds.size} songs") }
-                    )
+                    ) {
+                        Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             FilledTonalButton(

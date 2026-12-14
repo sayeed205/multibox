@@ -93,7 +93,8 @@ import com.hitarashi.multibox.shared.ui.components.ExpressivePullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import com.hitarashi.multibox.shared.ui.components.MultiboxSpaceTopBar
 import com.hitarashi.multibox.shared.ui.components.rememberArtworkColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.hitarashi.multibox.shared.ui.screens.video.EpisodicPinnedHeroBackdrop
 import com.hitarashi.multibox.shared.ui.screens.video.ReefinPillCtaButton
 import com.hitarashi.multibox.shared.ui.screens.video.episodicHeroPullRevealBrush
@@ -887,7 +888,7 @@ private fun ReadingsSourcesBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         LazyColumn(

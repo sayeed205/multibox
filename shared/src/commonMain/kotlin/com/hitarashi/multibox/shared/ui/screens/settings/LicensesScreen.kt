@@ -3,9 +3,8 @@
 package com.hitarashi.multibox.shared.ui.screens.settings
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
+import com.hitarashi.multibox.shared.ui.platform.rememberCopyTextAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -185,7 +184,6 @@ fun LicensesScreen(
     onBack: () -> Unit,
 ) {
     val bridge = rememberPlatformAppBridge()
-    val clipboardManager = LocalClipboardManager.current
     var content by remember { mutableStateOf<LicensesContent?>(null) }
     var selectedTab by remember { mutableStateOf(LicenseTab.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -652,7 +650,7 @@ private fun LicenseDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val bridge = rememberPlatformAppBridge()
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextAction()
     val sectionLabel = stringResource(Res.string.licenses_detail_section)
     val sourceLabel = stringResource(Res.string.licenses_detail_source)
     val licenseLabel = stringResource(Res.string.licenses_detail_license)
@@ -729,7 +727,7 @@ private fun LicenseDetailDialog(
 
                         IconButton(
                             onClick = {
-                                clipboardManager.setText(AnnotatedString(noticeText))
+                                copyToClipboard(noticeText)
                                 bridge.showToast(copiedMessage)
                             },
                         ) {
