@@ -102,7 +102,6 @@ import com.hitarashi.multibox.data.media.SongMetadataEditor
 import com.hitarashi.multibox.data.media.TagBpmReader
 import com.hitarashi.multibox.data.media.TrackBpmRepository
 import com.hitarashi.multibox.data.model.Song
-import com.hitarashi.multibox.data.observer.MediaStoreObserver
 import com.hitarashi.multibox.data.playlist.AndroidArtistGenreLoader
 import com.hitarashi.multibox.data.playlist.AndroidConceptTableLoader
 import com.hitarashi.multibox.data.playlist.ArtistGenreLoader
@@ -119,14 +118,11 @@ import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
 import com.hitarashi.multibox.data.preferences.dataStore
 import com.hitarashi.multibox.data.preferences.smartMixDataStore
 import com.hitarashi.multibox.data.readings.ReadingsRepository
+import com.hitarashi.multibox.data.repository.ArtistImageGateway
 import com.hitarashi.multibox.data.repository.ArtistImageRepository
-import com.hitarashi.multibox.data.repository.FolderTreeBuilder
 import com.hitarashi.multibox.data.repository.LyricsRepository
 import com.hitarashi.multibox.data.repository.LyricsRepositoryImpl
-import com.hitarashi.multibox.data.repository.MediaStoreSongRepository
 import com.hitarashi.multibox.data.repository.MusicRepository
-import com.hitarashi.multibox.data.repository.MusicRepositoryImpl
-import com.hitarashi.multibox.data.repository.SongRepository
 import com.hitarashi.multibox.data.service.MusicService
 import com.hitarashi.multibox.data.service.SleepTimerSession
 import com.hitarashi.multibox.data.service.player.DualPlayerEngine
@@ -335,19 +331,8 @@ fun androidAppKoinModule(application: Application): Module = module {
     single { UsbDirectDacManager(context = get(), preferences = get(), scope = get(), logBuffer = get()) }
     single { ExternalAudioEffectSession(context = get()) }
 
-    // Android Music & MediaStore
-    single { MediaStoreObserver(appContext) }
+    // Artist Images & Track Metadata
     single { LocalLibraryChangeTracker() }
-    single { FolderTreeBuilder() }
-    single<SongRepository> {
-        MediaStoreSongRepository(
-            context = appContext,
-            mediaStoreObserver = get(),
-            favoritesDao = get(),
-            musicDao = get(),
-            userPreferencesRepository = get()
-        )
-    }
     single {
         ArtistImageRepository(
             musicDao = get(),
@@ -355,21 +340,7 @@ fun androidAppKoinModule(application: Application): Module = module {
             context = appContext
         )
     }
-    single<MusicRepository> {
-        MusicRepositoryImpl(
-            context = appContext,
-            userPreferencesRepository = get(),
-            playlistPreferencesRepository = get(),
-            searchHistoryDao = get(),
-            musicDao = get(),
-            database = get(),
-            lyricsRepository = get(),
-            songRepository = get(),
-            favoritesDao = get(),
-            artistImageRepository = get(),
-            folderTreeBuilder = get()
-        )
-    }
+    single<ArtistImageGateway> { get<ArtistImageRepository>() }
     single { SongMetadataEditor(appContext, get(), get()) }
     single { ReplayGainManager() }
     single { TrackBpmRepository() }
@@ -453,7 +424,7 @@ fun androidAppKoinModule(application: Application): Module = module {
     single { ExternalMediaStateHolder(appContext) }
 
     // Sync, M3U, Updates, Backup & Diagnostics
-    single { SyncManager(appContext, get(), get(), get()) }
+    single { SyncManager(appContext, get(), get()) }
     single { M3uManager(appContext, get()) }
     single { M3uSyncRepository(appContext, get(), get(), get(), get(), get()) }
     single { M3uSyncCoordinator(get(), get(), get(), get()) }

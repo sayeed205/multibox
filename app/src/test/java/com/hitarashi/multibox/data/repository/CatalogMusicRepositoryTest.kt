@@ -1,6 +1,5 @@
 package com.hitarashi.multibox.data.repository
 
-import android.content.Context
 import androidx.room.InvalidationTracker
 import com.hitarashi.multibox.data.database.GenreSongCountRow
 import com.hitarashi.multibox.data.database.MusicDao
@@ -34,29 +33,26 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
-
 @ExperimentalCoroutinesApi
-class MusicRepositoryImplTest {
+class CatalogMusicRepositoryTest {
 
-    private lateinit var musicRepository: MusicRepositoryImpl
+    private lateinit var musicRepository: CatalogMusicRepository
     private val mockMusicDao: MusicDao = mockk()
     private val mockDatabase: MultiboxDatabase = mockk()
     private val mockSearchHistoryDao: SearchHistoryDao = mockk(relaxed = true)
-    private val mockContext: Context = mockk(relaxed = true)
     private val mockUserPreferencesRepository: UserPreferencesRepository = mockk()
     private val mockPlaylistPreferencesRepository: PlaylistPreferencesRepository = mockk(relaxed = true)
     private val mockLyricsRepository: LyricsRepository = mockk(relaxed = true)
-    private val mockSongRepository: SongRepository = mockk(relaxed = true)
     private val mockFavoritesDao: FavoritesDao = mockk(relaxed = true)
-    private val mockArtistImageRepository: ArtistImageRepository = mockk(relaxed = true)
+    private val mockArtistImageGateway: ArtistImageGateway = mockk(relaxed = true)
 
     private val testDispatcher = StandardTestDispatcher()
 
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        every { mockArtistImageRepository.folderArtworkRevision } returns MutableStateFlow(0L)
-        coEvery { mockArtistImageRepository.getFolderArtistImageUrl(any(), any()) } returns null
+        every { mockArtistImageGateway.folderArtworkRevision } returns MutableStateFlow(0L)
+        coEvery { mockArtistImageGateway.getFolderArtistImageUrl(any(), any()) } returns null
         coEvery { mockUserPreferencesRepository.allowedDirectoriesFlow } returns flowOf(emptySet())
         coEvery { mockUserPreferencesRepository.blockedDirectoriesFlow } returns flowOf(setOf("/dummy"))
         coEvery { mockUserPreferencesRepository.initialSetupDoneFlow } returns flowOf(true)
@@ -99,19 +95,15 @@ class MusicRepositoryImplTest {
 
 
 
-        musicRepository = MusicRepositoryImpl(
-            context = mockContext,
-            userPreferencesRepository = mockUserPreferencesRepository,
-            playlistPreferencesRepository = mockPlaylistPreferencesRepository,
-            searchHistoryDao = mockSearchHistoryDao,
+        musicRepository = CatalogMusicRepository(
             musicDao = mockMusicDao,
-            database = mockDatabase,
-            lyricsRepository = mockLyricsRepository,
-            songRepository = mockSongRepository,
-
             favoritesDao = mockFavoritesDao,
-            artistImageRepository = mockArtistImageRepository,
-            folderTreeBuilder = mockk(relaxed = true)
+            searchHistoryDao = mockSearchHistoryDao,
+            playlistPreferencesRepository = mockPlaylistPreferencesRepository,
+            userPreferencesRepository = mockUserPreferencesRepository,
+            lyricsRepository = mockLyricsRepository,
+            database = mockDatabase,
+            artistImageGateway = mockArtistImageGateway
         )
     }
 
@@ -123,16 +115,16 @@ class MusicRepositoryImplTest {
     @Test
     fun `artist lists prefer folder art and restore remote art after invalidation`() = runTest(testDispatcher) {
         val revision = MutableStateFlow(0L)
-        every { mockArtistImageRepository.folderArtworkRevision } returns revision
+        every { mockArtistImageGateway.folderArtworkRevision } returns revision
         every { mockMusicDao.getArtistsWithSongCountsFiltered(any(), any(), any()) } returns flowOf(
             listOf(ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg"))
         )
-        coEvery { mockArtistImageRepository.getFolderArtistImageUrl(101L, "Artist") } returns
+        coEvery { mockArtistImageGateway.getFolderArtistImageUrl(101L, "Artist") } returns
             "/Music/Artist/artist.jpg"
 
         musicRepository.getArtists().test {
             assertEquals("/Music/Artist/artist.jpg", awaitItem().single().effectiveImageUrl)
-            coEvery { mockArtistImageRepository.getFolderArtistImageUrl(101L, "Artist") } returns null
+            coEvery { mockArtistImageGateway.getFolderArtistImageUrl(101L, "Artist") } returns null
             revision.value++
             assertEquals("https://example.com/remote.jpg", awaitItem().single().effectiveImageUrl)
             cancelAndIgnoreRemainingEvents()
@@ -146,7 +138,7 @@ class MusicRepositoryImplTest {
             listOf(ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg", customImageUri = "/custom.jpg"))
         )
         assertEquals("/custom.jpg", musicRepository.searchArtists("Artist").first().single().effectiveImageUrl)
-        coVerify(exactly = 0) { mockArtistImageRepository.getFolderArtistImageUrl(any(), any()) }
+        coVerify(exactly = 0) { mockArtistImageGateway.getFolderArtistImageUrl(any(), any()) }
     }
 
     @Test
@@ -154,7 +146,7 @@ class MusicRepositoryImplTest {
         val entity = ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg")
         every { mockMusicDao.getArtistById(101L) } returns flowOf(entity)
         every { mockMusicDao.getArtistsForSong(5L) } returns flowOf(listOf(entity))
-        coEvery { mockArtistImageRepository.getFolderArtistImageUrl(101L, "Artist") } returns "/Music/Artist/band.png"
+        coEvery { mockArtistImageGateway.getFolderArtistImageUrl(101L, "Artist") } returns "/Music/Artist/band.png"
 
         assertEquals("/Music/Artist/band.png", musicRepository.getArtistById(101L).first()?.effectiveImageUrl)
         assertEquals("/Music/Artist/band.png", musicRepository.getArtistsForSong(5L).first().single().effectiveImageUrl)
@@ -188,22 +180,30 @@ class MusicRepositoryImplTest {
 
     @Test
     fun `getSongsByIdsOnce reads only the requested songs under the library's directory filter`() = runTest(testDispatcher) {
-        // Many allowed folders: binding them next to each batch of ids would pass SQLite's limit.
         val allowedFolders = (1..600).map { "/music/folder$it" }
+        every { mockUserPreferencesRepository.isFolderFilterActiveFlow } returns flowOf(true)
         every { mockUserPreferencesRepository.blockedDirectoriesFlow } returns flowOf(setOf("/blocked"))
         coEvery { mockMusicDao.getDistinctParentDirectories() } returns allowedFolders + "/blocked"
         val boundVariables = mutableListOf<Int>()
         every { mockMusicDao.getSongsByIds(any(), any(), any()) } answers {
             val ids = firstArg<List<Long>>()
-            boundVariables += ids.size + secondArg<List<String>>().size + 1
-            flowOf(ids.map { id ->
-                val folder = when {
-                    id < 0 -> "/Cloud/Jellyfin"
-                    id == 7L -> "/blocked"
-                    else -> allowedFolders[(id % allowedFolders.size).toInt()]
+            val dirs = secondArg<List<String>>()
+            val applyFilter = thirdArg<Boolean>()
+            boundVariables += ids.size + dirs.size + 1
+            flowOf(
+                ids.mapNotNull { id ->
+                    val folder = when {
+                        id < 0 -> "/Cloud/Jellyfin"
+                        id == 7L -> "/blocked"
+                        else -> allowedFolders[(id % allowedFolders.size).toInt()]
+                    }
+                    if (!applyFilter || id < 0 || folder in dirs) {
+                        createSongEntity(id, "Song $id", "Artist", null, "$folder/$id.mp3", folder)
+                    } else {
+                        null
+                    }
                 }
-                createSongEntity(id, "Song $id", "Artist", null, "$folder/$id.mp3", folder)
-            })
+            )
         }
         val cloudId = -12_000_000_000_001L
         val requested = (1L..1_200L).map { it.toString() } + cloudId.toString() + "not-a-library-id"
@@ -266,6 +266,8 @@ class MusicRepositoryImplTest {
         every { mockMusicDao.getAlbums(any(), eq(true), any(), any()) } returns flowOf(expectedAlbums)
 
         every { mockUserPreferencesRepository.allowedDirectoriesFlow } returns flowOf(allowedDirs)
+        every { mockUserPreferencesRepository.blockedDirectoriesFlow } returns flowOf(setOf("/forbidden"))
+        every { mockUserPreferencesRepository.isFolderFilterActiveFlow } returns flowOf(true)
         every { mockUserPreferencesRepository.initialSetupDoneFlow } returns flowOf(true)
 
         val result = musicRepository.getAlbums().first()
@@ -319,6 +321,7 @@ class MusicRepositoryImplTest {
         every { mockMusicDao.getArtistsWithSongCountsFiltered(any(), eq(true), any()) } returns flowOf(expectedArtists)
         
         every { mockUserPreferencesRepository.allowedDirectoriesFlow } returns flowOf(allowedDirs)
+        every { mockUserPreferencesRepository.blockedDirectoriesFlow } returns flowOf(setOf("/forbidden"))
         every { mockUserPreferencesRepository.initialSetupDoneFlow } returns flowOf(true)
         every { mockUserPreferencesRepository.isFolderFilterActiveFlow } returns flowOf(true)
 

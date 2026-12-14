@@ -8,8 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hitarashi.multibox.data.model.SearchFilterType
 import com.hitarashi.multibox.data.model.SearchResultItem
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
-import com.hitarashi.multibox.data.repository.FolderTreeBuilder
-import com.hitarashi.multibox.data.repository.MusicRepositoryImpl
+import com.hitarashi.multibox.data.repository.CatalogMusicRepository
 import com.hitarashi.multibox.utils.GenreParser
 import io.mockk.every
 import io.mockk.mockk
@@ -335,19 +334,17 @@ class MusicDaoTest {
         val preferences = mockk<UserPreferencesRepository> {
             every { allowedDirectoriesFlow } returns flowOf(emptySet())
             every { blockedDirectoriesFlow } returns flowOf(emptySet())
+            every { isFolderFilterActiveFlow } returns flowOf(false)
         }
-        val repository = MusicRepositoryImpl(
-            context = ApplicationProvider.getApplicationContext(),
-            userPreferencesRepository = preferences,
-            playlistPreferencesRepository = mockk(),
-            searchHistoryDao = db.searchHistoryDao(),
+        val repository = CatalogMusicRepository(
             musicDao = musicDao,
-            database = db,
-            lyricsRepository = mockk(),
-            songRepository = mockk(),
             favoritesDao = db.favoritesDao(),
-            artistImageRepository = mockk(),
-            folderTreeBuilder = FolderTreeBuilder()
+            searchHistoryDao = db.searchHistoryDao(),
+            playlistPreferencesRepository = mockk(),
+            userPreferencesRepository = preferences,
+            lyricsRepository = mockk(),
+            database = db,
+            artistImageGateway = mockk()
         )
 
         val updates = repository.searchAll("the amber sky", SearchFilterType.LYRICS)

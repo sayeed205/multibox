@@ -560,7 +560,9 @@ val sharedMusicModule: Module = module {
             searchHistoryDao = get(),
             playlistPreferencesRepository = get(),
             userPreferencesRepository = get(),
-            lyricsRepository = get()
+            lyricsRepository = get(),
+            database = getOrNull(),
+            artistImageGateway = getOrNull()
         )
     }
 }

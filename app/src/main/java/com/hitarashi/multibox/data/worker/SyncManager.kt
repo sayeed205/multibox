@@ -10,8 +10,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.hitarashi.multibox.data.preferences.UserPreferencesRepository
-import com.hitarashi.multibox.utils.mediaStoreGenerationsChanged
-import com.hitarashi.multibox.utils.readExternalMediaStoreGenerations
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
-import com.hitarashi.multibox.data.observer.MediaStoreObserver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
@@ -33,22 +30,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 class SyncManager constructor(
     private val context: Context,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val mediaStoreObserver: MediaStoreObserver,
     private val localLibraryChangeTracker: LocalLibraryChangeTracker
 ) : LibrarySyncGateway {
     private val workManager = WorkManager.getInstance(context)
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var mediaStoreAutoSyncJob: Job? = null
     private val autoSyncLock = Any()
-    // Delayed follow-up once the consecutive follow-up cap is hit; see scheduleBackoffFollowUpSync.
     private var cappedFollowUpJob: Job? = null
     @Volatile
     private var lastForegroundSyncTime = 0L
-    // Serializes the background snapshot (onStop) and the foreground comparison (onStart), and
-    // keeps their MediaStore binder calls off the main thread.
-    private val foregroundCheckDispatcher = Dispatchers.IO.limitedParallelism(1)
-    @Volatile
-    private var backgroundMediaStoreGenerations: Map<String, Long>? = null
     @Volatile
     private var currentSyncWorkId: UUID? = null
 
@@ -97,7 +87,6 @@ class SyncManager constructor(
      */
     fun start() {
         if (!started.compareAndSet(false, true)) return
-        observeStorageChanges()
         observeSyncCompletion()
         observeAppForeground()
         schedulePeriodicMaintenance()
@@ -311,22 +300,6 @@ class SyncManager constructor(
         }
     }
 
-    private fun observeStorageChanges() {
-        sharingScope.launch {
-            mediaStoreObserver.externalMediaStoreChanges.collect {
-                // Recorded before the debounce: a sync that is already running when this
-                // change lands then gets a follow-up even if the debounced request is dropped.
-                localLibraryChangeTracker.onMediaStoreChanged()
-                scheduleLocalAutoSync()
-            }
-        }
-    }
-
-    /**
-     * Storage-change and catch-up syncs use KEEP, so a request made while a sync is running is
-     * dropped, and that sync may already have read MediaStore. When the sync finishes and
-     * MediaStore changed after it started reading, schedule one follow-up local sync.
-     */
     private fun observeSyncCompletion() {
         sharingScope.launch {
             workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NAME)
@@ -413,26 +386,8 @@ class SyncManager constructor(
     private fun observeAppForeground() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                sharingScope.launch(foregroundCheckDispatcher) {
-                    val changedWhileAway = mediaStoreGenerationsChanged(
-                        before = backgroundMediaStoreGenerations,
-                        after = readExternalMediaStoreGenerations(context)
-                    )
-                    if (changedWhileAway) {
-                        Timber.tag(TAG).i("MediaStore changed while the app was in the background")
-                        // A sync that is still running gets a follow-up for this change too.
-                        localLibraryChangeTracker.onMediaStoreChanged()
-                    }
-                    maybeRunForegroundCatchUpSync(mediaStoreChangedWhileAway = changedWhileAway)
-                }
-            }
-
-            override fun onStop(owner: LifecycleOwner) {
-                // The ContentObserver stops listening now; remember where MediaStore was so the
-                // next onStart can tell whether anything changed in between.
-                sharingScope.launch(foregroundCheckDispatcher) {
-                    backgroundMediaStoreGenerations =
-                        readExternalMediaStoreGenerations(context).takeIf { it.isNotEmpty() }
+                sharingScope.launch {
+                    maybeRunForegroundCatchUpSync(mediaStoreChangedWhileAway = false)
                 }
             }
         })
@@ -507,9 +462,6 @@ class SyncManager constructor(
             policy,
             request
         )
-        if (notifyObserver) {
-            mediaStoreObserver.forceRescan()
-        }
     }
 
     companion object {

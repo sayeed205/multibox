@@ -63,7 +63,7 @@ class ArtistImageRepository constructor(
     private val folderImageCache = LruCache<Long, FolderImageResult>(FOLDER_IMAGE_CACHE_SIZE)
     private val folderLookupMutex = Mutex()
     private val _folderArtworkRevision = MutableStateFlow(0L)
-    val folderArtworkRevision: StateFlow<Long> = _folderArtworkRevision.asStateFlow()
+    override val folderArtworkRevision: StateFlow<Long> = _folderArtworkRevision.asStateFlow()
 
     /**
      * Resolves the artist image URL from an opted-in local folder portrait or any cached DB URL.
@@ -90,7 +90,7 @@ class ArtistImageRepository constructor(
     /**
      * Retained for callers that warm local folder artist portraits asynchronously.
      */
-    suspend fun prefetchArtistImages(artists: List<Pair<Long, String>>) {
+    override suspend fun prefetchArtistImages(artists: List<Pair<Long, String>>) {
         if (!isFolderArtworkEnabled()) return
         artists.forEach { (artistId, artistName) ->
             getFolderArtistImageUrl(artistId, artistName)
@@ -110,7 +110,7 @@ class ArtistImageRepository constructor(
      * Folder images are kept separate from persisted URLs and user overrides so disabling the
      * option immediately restores any existing image.
      */
-    suspend fun getFolderArtistImageUrl(artistId: Long, artistName: String): String? {
+    override suspend fun getFolderArtistImageUrl(artistId: Long, artistName: String): String? {
         if (artistName.isBlank() || !isFolderArtworkEnabled()) return null
         return withContext(Dispatchers.IO) {
             folderLookupMutex.withLock {
